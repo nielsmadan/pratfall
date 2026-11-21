@@ -372,8 +372,20 @@ ORIGIN names the profile layer or `defaults` table that set the value, with ` (l
 from the `.pratfile`; `agents.NAME` for a `command_prefix` from `[agents.NAME]`; or `built-in
 default`.
 
-`config path` and `config init` target the global file unless `--config PATH` is supplied.
-`config validate` checks the merged configuration and lists the loaded files.
+`config path` prints one line per config file in effect, global first, with a note when a file is
+not loaded:
+
+```text
+global  /home/u/.config/pratfall/config.toml
+local   /home/u/repo/.pratfile (untrusted, not loaded; prat trust /home/u/repo)
+```
+
+The global line reads `(not created; prat config init)` when that file does not exist, and a
+`--config PATH` file shows as `local   PATH (--config)` beside the global line, since it merges
+over it. There is no `local` line when no `.pratfile` is found. `--json` returns `files`, one
+`{"scope", "path", "exists", "loaded", "trusted"}` record per line, with `trusted` null for the
+global and `--config` files. `config init` targets the global file unless `--config PATH` is
+supplied. `config validate` checks the merged configuration and lists the loaded files.
 
 Every command checks each loaded file for TOML syntax, unknown keys, field types, names and
 `version` before merging, and fails on the first error. A problem that belongs to one profile or
@@ -511,6 +523,11 @@ A config that still sets `native_agent` fails as an unknown field naming the fil
 `--native-agent` fails as an unrecognized argument. Use `native_args = ["--agent=NAME"]` in the
 profile, or `prat cc "…" -- --agent=NAME`. Vibe's native `--agent` is no longer refused, and
 `prat list agents --json` no longer reports the `native_agent` capability.
+
+`prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`
+lines with a note for a file that is not loaded, instead of printing the global path alone. Its
+JSON replaces the `path` key with `files`, an array of records; read `.files[0].path` for the
+global path.
 
 A collision reports `FILE: profiles.NAME is shadowed by the built-in agent 'NAME'; rename it`,
 naming `the alias 'NAME' of the built-in agent 'AGENT'` or `the command 'NAME'` instead where that

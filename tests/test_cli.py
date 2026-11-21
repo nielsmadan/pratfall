@@ -244,7 +244,9 @@ def test_config_flags_work_at_each_management_level(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     assert main(arguments) == 0
-    assert capsys.readouterr().out == f"{tmp_path / 'chosen.toml'}\n"
+    assert (
+        capsys.readouterr().out.splitlines()[1] == f"local   {tmp_path / 'chosen.toml'} (--config)"
+    )
 
 
 @pytest.mark.parametrize("arguments", [["--json", "config", "path"], ["config", "path", "--json"]])
@@ -489,14 +491,76 @@ def test_validate_text_reports_both_sources(
     assert captured.err == ""
 
 
-def test_config_path_and_init_keep_global_target_with_local_file(
+def test_config_path_json_lists_each_file_with_its_load_state(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    local_path = tmp_path / "sub/.pratfile"
+    local_path.parent.mkdir()
+    local_path.write_text("version=1\n")
+    monkeypatch.chdir(local_path.parent)
+    assert main(["config", "path", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "schema_version": 1,
+        "files": [
+            {
+                "scope": "global",
+                "path": str(global_path),
+                "exists": True,
+                "loaded": True,
+                "trusted": None,
+            },
+            {
+                "scope": "local",
+                "path": str(local_path),
+                "exists": True,
+                "loaded": True,
+                "trusted": True,
+            },
+        ],
+    }
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_config_path_names_an_untrusted_local_file_and_how_to_trust_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    directory = tmp_path / "repo dir"
+    directory.mkdir()
+    (directory / ".pratfile").write_text("version=1\n")
+    monkeypatch.chdir(directory)
+    assert main(["config", "path"]) == 0
+    assert capsys.readouterr().out == (
+        f"global  {global_path}\nlocal   {directory / '.pratfile'} "
+        f"(untrusted, not loaded; prat trust '{directory}')\n"
+    )
+    assert main(["config", "path", "--json"]) == 0
+    local = json.loads(capsys.readouterr().out)["files"][1]
+    assert (local["exists"], local["loaded"], local["trusted"]) == (True, False, False)
+
+
+@pytest.mark.parametrize(("explicit", "lines"), [("other.toml", 2), ("global", 1)])
+def test_config_path_with_config_keeps_the_global_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], explicit: str, lines: int
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    chosen = global_path if explicit == "global" else tmp_path / explicit
+    assert main(["config", "path", "--config", str(chosen)]) == 0
+    expected = [f"global  {global_path}", f"local   {chosen} (--config)"]
+    assert capsys.readouterr().out.splitlines() == expected[:lines]
+
+
+def test_config_path_lists_both_files_and_init_keeps_the_global_target(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     local_path = tmp_path / ".pratfile"
     local_path.write_text("version=1\n")
     global_path = tmp_path / "config-home/pratfall/config.toml"
     assert main(["config", "path"]) == 0
-    assert capsys.readouterr().out == f"{global_path}\n"
+    assert capsys.readouterr().out == (
+        f"global  {global_path} (not created; prat config init)\nlocal   {local_path}\n"
+    )
     assert main(["config", "init"]) == 0
     assert capsys.readouterr().out == f"Created {global_path}\n"
     assert global_path.is_file()

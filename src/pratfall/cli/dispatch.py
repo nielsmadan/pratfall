@@ -1,5 +1,6 @@
 import argparse
 import json
+import shlex
 import shutil
 import sys
 from collections.abc import Callable, Mapping
@@ -48,8 +49,9 @@ from pratfall.cli.shell_completion import _completion_script
 from pratfall.cli.workflow_run import run_workflow
 from pratfall.codes import INTERNAL_ERROR, SIGNAL_EXIT_BASE, exit_code_for
 from pratfall.config import (
+    ConfigFile,
     capability_problem,
-    config_path,
+    config_files,
     init_config,
     list_trusted_directories,
     load_config,
@@ -216,8 +218,12 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
             )
         sys.stdout.write(_completion_script(args.shell, environ))
     elif args.command == "config" and args.config_command == "path":
-        path = config_path(args.config, cwd=cwd, env=environ)
-        _emit({"path": str(path)}, [str(path)], json_mode=args.json)
+        files = config_files(args.config, cwd=cwd, env=environ)
+        _emit(
+            {"files": [_file_record(file) for file in files]},
+            [_file_line(file) for file in files],
+            json_mode=args.json,
+        )
     elif args.command == "config" and args.config_command == "init":
         path = init_config(args.config, cwd=cwd, env=environ)
         _emit({"path": str(path), "created": True}, [f"Created {path}"], json_mode=args.json)
@@ -247,6 +253,27 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
             payload = {**payload, "notes": list(notes)}
         _emit(payload, lines, json_mode=args.json)
     return 0
+
+
+def _file_record(file: ConfigFile) -> dict[str, object]:
+    return {
+        "scope": file.scope,
+        "path": str(file.path),
+        "exists": file.exists,
+        "loaded": file.loaded,
+        "trusted": file.trusted,
+    }
+
+
+def _file_line(file: ConfigFile) -> str:
+    line = f"{file.scope:<7} {file.path}"
+    if file.explicit:
+        return f"{line} (--config)"
+    if not file.exists:
+        return f"{line} (not created; prat config init)"
+    if file.trusted is False:
+        return f"{line} (untrusted, not loaded; prat trust {shlex.quote(str(file.path.parent))})"
+    return line
 
 
 def _trust(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> None:

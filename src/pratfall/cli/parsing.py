@@ -45,7 +45,7 @@ _MANAGEMENT_HELP: Mapping[str, str] = MappingProxyType(
 
 _CONFIG_COMMAND_HELP: Mapping[str, str] = MappingProxyType(
     {
-        "path": "Print the global config path, or --config PATH.",
+        "path": "Print the config files in effect and whether each was loaded.",
         "init": "Create an example config; fail if the path already exists.",
         "validate": (
             "Validate every configured profile, template and workflow without launching an agent."

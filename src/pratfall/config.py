@@ -1051,6 +1051,34 @@ def discover_local_config(cwd: Path) -> Path | None:
     )
 
 
+class ConfigFile(NamedTuple):
+    scope: Literal["global", "local"]
+    path: Path
+    exists: bool
+    loaded: bool
+    trusted: bool | None
+    explicit: bool = False
+
+
+def config_files(
+    explicit: str | Path | None = None, *, cwd: Path, env: Mapping[str, str]
+) -> tuple[ConfigFile, ...]:
+    global_path = config_path(cwd=cwd, env=env)
+    global_exists = global_path.exists()
+    files = (ConfigFile("global", global_path, global_exists, global_exists, None),)
+    discovered = discover_local_config(cwd) if explicit is None else None
+    if explicit is None and discovered is None:
+        return files
+    local_path = config_path(explicit if explicit is not None else discovered, cwd=cwd, env=env)
+    if _same_file(global_path, local_path):
+        return files
+    if explicit is not None:
+        exists = local_path.exists()
+        return (*files, ConfigFile("local", local_path, exists, exists, None, explicit=True))
+    trusted = is_trusted(local_path.parent, env)
+    return (*files, ConfigFile("local", local_path, True, trusted, trusted))
+
+
 def load_config(
     explicit: str | Path | None = None,
     *,
