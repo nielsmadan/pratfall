@@ -15,6 +15,7 @@ from pratfall.config import (
     merge_options,
     parse_options,
     reject_blocked,
+    replacement_warnings,
     resolve_profile,
     revoke_directory,
     trust_directory,
@@ -196,7 +197,7 @@ def test_local_defaults_commands_and_profiles_merge_by_their_boundaries(tmp_path
     assert resolve_profile(config, "shared", Options(model="cli", timeout=12)).options == Options(
         model="cli", effort="high", timeout=12, fast=False, native_args=()
     )
-    assert config.warnings == (
+    assert replacement_warnings(config) == (
         f"{local_path}: profile 'shared' replaces the profile from {global_path}",
     )
 
@@ -965,7 +966,7 @@ def test_template_merge_replaces_whole_definition_and_warns(tmp_path: Path) -> N
     assert config.templates["work"].source == local
     assert config.templates["other"].source == global_path
     assert config.profiles["work"].agent == "codex"
-    assert config.warnings == (
+    assert replacement_warnings(config) == (
         f"{local}: template 'work' replaces the template from {global_path}",
     )
 
@@ -991,7 +992,7 @@ def test_a_profile_named_like_a_command_is_dropped_with_a_warning(
     )
 
 
-def test_shadow_warnings_from_both_files_come_before_replacement_warnings(
+def test_shadow_warnings_come_from_both_files_and_replacements_stay_apart(
     tmp_path: Path,
 ) -> None:
     global_path = init_config(cwd=Path.cwd(), env=os.environ)
@@ -1011,6 +1012,8 @@ def test_shadow_warnings_from_both_files_come_before_replacement_warnings(
             "'codex'; rename it"
         ),
         f"{local}: workflows.doctor is shadowed by the command 'doctor'; rename it",
+    )
+    assert replacement_warnings(config) == (
         f"{local}: profile 'work' replaces the profile from {global_path}",
     )
     assert config.workflows == {}
@@ -1650,7 +1653,9 @@ def test_local_workflow_replaces_global_and_checks_global_profiles(
     assert [step.name for step in config.workflows["w"].steps] == ["l"]
     assert config.workflows["w"].source == local
     assert config.workflows["only"].source == global_path
-    assert config.warnings == (f"{local}: workflow 'w' replaces the workflow from {global_path}",)
+    assert replacement_warnings(config) == (
+        f"{local}: workflow 'w' replaces the workflow from {global_path}",
+    )
 
 
 @pytest.mark.parametrize(

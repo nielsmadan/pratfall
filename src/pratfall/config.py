@@ -4,7 +4,7 @@ import re
 import shlex
 import stat
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -967,21 +967,8 @@ def _merge_configs(global_config: Config, local_config: Config) -> Config:
     if not local_config.exists:
         return global_config
     collisions = sorted(global_config.profile_layers.keys() & local_config.profile_layers.keys())
-    warnings = global_config.warnings + local_config.warnings
-    warnings += tuple(
-        f"{local_config.path}: profile {name!r} replaces the profile from {global_config.path}"
-        for name in collisions
-    )
     template_collisions = sorted(global_config.templates.keys() & local_config.templates.keys())
-    warnings += tuple(
-        f"{local_config.path}: template {name!r} replaces the template from {global_config.path}"
-        for name in template_collisions
-    )
     workflow_collisions = sorted(global_config.workflows.keys() & local_config.workflows.keys())
-    warnings += tuple(
-        f"{local_config.path}: workflow {name!r} replaces the workflow from {global_config.path}"
-        for name in workflow_collisions
-    )
     default_sources = _without_instruction_peer(
         global_config.default_sources, local_config.defaults
     ) | dict(local_config.default_sources)
@@ -1008,10 +995,39 @@ def _merge_configs(global_config: Config, local_config: Config) -> Config:
         templates=MappingProxyType(dict(global_config.templates) | dict(local_config.templates)),
         workflows=MappingProxyType(dict(global_config.workflows) | dict(local_config.workflows)),
         sources=global_config.sources + local_config.sources,
-        warnings=warnings,
+        warnings=global_config.warnings + local_config.warnings,
         default_sources=MappingProxyType(default_sources),
         replaced=MappingProxyType(replaced),
         shadowed=MappingProxyType(dict(global_config.shadowed) | dict(local_config.shadowed)),
+    )
+
+
+def replacement_warnings(config: Config, keys: Iterable[str] | None = None) -> tuple[str, ...]:
+    selected = set(config.replaced) if keys is None else set(keys)
+    return tuple(
+        f"{config.path}: {noun} {name!r} replaces the {noun} from {source}"
+        for key, source in config.replaced.items()
+        if key in selected
+        for kind, _, name in (key.partition("."),)
+        for noun in (kind.removesuffix("s"),)
+    )
+
+
+def used_names(config: Config, selector: str, template: str | None = None) -> frozenset[str]:
+    workflow = config.workflows.get(selector)
+    selectors = (selector,) if workflow is None else tuple(step.selector for step in workflow.steps)
+    layers = (
+        layer.name
+        for name in selectors
+        if (profile := config.profiles.get(name)) is not None
+        for layer in profile.layers
+    )
+    return frozenset(
+        {
+            *(f"profiles.{name}" for name in (*selectors, *layers)),
+            *(() if workflow is None else (f"workflows.{selector}",)),
+            *(() if template is None else (f"templates.{template}",)),
+        }
     )
 
 

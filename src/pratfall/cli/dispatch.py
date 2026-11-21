@@ -55,9 +55,11 @@ from pratfall.config import (
     load_config,
     option_origins,
     reject_blocked,
+    replacement_warnings,
     resolve_profile,
     revoke_directory,
     trust_directory,
+    used_names,
 )
 from pratfall.consumer import ByteConsumer, CapturingConsumer
 from pratfall.errors import PratError, did_you_mean
@@ -229,10 +231,12 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
         if args.command == "list":
             check_list_section(args.section)
         config = load_config(args.config, cwd=cwd, env=environ)
+        notes = replacement_warnings(config) if args.command == "config" else ()
         problems = _config_problems(config) if args.command == "config" else ()
         if problems:
-            return _report_problems(config, problems, json_mode=args.json)
+            return _report_problems(config, problems, notes, json_mode=args.json)
         _config_warnings(config, _StreamDiagnostics())
+        _print_notes(notes, json_mode=args.json)
         if args.command == "doctor":
             return _doctor(config, args.json, versions=args.versions, cwd=cwd, which=shutil.which)
         if args.command == "list":
@@ -240,6 +244,7 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
             payload, lines = list_view(config, args.section, width=width, which=shutil.which)
         else:
             payload, lines = _config_view(config)
+            payload = {**payload, "notes": list(notes)}
         _emit(payload, lines, json_mode=args.json)
     return 0
 
@@ -471,22 +476,40 @@ class _RunState:
     process: ProcessResult | None = None
 
 
-def _without_selected_collision(config: Config, selector: str) -> Config:
-    selected = config.blocked.get(selector)
-    return replace(config, warnings=tuple(item for item in config.warnings if item != selected))
+def _run_warnings(config: Config, parsed: RunArguments) -> Config:
+    selected = config.blocked.get(parsed.selector)
+    used = used_names(config, parsed.selector, parsed.template)
+    return replace(
+        config,
+        warnings=(
+            *(item for item in config.warnings if item != selected),
+            *replacement_warnings(config, used),
+        ),
+    )
 
 
-def _report_problems(config: Config, problems: tuple[PratError, ...], *, json_mode: bool) -> int:
+def _print_notes(notes: tuple[str, ...], *, json_mode: bool) -> None:
+    if not json_mode:
+        for note in notes:
+            _print_diagnostic(f"note: {note}")
+
+
+def _report_problems(
+    config: Config, problems: tuple[PratError, ...], notes: tuple[str, ...], *, json_mode: bool
+) -> int:
     collisions = tuple(config.shadowed.values())
     others = tuple(warning for warning in config.warnings if warning not in collisions)
     _config_warnings(replace(config, warnings=others), _StreamDiagnostics())
     error = PratError("; ".join(map(str, problems)), code=problems[0].code)
     if json_mode:
         records = [{"code": problem.code, "message": str(problem)} for problem in problems]
-        _emit({**_error_payload(error), "problems": records}, [], json_mode=True)
+        _emit(
+            {**_error_payload(error), "problems": records, "notes": list(notes)}, [], json_mode=True
+        )
     else:
         for problem in problems:
             _print_diagnostic(problem)
+        _print_notes(notes, json_mode=False)
     return error.exit_code
 
 
@@ -875,7 +898,7 @@ def _run_selected(
                 )
             _validate_selected_native_arguments(config, parsed.selector)
             if step is None:
-                _config_warnings(_without_selected_collision(config, parsed.selector), diagnostics)
+                _config_warnings(_run_warnings(config, parsed), diagnostics)
                 if parsed.selector in config.workflows:
                     diagnostics.close()
                     return run_workflow(arguments, parsed, config, invocation_cwd, state.stdout)

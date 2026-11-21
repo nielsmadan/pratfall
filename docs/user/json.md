@@ -275,7 +275,9 @@ Prepared temporary paths are labeled placeholders, not reusable filenames. Promp
 Management commands return separate versioned inventory or config objects. Their errors still
 contain `status`, `exit_code`, and `error`. A failed `prat config validate --json` also lists
 every problem in `problems`, an array of `{"code", "message"}` records in the order the text output
-prints them; `error` carries the first record's code and all messages joined with `; `.
+prints them; `error` carries the first record's code and all messages joined with `; `. Both the
+passing and the failing result carry `notes`, the local profiles, templates and workflows that
+replace global ones, as text (empty when there are none).
 
 `prat list --json` returns `{"schema_version": 1, "profiles": [...], "workflows": [...],
 "templates": [...], "agents": [...]}`; `prat list SECTION --json` returns only that section's key.

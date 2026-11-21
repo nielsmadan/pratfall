@@ -271,6 +271,7 @@ def test_init_and_validate_management(tmp_path: Path, capsys: pytest.CaptureFixt
         "exists": True,
         "sources": [str(path)],
         "valid": True,
+        "notes": [],
     }
     assert main(["config", "validate", "--config", str(path)]) == 0
     assert capsys.readouterr().out == f"Valid config: {path}\n"
@@ -445,19 +446,21 @@ def test_default_validate_explains_missing_config(capsys: pytest.CaptureFixture[
 
 
 @pytest.mark.parametrize("command", [["list", "profiles"], ["config", "validate"], ["doctor"]])
-def test_management_merges_configs_and_warns_on_stderr(
+def test_management_merges_configs_and_notes_replacements_only_in_validate(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: list[str]
 ) -> None:
     global_path = init_config(cwd=Path.cwd(), env=os.environ)
     local_path = tmp_path / ".pratfile"
     local_path.write_text('version=1\n[profiles.simple]\nagent="cc"\nmodel="local-model"\n')
+    note = f"{local_path}: profile 'simple' replaces the profile from {global_path}"
+    assert main(command) == 0
+    expected = f"prat: note: {note}\n" if command == ["config", "validate"] else ""
+    assert capsys.readouterr().err == expected
     assert main([*command, "--json"]) == 0
     captured = capsys.readouterr()
     result = json.loads(captured.out)
     assert result["schema_version"] == 1
-    assert captured.err == (
-        f"prat: warning: {local_path}: profile 'simple' replaces the profile from {global_path}\n"
-    )
+    assert captured.err == ""
     if command == ["list", "profiles"]:
         assert result["profiles"][0]["agent"] == "claude"
         assert result["profiles"][0]["options"]["model"] == "local-model"
@@ -468,6 +471,7 @@ def test_management_merges_configs_and_warns_on_stderr(
             "sources": [str(global_path), str(local_path)],
             "exists": True,
             "valid": True,
+            "notes": [note],
         }
     else:
         assert len(result["agents"]) == len(AGENTS)
@@ -2448,7 +2452,62 @@ def test_config_validate_reports_every_collision_and_dependent_as_an_error(
         "exit_code": 2,
         "error": {"code": "invalid_config", "message": "; ".join(problems)},
         "problems": [{"code": "invalid_config", "message": text} for text in problems],
+        "notes": [],
     }
+
+
+@pytest.fixture
+def replaced_config(tmp_path: Path) -> list[str]:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    global_path.write_text(
+        'version=1\n[profiles.review]\nagent="claude"\n[profiles.other]\nagent="claude"\n'
+        '[templates.t]\nprompt="global $input"\n',
+        encoding="utf-8",
+    )
+    local = tmp_path / ".pratfile"
+    local.write_text(
+        'version=1\n[profiles.review]\nagent="codex"\n[profiles.kid]\nextends="review"\n'
+        '[templates.t]\nprompt="local $input"\n',
+        encoding="utf-8",
+    )
+    return [
+        f"{local}: profile 'review' replaces the profile from {global_path}",
+        f"{local}: template 't' replaces the template from {global_path}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "warned"),
+    [
+        (["cc", "--dry-run", "hi"], []),
+        (["other", "--dry-run", "hi"], []),
+        (["list", "profiles"], []),
+        (["doctor"], []),
+        (["help", "review"], []),
+        (["review", "--dry-run", "hi"], [0]),
+        (["kid", "--dry-run", "hi"], [0]),
+        (["cc", "-t", "t", "--dry-run", "x"], [1]),
+    ],
+)
+def test_a_replace_warning_prints_only_on_runs_that_use_the_replaced_name(
+    replaced_config: list[str],
+    capsys: pytest.CaptureFixture[str],
+    arguments: list[str],
+    warned: list[int],
+) -> None:
+    assert main(arguments) == 0
+    assert capsys.readouterr().err == "".join(
+        f"prat: warning: {replaced_config[index]}\n" for index in warned
+    )
+
+
+def test_config_validate_prints_replacements_as_notes(
+    replaced_config: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["config", "validate"]) == 0
+    assert capsys.readouterr().err == "".join(f"prat: note: {note}\n" for note in replaced_config)
+    assert main(["config", "validate", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["notes"] == replaced_config
 
 
 BROKEN_PROFILES = """version=1

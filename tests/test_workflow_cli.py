@@ -2247,6 +2247,30 @@ def test_a_step_using_a_shadowed_profile_fails_naming_the_collision(
     ]
 
 
+def test_a_workflow_warns_once_in_the_parent_for_a_replaced_profile_it_uses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"first": "first: $input", "second": "second: $input", "unused": "u"},
+        '[workflows.chain]\nsteps = [{name="a", profile="first"}, {name="b", profile="second"}]\n'
+        '[workflows.solo]\nsteps = [{name="a", profile="first"}]\n',
+    )
+    global_path = tmp_path / "config-home/pratfall/config.toml"
+    global_path.parent.mkdir(parents=True)
+    global_path.write_text(
+        'version=1\n[profiles.second]\nagent="claude"\n[profiles.unused]\nagent="claude"\n',
+        encoding="utf-8",
+    )
+    assert main(["chain", "--prompt=hello", "--config", str(config)]) == 0
+    assert capsys.readouterr() == (
+        "second: first: hello\n",
+        f"prat: warning: {config}: profile 'second' replaces the profile from {global_path}\n",
+    )
+    assert main(["solo", "--prompt=hello", "--config", str(config)]) == 0
+    assert capsys.readouterr() == ("first: hello\n", "")
+
+
 @pytest.mark.parametrize(("timeout", "exit_code"), [("none", 0), ("5", 124)])
 def test_workflow_timeout_none_drops_the_step_backstop(
     timeout: str,

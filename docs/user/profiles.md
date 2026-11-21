@@ -229,9 +229,13 @@ model = "project-model"
 Replace `project-model` with a model supported by your agent. Other global profiles remain
 available.
 
-Prat warns on stderr when a local profile replaces a global one, naming the profile and both files.
-This also applies to `--json`. With `--progress`, a slow stderr reader can cause warnings to be
-dropped.
+A run that uses a replaced profile warns once on stderr, naming the profile and both files: the
+selected profile or any profile in its `extends` chain, the `-t` template, or a workflow and the
+profiles its steps use (once, from the workflow, not per step). Runs of other selectors, `list`,
+`help`, `doctor`, `trust` and `config path`/`init` stay quiet; `config validate` prints every
+replacement as a `note:` line and still exits 0, and its `--json` lists them in `notes`. The
+warning also applies to `--json` runs. With `--progress`, a slow stderr reader can cause warnings
+to be dropped.
 
 Templates follow the same replacement and warning rules, naming the template and both source
 files. Definitions in both files are validated before replacement, so an invalid global template

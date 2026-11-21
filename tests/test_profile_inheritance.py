@@ -3,7 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from pratfall.config import init_config, load_config, option_origins, resolve_profile
+from pratfall.config import (
+    init_config,
+    load_config,
+    option_origins,
+    replacement_warnings,
+    resolve_profile,
+    used_names,
+)
 from pratfall.errors import PratError
 from pratfall.models import Options
 
@@ -194,6 +201,6 @@ def test_a_local_base_replaces_the_global_one_for_every_child(tmp_path: Path) ->
 
     assert resolve_profile(config, "from-global").options.model == "local"
     assert resolve_profile(config, "from-local").options.model == "local"
-    assert config.warnings == (
+    assert replacement_warnings(config, used_names(config, "from-global")) == (
         f"{tmp_path / '.pratfile'}: profile 'base' replaces the profile from {global_path}",
     )
