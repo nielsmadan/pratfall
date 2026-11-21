@@ -2317,6 +2317,33 @@ def test_top_level_help_json_lists_commands_and_every_run_option(
     assert page["run_options"][0]["metavar"] == "TEXT"
 
 
+@pytest.mark.parametrize(
+    ("command", "description"),
+    [
+        (
+            "init",
+            (
+                "Create the config at PATH instead of the global config file "
+                "(relative to invocation cwd)."
+            ),
+        ),
+        (
+            "validate",
+            "Merge PATH over global config instead of .pratfile (relative to invocation cwd).",
+        ),
+    ],
+)
+def test_config_init_help_says_config_names_the_file_to_create(
+    capsys: pytest.CaptureFixture[str], command: str, description: str
+) -> None:
+    page = help_json(["help", "config", command], capsys)
+    assert isinstance(page["options"], list)
+    assert {"flags": ["--config"], "metavar": "PATH", "description": description} in page["options"]
+    with pytest.raises(SystemExit):
+        main(["config", command, "--help"])
+    assert " ".join(capsys.readouterr().out.split()).count(description) == 1
+
+
 def test_command_help_json_describes_options_and_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

@@ -395,14 +395,17 @@ def unrecognized_argument(argument: str, flags: Iterable[str]) -> PratError:
 
 
 _CONFIG_HELP = "Merge PATH over global config instead of .pratfile (relative to invocation cwd)."
+_INIT_CONFIG_HELP = (
+    "Create the config at PATH instead of the global config file (relative to invocation cwd)."
+)
 
 
-def _common_flags(parser: argparse.ArgumentParser) -> None:
+def _common_flags(parser: argparse.ArgumentParser, config_help: str = _CONFIG_HELP) -> None:
     parser.add_argument(
         "--config",
         metavar="PATH",
         default=argparse.SUPPRESS,
-        help=_CONFIG_HELP,
+        help=config_help,
     )
     parser.add_argument(
         "--json",
@@ -566,7 +569,7 @@ def _parsers() -> dict[tuple[str, ...], Parser]:
     for name, help_text in _CONFIG_COMMAND_HELP.items():
         child = _command_parser(config_commands, ("config", name), help_text)
         parsers[("config", name)] = child
-        _common_flags(child)
+        _common_flags(child, _INIT_CONFIG_HELP if name == "init" else _CONFIG_HELP)
     trust = _command_parser(subparsers, ("trust",), _MANAGEMENT_HELP["trust"])
     parsers[("trust",)] = trust
     trust.add_argument("--config", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
