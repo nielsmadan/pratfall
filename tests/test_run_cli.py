@@ -675,7 +675,7 @@ time.sleep(30)
         ("hermes", "--query=native"),
     ],
 )
-def test_all_profiles_validate_new_adapter_native_arguments(
+def test_new_adapter_native_arguments_fail_the_profile_on_use(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     agent: str,
@@ -686,7 +686,9 @@ def test_all_profiles_validate_new_adapter_native_arguments(
         stream.write(
             f'\n[profiles.bad]\nagent="{agent}"\nnative_args=[{json.dumps(native_argument)}]\n'
         )
-    assert main(["cx", "prompt", "--config", str(config), "--dry-run", "--json"]) == 2
+    assert main(["cx", "prompt", "--config", str(config), "--dry-run", "--json"]) == 0
+    capsys.readouterr()
+    assert main(["bad", "prompt", "--config", str(config), "--dry-run", "--json"]) == 2
     result = json.loads(capsys.readouterr().out)
     assert result["error"]["code"] == "invalid_arguments"
     assert "profiles.bad.native_args" in result["error"]["message"]
@@ -1387,13 +1389,15 @@ def test_a_profile_native_flag_that_a_command_line_option_controls_names_the_pro
     assert message.startswith(f"{config}: profiles.quick.native_args: Amp native argument '--fast'")
 
 
-def test_dispatch_rejects_invalid_native_arguments_in_an_unselected_profile(
+def test_dispatch_runs_other_profiles_and_rejects_invalid_native_arguments_on_use(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
     with config.open("a", encoding="utf-8") as stream:
         stream.write('\n[profiles.bad]\nagent="claude"\nnative_args=["--output-format", "text"]\n')
-    assert main(["cx", "prompt", "--config", str(config), "--dry-run", "--json"]) == 2
+    assert main(["cx", "prompt", "--config", str(config), "--dry-run", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["argv"][2:4] == ["exec", "--json"]
+    assert main(["bad", "prompt", "--config", str(config), "--dry-run", "--json"]) == 2
     result = json.loads(capsys.readouterr().out)
     assert result["error"]["code"] == "invalid_arguments"
     assert f"{config}: profiles.bad.native_args" in result["error"]["message"]

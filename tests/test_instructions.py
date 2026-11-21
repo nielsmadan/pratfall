@@ -345,7 +345,7 @@ def test_instruction_file_open_failure_has_original_source(
     assert "test read denied" in str(caught.value)
 
 
-def test_instruction_defaults_validate_unselected_profiles_without_reading_files(
+def test_instruction_defaults_fail_the_profile_that_cannot_take_them_without_reading_files(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def forbidden(*args: object, **kwargs: object) -> str:
@@ -356,10 +356,10 @@ def test_instruction_defaults_validate_unselected_profiles_without_reading_files
     path.write_text(
         'version=1\n[defaults]\ninstructions_file="missing"\n[profiles.other]\nagent="gemini"\n'
     )
-    assert main(["codex", "--instructions", "override", "task", "--json"]) == 2
+    assert main(["other", "task", "--json", "--dry-run"]) == 2
     error = json.loads(capsys.readouterr().out)["error"]
     assert error["code"] == "invalid_config"
-    assert f"{path}: defaults.instructions_file" in error["message"]
+    assert f"{path}: defaults.instructions_file (selector 'other')" in error["message"]
     assert "does not support appended instructions" in error["message"]
 
 

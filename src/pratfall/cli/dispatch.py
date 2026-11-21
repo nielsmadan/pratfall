@@ -48,11 +48,13 @@ from pratfall.cli.shell_completion import _completion_script
 from pratfall.cli.workflow_run import run_workflow
 from pratfall.codes import INTERNAL_ERROR, SIGNAL_EXIT_BASE, exit_code_for
 from pratfall.config import (
+    capability_problem,
     config_path,
     init_config,
     list_trusted_directories,
     load_config,
     option_origins,
+    reject_blocked,
     resolve_profile,
     revoke_directory,
     trust_directory,
@@ -157,13 +159,51 @@ def _validate_labelled(
         ) from error
 
 
-def _validate_config_native_arguments(config: Config) -> None:
-    for name in config.profiles:
-        resolved = resolve_profile(config, name)
-        source = config.profiles[name].source or config.path
-        fallback = OptionOrigin(f"{source}: profiles.{name}.native_args")
-        label = option_origins(config, name).get("native_args", fallback).label
-        _validate_native_arguments(resolved, _NativeLabels(label), option_origins(config, name))
+def _validate_profile_native_arguments(config: Config, name: str) -> None:
+    resolved = resolve_profile(config, name)
+    source = config.profiles[name].source or config.path
+    fallback = OptionOrigin(f"{source}: profiles.{name}.native_args")
+    label = option_origins(config, name).get("native_args", fallback).label
+    _validate_native_arguments(resolved, _NativeLabels(label), option_origins(config, name))
+
+
+def _validate_selected_native_arguments(config: Config, selector: str) -> None:
+    workflow = config.workflows.get(selector)
+    if workflow is None:
+        if selector in config.profiles:
+            _validate_profile_native_arguments(config, selector)
+        return
+    reject_blocked(config, selector)
+    for step in workflow.steps:
+        try:
+            _validate_selected_native_arguments(config, step.selector)
+        except PratError as error:
+            raise PratError(
+                f"workflow {selector!r} step {step.name!r}: {error}", code=error.code
+            ) from error
+
+
+def _profile_problem(config: Config, name: str) -> PratError | None:
+    if name in config.blocked:
+        return PratError(config.blocked[name])
+    problem = capability_problem(config, name)
+    if problem is not None:
+        return problem
+    try:
+        _validate_profile_native_arguments(config, name)
+    except PratError as error:
+        return error
+    return None
+
+
+def _config_problems(config: Config) -> tuple[PratError, ...]:
+    found = [
+        *(PratError(text) for text in config.shadowed.values()),
+        *(problem for name in config.profile_layers if (problem := _profile_problem(config, name))),
+        *(PratError(config.blocked[name]) for name in config.workflows if name in config.blocked),
+    ]
+    messages = {str(problem): problem for problem in found}
+    return tuple(messages.values())
 
 
 def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> int:
@@ -189,9 +229,9 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
         if args.command == "list":
             check_list_section(args.section)
         config = load_config(args.config, cwd=cwd, env=environ)
-        _validate_config_native_arguments(config)
-        if args.command == "config" and config.shadowed:
-            return _report_shadowed(config, json_mode=args.json)
+        problems = _config_problems(config) if args.command == "config" else ()
+        if problems:
+            return _report_problems(config, problems, json_mode=args.json)
         _config_warnings(config, _StreamDiagnostics())
         if args.command == "doctor":
             return _doctor(config, args.json, versions=args.versions, cwd=cwd, which=shutil.which)
@@ -436,16 +476,17 @@ def _without_selected_collision(config: Config, selector: str) -> Config:
     return replace(config, warnings=tuple(item for item in config.warnings if item != selected))
 
 
-def _report_shadowed(config: Config, *, json_mode: bool) -> int:
+def _report_problems(config: Config, problems: tuple[PratError, ...], *, json_mode: bool) -> int:
     collisions = tuple(config.shadowed.values())
     others = tuple(warning for warning in config.warnings if warning not in collisions)
     _config_warnings(replace(config, warnings=others), _StreamDiagnostics())
-    error = PratError("; ".join(collisions))
+    error = PratError("; ".join(map(str, problems)), code=problems[0].code)
     if json_mode:
-        _emit(_error_payload(error), [], json_mode=True)
+        records = [{"code": problem.code, "message": str(problem)} for problem in problems]
+        _emit({**_error_payload(error), "problems": records}, [], json_mode=True)
     else:
-        for collision in collisions:
-            _print_diagnostic(collision)
+        for problem in problems:
+            _print_diagnostic(problem)
     return error.exit_code
 
 
@@ -832,7 +873,7 @@ def _run_selected(
                     f"{parsed.config or '.pratfile'}: local config changed since the workflow "
                     "started"
                 )
-            _validate_config_native_arguments(config)
+            _validate_selected_native_arguments(config, parsed.selector)
             if step is None:
                 _config_warnings(_without_selected_collision(config, parsed.selector), diagnostics)
                 if parsed.selector in config.workflows:

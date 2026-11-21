@@ -518,7 +518,7 @@ def _chain(
         label = f"{layer.source}: profiles.{layer.name}.extends"
         shadow = _shadow_text(f"profiles.{layer.extends}")
         if shadow is not None and f"profiles.{layer.extends}" in shadowed:
-            raise _ShadowedParent(f"{label}: {shadow}")
+            raise PratError(f"{label}: {shadow}")
         if layer.extends not in layers:
             raise PratError(
                 f"{label}: unknown profile {layer.extends!r}" + did_you_mean(layer.extends, layers)
@@ -549,10 +549,6 @@ def _resolve_layer(
     )
 
 
-class _ShadowedParent(PratError):
-    pass
-
-
 def _resolve_layers(
     layers: Mapping[str, ProfileLayer], shadowed: Mapping[str, str]
 ) -> tuple[dict[str, Profile], dict[str, str]]:
@@ -561,7 +557,7 @@ def _resolve_layers(
     for name in layers:
         try:
             profiles[name] = _resolve_layer(layers, name, shadowed)
-        except _ShadowedParent as error:
+        except PratError as error:
             blocked[name] = str(error)
     return profiles, blocked
 
@@ -849,17 +845,43 @@ def _validate_workflow_step(
         )
 
 
-def _validate_workflows(config: Config) -> None:
-    for name, workflow in config.workflows.items():
-        if name in config.profiles:
-            raise PratError(
-                f"{workflow.source}: workflows.{name}: name is also a profile; "
-                "choose a different workflow name"
-            )
-    for name, workflow in config.workflows.items():
+def _workflow_problem(config: Config, name: str, workflow: Workflow) -> str | None:
+    if name in config.profile_layers:
+        return (
+            f"{workflow.source}: workflows.{name}: name is also a profile; "
+            "choose a different workflow name"
+        )
+    try:
         for step in workflow.steps:
             label = f"{workflow.source}: workflow {name!r} step {step.name!r}"
             _validate_workflow_step(config, workflow, step, label)
+    except PratError as error:
+        return str(error)
+    return None
+
+
+def _workflow_problems(config: Config) -> dict[str, str]:
+    return {
+        name: problem
+        for name, workflow in config.workflows.items()
+        if (problem := _workflow_problem(config, name, workflow)) is not None
+    }
+
+
+def capability_problem(config: Config, name: str) -> PratError | None:
+    profile = config.profiles.get(name)
+    if profile is None:
+        return None
+    try:
+        validate_capabilities(
+            BY_NAME[profile.agent],
+            merge_options(config.defaults, profile.options),
+            f"{profile.source}: profiles.{name}",
+            origins=option_origins(config, name),
+        )
+    except PratError as error:
+        return error
+    return None
 
 
 def _read_config(path: Path, *, required: bool) -> bytes | None:
@@ -1045,15 +1067,9 @@ def load_config(
         profiles=MappingProxyType(profiles),
         blocked=MappingProxyType(_blocked(config.shadowed) | dependents),
     )
-    for name, profile in config.profiles.items():
-        validate_capabilities(
-            BY_NAME[profile.agent],
-            merge_options(config.defaults, profile.options),
-            f"{profile.source}: profiles.{name}",
-            origins=option_origins(config, name),
-        )
-    _validate_workflows(config)
-    return config
+    return replace(
+        config, blocked=MappingProxyType(dict(config.blocked) | _workflow_problems(config))
+    )
 
 
 def _untrusted_message(path: Path) -> str:
@@ -1109,8 +1125,11 @@ def resolve_profile(
     selector: str,
     overrides: Options | None = None,
     flags: Mapping[str, str] = MappingProxyType({}),
+    *,
+    check: bool = True,
 ) -> ResolvedProfile:
-    reject_blocked(config, selector)
+    if check:
+        reject_blocked(config, selector)
     if selector in config.profiles:
         profile = config.profiles[selector]
         agent = BY_NAME[profile.agent]
@@ -1143,12 +1162,13 @@ def resolve_profile(
     options = replace(
         options, native_args=(*(options.native_args or ()), *(overrides.native_args or ()))
     )
-    validate_capabilities(
-        agent,
-        options,
-        f"{config.path}: selector {selector!r}",
-        origins=option_origins(config, selector, overrides, flags),
-    )
+    if check:
+        validate_capabilities(
+            agent,
+            options,
+            f"{config.path}: selector {selector!r}",
+            origins=option_origins(config, selector, overrides, flags),
+        )
     return ResolvedProfile(
         agent,
         profile_name,

@@ -76,7 +76,8 @@ defaults to `true`. A step takes:
 A workflow name follows the profile rules: letters, digits, underscores or hyphens. It cannot equal
 a profile name, a built-in agent name or alias, or a management command, including `workflows`.
 A local workflow replaces a global one of the same name, with a warning on stderr, as for profiles.
-`prat config validate` checks every workflow without launching an agent: step names, `after` and
+A problem in a workflow fails only a run of that workflow; other workflows and profiles keep
+working. `prat config validate` checks every workflow without launching an agent: step names, `after` and
 `bind` references, unknown selectors, and that a step with no prompt and `input = "none"` can
 never receive input. For an `each` step it also checks that the source is an ancestor and not
 itself an `each` step, that `as` is a prompt parameter of the profile and not in `bind`, and that

@@ -273,7 +273,9 @@ reads a temporary prepared copy. The text preview says `inline JSON` or `tempora
 Prepared temporary paths are labeled placeholders, not reusable filenames. Prompts passed through argv appear in the preview.
 
 Management commands return separate versioned inventory or config objects. Their errors still
-contain `status`, `exit_code`, and `error`.
+contain `status`, `exit_code`, and `error`. A failed `prat config validate --json` also lists
+every problem in `problems`, an array of `{"code", "message"}` records in the order the text output
+prints them; `error` carries the first record's code and all messages joined with `; `.
 
 `prat list --json` returns `{"schema_version": 1, "profiles": [...], "workflows": [...],
 "templates": [...], "agents": [...]}`; `prat list SECTION --json` returns only that section's key.

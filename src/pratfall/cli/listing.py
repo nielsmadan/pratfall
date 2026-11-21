@@ -90,7 +90,7 @@ def _profiles_section(config: Config, width: int | None) -> _Section:
 
 
 def _profile_record(config: Config, name: str) -> dict[str, object]:
-    resolved = resolve_profile(config, name)
+    resolved = resolve_profile(config, name, check=False)
     layer = config.profile_layers[name]
     template = config.profiles[name].prompt
     return {
@@ -358,6 +358,7 @@ def _selected_agent(config: Config, selector: str) -> AgentSpec:
 
 def help_text(config: Config, selector: str) -> str:
     if selector in config.workflows:
+        reject_blocked(config, selector)
         return selector_help(workflow_page(config, selector), selector, workflow=True)
     if selector in config.profiles:
         return selector_help(profile_page(config, selector), selector, workflow=False)
@@ -366,6 +367,7 @@ def help_text(config: Config, selector: str) -> str:
 
 def help_page(config: Config, selector: str, which: Which) -> dict[str, object]:
     if selector in config.workflows:
+        reject_blocked(config, selector)
         return {
             "kind": "workflow",
             "name": selector,

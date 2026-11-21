@@ -284,7 +284,7 @@ def test_attachment_config_shape_validation(value: object) -> None:
         parse_options({"attachments": value}, "config.toml: defaults")
 
 
-def test_attachment_listing_does_not_read_files_and_defaults_validate_unused_profiles(
+def test_attachment_listing_does_not_read_files_and_defaults_fail_the_profile_that_uses_them(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = tmp_path / ".pratfile"
@@ -306,10 +306,10 @@ def test_attachment_listing_does_not_read_files_and_defaults_validate_unused_pro
     config.write_text(
         'version=1\n[defaults]\nattachments=["missing"]\n[profiles.unused]\nagent="claude"\n'
     )
-    assert main(["codex", "task", "--json", "--dry-run"]) == 2
+    assert main(["unused", "task", "--json", "--dry-run"]) == 2
     error = json.loads(capsys.readouterr().out)["error"]
     assert error["code"] == "invalid_config"
-    assert f"{config}: defaults.attachments" in error["message"]
+    assert f"{config}: defaults.attachments (selector 'unused')" in error["message"]
 
 
 def test_attachment_requires_prompt_and_preserves_stdin_and_template(

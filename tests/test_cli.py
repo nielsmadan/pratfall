@@ -2428,19 +2428,147 @@ def test_list_runs_the_command_and_leaves_out_shadowed_profiles(
     assert output.err == "".join(f"prat: warning: {collision}\n" for collision in collisions)
 
 
-def test_config_validate_reports_every_collision_as_an_error(
+def test_config_validate_reports_every_collision_and_dependent_as_an_error(
     shadow_config: tuple[Path, list[str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _, collisions = shadow_config
+    config, collisions = shadow_config
+    problems = [
+        *collisions,
+        (
+            f"{config}: profiles.wf-base.extends: profiles.goose is shadowed by the built-in agent "
+            "'goose'; rename it"
+        ),
+    ]
     assert main(["config", "validate"]) == 2
-    assert capsys.readouterr() == ("", "".join(f"prat: {collision}\n" for collision in collisions))
+    assert capsys.readouterr() == ("", "".join(f"prat: {problem}\n" for problem in problems))
     assert main(["config", "validate", "--json"]) == 2
     assert json.loads(capsys.readouterr().out) == {
         "schema_version": 1,
         "status": "error",
         "exit_code": 2,
-        "error": {"code": "invalid_config", "message": "; ".join(collisions)},
+        "error": {"code": "invalid_config", "message": "; ".join(problems)},
+        "problems": [{"code": "invalid_config", "message": text} for text in problems],
     }
+
+
+BROKEN_PROFILES = """version=1
+[profiles.good]
+agent="claude"
+[profiles.orphan]
+extends="missing"
+[profiles.bad]
+agent="codex"
+max_turns=5
+[profiles.child]
+extends="bad"
+[profiles.fastgem]
+agent="gemini"
+fast=true
+[workflows.uses-bad]
+steps=[{name="a", profile="good"}, {name="b", profile="bad"}]
+[workflows.ghost]
+steps=[{name="a", profile="nope"}]
+"""
+
+
+@pytest.fixture
+def broken_config(tmp_path: Path) -> Path:
+    config = tmp_path / "config-home/pratfall/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(BROKEN_PROFILES, encoding="utf-8")
+    return config
+
+
+def test_a_broken_profile_leaves_other_commands_running(
+    broken_config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["good", "--dry-run", "hi"]) == 0
+    assert capsys.readouterr().out.startswith("command: claude -p --output-format json\n")
+    assert main(["list", "profiles"]) == 0
+    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == [
+        "NAME",
+        "bad",
+        "child",
+        "fastgem",
+        "good",
+    ]
+    assert main(["doctor"]) == 0
+    capsys.readouterr()
+    assert main(["help", "good"]) == 0
+
+
+@pytest.mark.parametrize(
+    ("selector", "message"),
+    [
+        ("bad", "{config}: profiles.bad.max_turns: Codex does not support a turn limit"),
+        (
+            "child",
+            (
+                "{config}: profiles.bad.max_turns (selector 'child'): "
+                "Codex does not support a turn limit"
+            ),
+        ),
+        ("orphan", "{config}: profiles.orphan.extends: unknown profile 'missing'"),
+        (
+            "ghost",
+            (
+                "{config}: workflow 'ghost' step 'a'.profile: unknown selector 'nope'; "
+                "run 'prat list' to list choices"
+            ),
+        ),
+        (
+            "uses-bad",
+            (
+                "workflow 'uses-bad' step 'b': "
+                "{config}: profiles.bad.max_turns: Codex does not support a turn limit"
+            ),
+        ),
+    ],
+)
+def test_a_broken_profile_fails_the_run_that_uses_it(
+    broken_config: Path, capsys: pytest.CaptureFixture[str], selector: str, message: str
+) -> None:
+    assert main([selector, "--dry-run", "hi"]) == 2
+    assert capsys.readouterr().err == f"prat: {message.format(config=broken_config)}\n"
+
+
+@pytest.mark.parametrize(
+    ("selector", "problem"),
+    [("bad", "profiles.bad."), ("orphan", "profiles.orphan."), ("ghost", "workflow 'ghost'")],
+)
+def test_help_for_a_broken_profile_or_workflow_reports_its_problem(
+    broken_config: Path, capsys: pytest.CaptureFixture[str], selector: str, problem: str
+) -> None:
+    assert main(["help", selector]) == 2
+    assert capsys.readouterr().err.startswith(f"prat: {broken_config}: {problem}")
+    assert main(["help", selector, "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["message"].startswith(
+        f"{broken_config}: {problem}"
+    )
+
+
+def test_config_validate_reports_every_problem_in_file_order(
+    broken_config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    problems = [
+        f"{broken_config}: profiles.orphan.extends: unknown profile 'missing'",
+        f"{broken_config}: profiles.bad.max_turns: Codex does not support a turn limit",
+        (
+            f"{broken_config}: profiles.bad.max_turns (selector 'child'): "
+            "Codex does not support a turn limit"
+        ),
+        f"{broken_config}: profiles.fastgem.fast: Gemini does not support a fast-mode override",
+        (
+            f"{broken_config}: workflow 'ghost' step 'a'.profile: unknown selector 'nope'; "
+            "run 'prat list' to list choices"
+        ),
+    ]
+    assert main(["config", "validate"]) == 2
+    assert capsys.readouterr() == ("", "".join(f"prat: {problem}\n" for problem in problems))
+    assert main(["config", "validate", "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["problems"] == [
+        {"code": "invalid_config", "message": problem} for problem in problems
+    ]
 
 
 def test_doctor_shows_the_collision_warnings(

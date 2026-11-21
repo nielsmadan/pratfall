@@ -14,6 +14,7 @@ from pratfall.config import (
     load_config,
     merge_options,
     parse_options,
+    reject_blocked,
     resolve_profile,
     revoke_directory,
     trust_directory,
@@ -29,6 +30,14 @@ def write_config(tmp_path: Path, contents: str) -> Path:
     path = tmp_path / "config.toml"
     path.write_text(contents, encoding="utf-8")
     return path
+
+
+def use_every_selector(path: Path | None = None) -> None:
+    config = load_config(path, cwd=Path.cwd(), env=os.environ)
+    for name in config.workflows:
+        reject_blocked(config, name)
+    for name in config.profile_layers:
+        resolve_profile(config, name)
 
 
 def test_missing_default_resolves_builtin_defaults() -> None:
@@ -201,7 +210,7 @@ def test_profiles_are_validated_with_merged_defaults(tmp_path: Path) -> None:
     )
     (tmp_path / ".pratfile").write_text('version=1\n[defaults]\neffort="invalid"\n')
     with pytest.raises(PratError, match=f"{tmp_path / '.pratfile'}: defaults.effort"):
-        load_config(cwd=Path.cwd(), env=os.environ)
+        use_every_selector()
 
 
 def test_local_profiles_are_validated_against_inherited_defaults(tmp_path: Path) -> None:
@@ -210,7 +219,7 @@ def test_local_profiles_are_validated_against_inherited_defaults(tmp_path: Path)
     local = tmp_path / ".pratfile"
     local.write_text('version=1\n[profiles.work]\nagent="gm"\n')
     with pytest.raises(PratError, match=f"{global_path}: defaults.fast"):
-        load_config(cwd=Path.cwd(), env=os.environ)
+        use_every_selector()
 
 
 @pytest.mark.parametrize("layer", ["global", "local"])
@@ -610,7 +619,7 @@ def test_invalid_config_identifies_source_and_field(
 ) -> None:
     path = write_config(tmp_path, contents)
     with pytest.raises(PratError, match=message) as caught:
-        load_config(path, cwd=Path.cwd(), env=os.environ)
+        use_every_selector(path)
     assert str(caught.value).startswith(str(path))
     assert caught.value.exit_code == 2
 
@@ -1048,13 +1057,13 @@ def test_directory_config_requires_nonempty_path_strings(tmp_path: Path, value: 
         load_config(path, cwd=Path.cwd(), env=os.environ)
 
 
-def test_directory_defaults_validate_every_effective_profile(tmp_path: Path) -> None:
+def test_directory_defaults_fail_the_profile_whose_agent_cannot_take_them(tmp_path: Path) -> None:
     path = tmp_path / "settings.toml"
     path.write_text(
         'version=1\n[defaults]\nadd_dirs=["missing"]\n[profiles.other]\nagent="cursor"\n'
     )
     with pytest.raises(PratError, match=r"defaults.add_dirs.*does not support extra directories"):
-        load_config(path, cwd=Path.cwd(), env=os.environ)
+        use_every_selector(path)
 
 
 def test_command_prefix_precedence_runs_profile_then_agent_then_defaults(tmp_path: Path) -> None:
@@ -1437,7 +1446,7 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
 def test_workflow_validation_errors(tmp_path: Path, body: str, message: str) -> None:
     path = workflow_config(tmp_path, body)
     with pytest.raises(PratError, match=message):
-        load_config(path, cwd=Path.cwd(), env=os.environ)
+        use_every_selector(path)
 
 
 @pytest.mark.parametrize(
@@ -1451,7 +1460,7 @@ def test_workflow_validation_errors(tmp_path: Path, body: str, message: str) -> 
 def test_workflow_name_rules(tmp_path: Path, name: str, message: str) -> None:
     path = workflow_config(tmp_path, f'[workflows.{name}]\nsteps=[{{name="x",profile="a"}}]\n')
     with pytest.raises(PratError, match=message):
-        load_config(path, cwd=Path.cwd(), env=os.environ)
+        use_every_selector(path)
 
 
 @pytest.mark.parametrize(
@@ -1700,6 +1709,6 @@ def test_config_errors_name_the_rejected_value_and_suggest_a_match(
 ) -> None:
     path = write_config(tmp_path, contents)
     with pytest.raises(PratError) as caught:
-        load_config(path, cwd=Path.cwd(), env=os.environ)
+        use_every_selector(path)
     assert str(path) in str(caught.value)
     assert message in str(caught.value)

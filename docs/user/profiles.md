@@ -57,6 +57,12 @@ Use `[defaults]` for shared settings. `timeout` is in seconds and defaults to 36
 "none"` or `timeout = 0` turns the deadline off, and like any value it overrides lower layers, so
 `--timeout 600` on the command line restores one.
 
+Values in `[defaults]` reach every agent a run selects, through a profile or a bare agent alias. A
+value that agent cannot take fails that run: prat rejects an unsupported setting or a reserved
+native argument before launch, and a model the agent does not know fails in the agent. An
+OpenRouter `provider/model` default, for example, suits OpenCode, Kilo, OpenClaw and Pi, not
+Claude or Codex.
+
 `fast` accepts `true` or `false` for Claude, Codex and Amp. Both values override the native
 setting (Amp's execute mode already starts in Standard, so `false` adds nothing); omitting the
 field preserves it. Other agents reject either value.
@@ -257,10 +263,9 @@ model   = "claude-opus-5"
 
 `weekly` runs Claude Code with `claude-opus-5`, the base's budget, and a 1800 second timeout.
 
-This is how backend-specific settings are shared. `[defaults]` cannot do it: defaults apply to
-every profile in the file and are validated against each one's agent, so a single
-`max_budget_usd` entry beside any Codex profile fails the whole file. A base profile is validated only against its own
-agent and only reaches the children that ask for it.
+This is how backend-specific settings are shared. `[defaults]` cannot do it: defaults reach
+every profile and agent, so a `max_budget_usd` default fails every run of a Codex profile. A base
+profile reaches only the children that ask for it.
 
 Rules:
 
@@ -366,9 +371,18 @@ default`.
 `config path` and `config init` target the global file unless `--config PATH` is supplied.
 `config validate` checks the merged configuration and lists the loaded files.
 
-All files are checked for syntax, schema, and field types before merging. Every effective profile
-is then validated with its defaults. Defaults are checked against a built-in agent's capabilities
-when that selector is resolved. Errors name the source file and field, including inherited settings.
+Every command checks each loaded file for TOML syntax, unknown keys, field types, names and
+`version` before merging, and fails on the first error. A problem that belongs to one profile or
+workflow is reported only when that profile or workflow is used: a setting its agent does not
+support (including one from `[defaults]` or a parent), an `extends` that names no profile or forms
+a cycle, a native argument prat reserves, or an invalid workflow step. A run of it, or `prat help
+NAME`, fails with that problem and exit 2; a workflow fails before any step starts
+when a step names a broken profile. Other profiles, `prat list` and `prat doctor` keep working, and
+a profile that extends a broken parent fails like the parent.
+
+`config validate` is the full check. It checks every profile and workflow, prints one line per
+problem (name collisions first, then profiles and workflows in file order) and exits 2 if there
+are any. Errors name the source file and field, including inherited settings.
 
 In JSON results, `sources` lists loaded files in global-to-local order. `path` is the
 highest-priority loaded file, or the global path if neither file exists.
@@ -389,8 +403,8 @@ user's home. Paths preserve directory-symlink traversal through `..`; no shell o
 expansion occurs. A higher-priority list replaces the entire inherited list. `add_dirs = []`
 clears inherited directories and is neutral even for an agent without directory support.
 
-Defaults apply to every profile. An unsupported profile must clear `add_dirs` explicitly or
-whole-config capability validation fails, even when another profile is selected. The inventory
+Defaults apply to every profile. An unsupported profile must clear `add_dirs` explicitly or it
+fails when it runs. The inventory
 shows resolved paths. Configuration listing and validation do not check directory existence;
 only the selected run checks directories, before reading the prompt or opening an editor.
 Gemini and Qwen reject paths containing commas or ending in whitespace because their native
@@ -421,9 +435,8 @@ Only the winning field retains source provenance. Blank text is invalid, not a c
 A file path is based on its defining config's directory even when inherited. Configuration
 listing and validation check types, inline text, capabilities and native conflicts without
 opening instruction files. Only a selected run reads its winning file, before prompt acquisition.
-Backend-specific defaults affect every profile: an unsupported profile makes whole-config
-capability validation fail even when another profile is selected. Put instructions on supported
-profiles when sharing a config across other backends.
+Backend-specific defaults affect every profile: an unsupported profile fails when it runs.
+Put instructions on supported profiles when sharing a config across other backends.
 
 Codex replaces its native configured `developer_instructions` value for the invocation, while
 retaining its built-in guidance. See [content bounds and native mappings](running.md#append-instructions).
@@ -604,8 +617,8 @@ attachments = ["images/screenshot.png", "images/detail.png"]
 configuration file, independently for global defaults, local defaults and profiles. CLI
 `--attachment` paths use the invocation directory, even with `--cwd`. A higher-priority array replaces the whole
 inherited list; `attachments = []` clears it and is neutral on every backend. Defaults affect every
-profile, so unsupported profiles must clear backend-specific attachments or config validation fails.
-Hermes accepts at most one attachment, including when validating an unused profile.
+profile, so unsupported profiles must clear backend-specific attachments or they fail when run.
+Hermes accepts at most one attachment.
 
 Loading, listing and validating configuration do not open attachment files. Only the selected
 invocation validates its winning files before prompt acquisition; missing files in unused profiles
@@ -628,8 +641,8 @@ Schemas are supported for Claude, Codex and Qwen (v0.24.0+).
 overrides it relative to the invocation directory. Prat preserves symlink/`..` traversal and reads
 only the winning selected file, before prompt acquisition. `prat help NAME` shows source paths;
 `prat config validate` checks structure and capabilities without opening schema files.
-Schema defaults inherited by an unsupported profile invalidate the configuration even when that
-profile is not selected. Use agent-specific profiles for backend-specific defaults.
+Schema defaults inherited by an unsupported profile fail that profile when it runs. Use
+agent-specific profiles for backend-specific defaults.
 See [schema output](running.md#request-schema-output) for input limits and native validation.
 
 

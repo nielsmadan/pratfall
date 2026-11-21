@@ -109,9 +109,10 @@ def test_an_inherited_option_the_child_agent_rejects_names_the_parent(tmp_path: 
     global_path = init_config(cwd=Path.cwd(), env=os.environ)
     global_path.write_text(BASES, encoding="utf-8")
     _local(tmp_path, 'version=1\n[profiles.odd]\nextends="claude-base"\nagent="codex"\n')
+    config = load_config(cwd=Path.cwd(), env=os.environ)
 
     with pytest.raises(PratError) as caught:
-        load_config(cwd=Path.cwd(), env=os.environ)
+        resolve_profile(config, "odd")
 
     assert caught.value.args[0] == (
         f"{global_path}: profiles.claude-base.max_budget_usd (selector 'odd'): "
@@ -168,7 +169,9 @@ def test_extends_errors_name_their_source_and_field(
     path = _local(tmp_path, "version=1\n" + body)
 
     with pytest.raises(PratError) as caught:
-        load_config(cwd=Path.cwd(), env=os.environ)
+        config = load_config(cwd=Path.cwd(), env=os.environ)
+        for name in config.profile_layers:
+            resolve_profile(config, name)
 
     assert str(path) in caught.value.args[0]
     assert message in caught.value.args[0]

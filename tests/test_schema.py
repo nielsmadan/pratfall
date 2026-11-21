@@ -526,10 +526,10 @@ def test_schema_inherited_unsupported_profile_fails_before_reading(
 
     monkeypatch.setattr(dispatch, "prepare_schema", forbidden)
     monkeypatch.setattr(dispatch, "acquire_prompt", forbidden)
-    assert main(["claude", "--schema", "override", "--json", "task"]) == 2
+    assert main(["unused", "--json", "task"]) == 2
     result = json.loads(capsys.readouterr().out)
     assert result["error"]["code"] == "invalid_config"
-    assert "defaults.schema" in result["error"]["message"]
+    assert "defaults.schema (selector 'unused')" in result["error"]["message"]
 
 
 @pytest.mark.parametrize("phase", ["prompt", "execute", "decode", "preview", "success"])
