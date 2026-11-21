@@ -112,7 +112,7 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
 }
 
 ADAPTER_SHARED: frozenset[str] = frozenset(
-    {"accounting", "native_args", "whole_json", "opencode_stream"}
+    {"accounting", "native_args", "providers", "whole_json", "opencode_stream"}
 )
 
 ADAPTER_AGENTS: frozenset[str] = frozenset(
@@ -149,6 +149,7 @@ SIBLING_IMPORTS_ALLOWED: Mapping[str, Mapping[str, frozenset[str]]] = {
         "__init__": frozenset(),
         "accounting": frozenset(),
         "native_args": frozenset(),
+        "providers": frozenset(),
         "whole_json": frozenset(),
         "opencode_stream": frozenset({"accounting"}),
         "registry": ADAPTER_AGENTS,

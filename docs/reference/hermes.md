@@ -47,3 +47,11 @@ native `--image`; native-only use remains accepted.
 
 Evidence was inspected from upstream main on this date; no native execution was performed.
 Native image formats, decoding and vision-capable model requirements remain authoritative.
+
+## OpenRouter provider (verified in source 2026-11-21)
+
+With `provider = "openrouter"` Prat passes `--provider openrouter` before `--model`. Upstream
+[_parser.py](https://github.com/NousResearch/hermes-agent/blob/main/hermes_cli/_parser.py) gives
+`chat` a `--provider` option: "Inference provider (default: auto). Built-in or a user-defined name
+from `providers:` in config.yaml." A native `--provider` is then refused. Hermes reads its own
+OpenRouter credentials. Not live-verified; the live check is pending.

@@ -10,6 +10,7 @@ AGENTS = (
         ("cc",),
         ("claude",),
         Capabilities(
+            provider=True,
             reports_session_id=True,
             schema=True,
             effort=True,
@@ -27,6 +28,7 @@ AGENTS = (
         ("cx",),
         ("codex",),
         Capabilities(
+            provider=True,
             reports_session_id=True,
             schema=True,
             effort=True,
@@ -76,13 +78,16 @@ AGENTS = (
         ("agent",),
         Capabilities(reports_session_id=True),
     ),
-    AgentSpec("openclaw", "OpenClaw", ("claw",), ("openclaw",), Capabilities(effort=True)),
+    AgentSpec(
+        "openclaw", "OpenClaw", ("claw",), ("openclaw",), Capabilities(effort=True, provider=True)
+    ),
     AgentSpec(
         "hermes",
         "Hermes",
         ("hm",),
         ("hermes",),
         Capabilities(
+            provider=True,
             effort=True,
             effort_values=(
                 "none",
@@ -105,16 +110,22 @@ AGENTS = (
         "OpenCode",
         ("oc",),
         ("opencode",),
-        Capabilities(effort=True, attachments=True, attachment_types=("file",)),
+        Capabilities(effort=True, attachments=True, attachment_types=("file",), provider=True),
     ),
     AgentSpec("kimi", "Kimi Code", (), ("kimi",), Capabilities(reports_session_id=True)),
-    AgentSpec("goose", "Goose", (), ("goose",), Capabilities(budgets=frozenset({"max_turns"}))),
+    AgentSpec(
+        "goose",
+        "Goose",
+        (),
+        ("goose",),
+        Capabilities(budgets=frozenset({"max_turns"}), provider=True),
+    ),
     AgentSpec(
         "kilo",
         "Kilo",
         (),
         ("kilo",),
-        Capabilities(effort=True, attachments=True, attachment_types=("file",)),
+        Capabilities(effort=True, attachments=True, attachment_types=("file",), provider=True),
     ),
     AgentSpec("warp", "Warp", (), ("oz",)),
     AgentSpec(
@@ -197,6 +208,7 @@ AGENTS = (
         (),
         ("pi",),
         Capabilities(
+            provider=True,
             effort=True,
             effort_values=("off", "minimal", "low", "medium", "high", "xhigh", "max"),
             attachments=True,

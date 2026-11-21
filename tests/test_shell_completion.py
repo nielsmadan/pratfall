@@ -222,6 +222,7 @@ _prat
             (
                 "_describe --progress:Print bounded live activity updates on stderr."
                 "|--prompt:Pass the prompt as text."
+                "|--provider:Route the run through a model provider: openrouter."
             ),
         ),
         ("prat cc --add-dir ", "_files -/"),
@@ -363,6 +364,11 @@ def test_effort_values_follow_selected_agent(
 ) -> None:
     (tmp_path / ".pratfile").write_text(PRATFILE, encoding="utf-8")
     assert words([selector, "--effort", ""], tmp_path) == expected
+
+
+@pytest.mark.parametrize("prefix", [[], ["cc"]])
+def test_provider_completes_openrouter(tmp_path: Path, prefix: list[str]) -> None:
+    assert words([*prefix, "--provider", ""], tmp_path) == ["openrouter"]
 
 
 def test_effort_without_selector_offers_every_known_value(tmp_path: Path) -> None:

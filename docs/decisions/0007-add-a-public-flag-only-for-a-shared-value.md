@@ -47,6 +47,8 @@ Everything else goes through native arguments.
 - `--effort` (shared `low`/`medium`/`high`), `--max-budget-usd`, `--max-turns`, `--add-dir`,
   `--attachment`, `--schema`, `--instructions` and `--timeout` stay, since their values mean the
   same everywhere; `--model` stays under the override clause.
+- `--provider`/`provider` (1.3.0) passes the rule: eight agents support it and `openrouter` means
+  the same OpenRouter routing on each, with the model id an OpenRouter id everywhere.
 - A contributor adding an agent maps only the existing public controls it supports. A new native
   control is documented as a native argument unless it meets this rule.
 - Native-argument docs carry the per-agent flag names and caveats that a public flag would

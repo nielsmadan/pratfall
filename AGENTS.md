@@ -42,7 +42,7 @@ seams rather than the package root; adapters own native protocols and the runner
 lifecycle.
 
 Keep the runtime standard-library only. Preserve argv-based subprocess execution, inherited native
-authentication and permissions, bounded output, process-group cleanup, and normalized error exit
+authentication (unless a profile sets `provider` or `env`) and permissions, bounded output, process-group cleanup, and normalized error exit
 codes. Do not add retries, agent or model fallback, implicit login/install, shell interpolation, or
 native config changes.
 

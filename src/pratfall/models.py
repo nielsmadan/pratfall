@@ -13,11 +13,13 @@ Activity = Literal["starting", "working", "reasoning", "tool", "answering", "fin
 
 NotifyMethod = Literal["auto", "osc9", "osc777", "osc99", "bel"]
 NOTIFY_METHODS: tuple[NotifyMethod, ...] = ("auto", "osc9", "osc777", "osc99", "bel")
+PROVIDERS = ("openrouter",)
 
 
 @dataclass(frozen=True)
 class Capabilities:
     model: bool = True
+    provider: bool = False
     effort: bool = False
     effort_values: tuple[str, ...] = ()
     budgets: frozenset[str] = frozenset()
@@ -49,6 +51,7 @@ NO_TIMEOUT = 0.0
 @dataclass(frozen=True)
 class Options:
     model: str | None = None
+    provider: str | None = None
     effort: str | None = None
     timeout: float | None = None
     max_budget_usd: float | None = None

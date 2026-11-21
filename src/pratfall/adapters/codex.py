@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from pratfall.adapters.native_args import Flag, fail_native_argument, validate_flags
+from pratfall.adapters.providers import OPENROUTER_KEY
 from pratfall.adapters.whole_json import session_text
 from pratfall.consumer import (
     DEFAULT_CONSUMER_LIMITS,
@@ -77,6 +78,15 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
 )
 
 
+_OPENROUTER_CONFIG = (
+    ("model_provider", "openrouter"),
+    ("model_providers.openrouter.name", "openrouter"),
+    ("model_providers.openrouter.base_url", "https://openrouter.ai/api/v1"),
+    ("model_providers.openrouter.env_key", OPENROUTER_KEY),
+    ("model_providers.openrouter.wire_api", "responses"),
+)
+
+
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     arguments = resolved.options.native_args or ()
     argv = [*resolved.command, "exec", "--json", "-"]
@@ -84,6 +94,9 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     if options.instructions is not None:
         value = json.dumps(options.instructions, ensure_ascii=False).replace("\x7f", "\\u007f")
         argv.extend(("-c", f"developer_instructions={value}"))
+    if options.provider is not None:
+        for key, value in _OPENROUTER_CONFIG:
+            argv.extend(("-c", f"{key}={json.dumps(value)}"))
     if options.model is not None:
         argv.extend(("--model", options.model))
     if options.effort is not None:
@@ -132,6 +145,8 @@ def _reject_owned_config_keys(resolved: ResolvedProfile) -> None:
         owned.add("model_reasoning_effort")
     if options.fast is not None:
         owned.add("service_tier")
+    if options.provider is not None:
+        owned |= {"model_provider", "model_providers"}
     if not owned:
         return
     for argument, value in _config_overrides(options.native_args or ()):

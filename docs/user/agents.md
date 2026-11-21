@@ -85,6 +85,30 @@ is passed as `--fast`; false adds nothing, because Amp's execute mode starts in 
 every run. Pratfall does
 not edit native settings, choose a different model, or infer account eligibility or pricing.
 
+### Providers
+
+`provider = "openrouter"` (or `--provider openrouter`) runs the agent's own harness on an
+OpenRouter model. `--model` is then an OpenRouter model id such as `openai/gpt-6.2-sol` on every
+supporting agent; prat adds the `openrouter/` prefix where the agent expects it and never doubles
+it. OpenCode, Kilo, Pi and OpenClaw select the provider only through the model, so a run there
+without a model fails before launch.
+
+| Agent | Native mapping |
+| --- | --- |
+| Claude Code | Environment `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, `ANTHROPIC_AUTH_TOKEN` from `OPENROUTER_API_KEY`, and an empty `ANTHROPIC_API_KEY`. |
+| Codex | `-c model_provider="openrouter"` and `model_providers.openrouter` keys `name`, `base_url="https://openrouter.ai/api/v1"`, `env_key="OPENROUTER_API_KEY"` and `wire_api="responses"`, for this run only. |
+| OpenCode, Kilo, Pi, OpenClaw | `--model openrouter/MODEL`. |
+| Goose, Hermes | `--provider openrouter`. |
+
+Claude Code and Codex need `OPENROUTER_API_KEY` in prat's environment: unset or empty fails before
+launch, exit 2, naming the variable, with no fallback to your subscription. The other agents read
+their own OpenRouter credentials. The key never appears in `--dry-run` output, JSON or errors; a
+preview lists the Claude variables by name. A Claude Code run through OpenRouter reports
+`cost_usd` as null, since its native figure assumes Anthropic pricing. While `provider` is set,
+Goose and Hermes refuse a native `--provider`, Codex refuses native `-c model_provider` and
+`model_providers.*` keys, and a profile `env` entry for a variable prat sets fails the run.
+OpenRouter notes that Claude Code is only guaranteed to work with Anthropic's own models.
+
 ### Extra directories
 
 | Agent | Native mapping | Native scope |

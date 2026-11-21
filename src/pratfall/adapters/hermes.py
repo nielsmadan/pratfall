@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from pratfall.adapters.native_args import Flag, validate_flags
+from pratfall.adapters.providers import native_provider
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile
 
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
@@ -89,6 +90,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     arguments = resolved.options.native_args or ()
     argv = [*resolved.command, "chat", "--oneshot", "--quiet", "--query-file", "-"]
     options = resolved.options
+    argv.extend(native_provider(options))
     if options.model is not None:
         argv.extend(("--model", options.model))
     if options.effort is not None:
@@ -104,6 +106,8 @@ def validate(resolved: ResolvedProfile) -> None:
     reserved = dict(_RESERVED) | (
         {name: _ALLOWED[name] for name in ("--image",)} if resolved.options.attachments else {}
     )
+    if resolved.options.provider is not None:
+        reserved |= {"--provider": _ALLOWED["--provider"]}
     validate_flags("Hermes", resolved.options.native_args or (), _ALLOWED, reserved)
 
 

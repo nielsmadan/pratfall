@@ -49,7 +49,7 @@ prat simple --effort high "investigate this failure"
 ```
 
 Each profile requires an `agent`, given as a [full name or alias](agents.md). Optional fields are
-`model`, `effort`, `fast`, `timeout`, `native_args`, `add_dirs`, `attachments`, `instructions`,
+`model`, `provider`, `effort`, `fast`, `timeout`, `native_args`, `add_dirs`, `attachments`, `instructions`,
 `instructions_file`, `prompt`, `schema`, `session_id`,
 `notify`, `notify_method`, `notify_after`, `command_prefix`, `env`, and the agent's supported
 budget fields (`max_budget_usd`, `max_turns`).
@@ -62,6 +62,11 @@ value that agent cannot take fails that run: prat rejects an unsupported setting
 native argument before launch, and a model the agent does not know fails in the agent. An
 OpenRouter `provider/model` default, for example, suits OpenCode, Kilo, OpenClaw and Pi, not
 Claude or Codex.
+
+`provider = "openrouter"` runs the profile through OpenRouter; `model` is then an OpenRouter id
+such as `openai/gpt-6.2-sol`. Eight agents support it, each through its own mechanism; see
+[providers](agents.md#providers). In `[defaults]` it reaches every agent, so a run of an agent
+without provider support fails.
 
 `fast` accepts `true` or `false` for Claude, Codex and Amp. Both values override the native
 setting (Amp's execute mode already starts in Standard, so `false` adds nothing); omitting the
@@ -354,7 +359,7 @@ command-line flag.
 The agent inherits prat's environment with these values added. `--dry-run` lists the names
 (`env: CLAUDE_CODE_MAX_OUTPUT_TOKENS, MY_TOKEN, DEBUG`) and never the values; `prat help NAME`,
 `prat list profiles` and their JSON show names only. A name that prat itself sets for the agent,
-such as Kilo's `KILO_NO_DAEMON`, fails the run.
+such as Kilo's `KILO_NO_DAEMON` or the Claude variables that `provider` sets, fails the run.
 
 ## Inspect and validate
 

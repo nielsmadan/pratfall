@@ -109,6 +109,8 @@ Some native input totals already include cached tokens, so adding `input_tokens`
 
 Agent-specific accounting rules:
 
+- **Claude Code:** a run with `provider` set reports `cost_usd` as null, because the native figure
+  assumes Anthropic pricing.
 - **Qwen:** models come only from root assistant messages; usage comes from the final result.
 - **Amp:** uses optional final-result usage and reports no model identity or USD cost.
 - **Reasonix:** `model` selects a configured provider name. It reports native input, output, and
@@ -267,9 +269,10 @@ result was already written, Prat reports the failure only on stderr to keep stdo
 ## Previews and management commands
 
 `--dry-run --json` returns a preview containing `dry_run`, resolved identity, argv, cwd, timeout
-(`0.0` when it is off), and stdin byte count, rather than a run status. An adapter's own
-environment overrides appear in `env` with their values; variables a profile's `env` sets appear in
-`env_names`, by name only. Active schemas add the original `schema` path and
+(`0.0` when it is off), and stdin byte count, rather than a run status. Fixed adapter environment
+overrides, such as Kilo's `KILO_NO_DAEMON`, appear in `env` with their values. Variables that may
+hold secrets appear in `env_names`, by name only: those a profile's `env` sets and those a provider
+sets, such as Claude Code's `ANTHROPIC_*` variables. Active schemas add the original `schema` path and
 `schema_transport`: `inline` when the schema's JSON is passed as an argument, `file` when the agent
 reads a temporary prepared copy. The text preview says `inline JSON` or `temporary prepared file`.
 Prepared temporary paths are labeled placeholders, not reusable filenames. Prompts passed through argv appear in the preview.
@@ -285,7 +288,7 @@ replace global ones, as text (empty when there are none).
 "templates": [...], "agents": [...]}`; `prat list SECTION --json` returns only that section's key.
 Each array holds the records described below, sorted by name, except `agents`, which follows
 catalog order. An agent record has `name`, `label`, `aliases`, `command`, `capabilities` (including
-`fast`) and the boolean `installed`: whether the configured executable is found on `PATH`, the same
+`fast` and `provider`) and the boolean `installed`: whether the configured executable is found on `PATH`, the same
 lookup `prat doctor` does. An unknown SECTION is `invalid_arguments`.
 `prat completion` prints shell code and rejects `--json` with `invalid_arguments`.
 `prat --version --json` returns `{"schema_version": 1, "version": "1.1.0"}`. A line with neither a

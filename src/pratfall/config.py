@@ -38,6 +38,7 @@ from pratfall.models import (
     MAX_TURNS,
     NO_TIMEOUT,
     NOTIFY_METHODS,
+    PROVIDERS,
     AgentSpec,
     Config,
     NotifyMethod,
@@ -126,6 +127,16 @@ def _validated_text(value: object, origin: OptionOrigin, noun: str) -> str:
 
 def validate_session_id(value: object, origin: OptionOrigin) -> str:
     return _validated_text(value, origin, "session id")
+
+
+def validate_provider(value: object, origin: OptionOrigin) -> str:
+    if not isinstance(value, str) or value not in PROVIDERS:
+        rejected = f"{origin.label} {value!r}" if isinstance(value, str) else origin.label
+        suggestion = did_you_mean(value, PROVIDERS) if isinstance(value, str) else ""
+        raise PratError(
+            f"{rejected}: expected one of {', '.join(PROVIDERS)}{suggestion}", code=origin.code
+        )
+    return value
 
 
 def _number(value: object, label: str) -> float:
@@ -260,6 +271,11 @@ def parse_options(table: dict[str, object], label: str, *, base: Path | None = N
         ),
         instructions_file=instructions_file,
         model=_string(table["model"], f"{label}.model") if "model" in table else None,
+        provider=(
+            validate_provider(table["provider"], OptionOrigin(f"{label}.provider"))
+            if "provider" in table
+            else None
+        ),
         effort=_string(table["effort"], f"{label}.effort") if "effort" in table else None,
         timeout=_timeout(table["timeout"], f"{label}.timeout") if "timeout" in table else None,
         max_budget_usd=(
@@ -356,6 +372,7 @@ def validate_capabilities(
     caps = agent.capabilities
     for name, setting in (
         ("model", "a model override"),
+        ("provider", "a provider"),
         ("schema", "schema output"),
         ("session_id", "a session id"),
         ("fast", "a fast-mode override"),

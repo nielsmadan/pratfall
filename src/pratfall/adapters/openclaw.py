@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 from pratfall.adapters.accounting import cost, model, split_error
 from pratfall.adapters.native_args import Flag, validate_flags
+from pratfall.adapters.providers import prefixed_model, require_model
 from pratfall.adapters.whole_json import document_error, encodable_text, parse
 from pratfall.errors import PratError
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError, Usage
@@ -57,8 +58,9 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     arguments = resolved.options.native_args or ()
     argv = [*resolved.command, "agent", "exec", "--json", "--message-file", "-"]
     options = resolved.options
-    if options.model is not None:
-        argv.extend(("--model", options.model))
+    model = prefixed_model(options)
+    if model is not None:
+        argv.extend(("--model", model))
     if options.effort is not None:
         argv.extend(("--thinking", options.effort))
     if options.timeout:
@@ -68,6 +70,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
 
 
 def validate(resolved: ResolvedProfile) -> None:
+    require_model(resolved.options, "OpenClaw")
     arguments = resolved.options.native_args or ()
     validate_flags("OpenClaw", arguments, _ALLOWED, _RESERVED)
     if _has_fallback(arguments) and resolved.options.model is None:

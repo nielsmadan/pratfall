@@ -47,6 +47,7 @@ _JSON_RENDERED_OPTIONS = frozenset(
 _TEXT_OPTIONS = frozenset({"instructions", "native_args"})
 _SUPPORTED_FIELDS = (
     "model",
+    "provider",
     "effort",
     "fast",
     "add_dirs",
@@ -257,6 +258,7 @@ def _agent_record(agent: AgentSpec) -> dict[str, object]:
             "schema": caps.schema,
             "session_id": caps.session_id,
             "reports_session_id": caps.reports_session_id,
+            "provider": caps.provider,
         },
     }
 

@@ -79,3 +79,8 @@ Missing usage or cost makes that run total unknown. Distinct assistant `model` I
 `reported_models`; the requested model stays separate. These totals cover emitted assistant
 messages, not unreported native work such as compaction or extension-owned inference. Source:
 [message types](https://github.com/earendil-works/pi/blob/v0.85.1/packages/ai/src/types.ts).
+
+## OpenRouter provider (recorded 2026-11-21)
+
+With `provider = "openrouter"` Prat passes `--model openrouter/MODEL`, adding the prefix only when
+the model lacks it. Pi reads its own OpenRouter credentials. Not live-verified; the live check is pending.

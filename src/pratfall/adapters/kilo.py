@@ -1,6 +1,7 @@
 from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.opencode_stream import consumer as stream_consumer
 from pratfall.adapters.opencode_stream import decode as decode_stream
+from pratfall.adapters.providers import prefixed_model, require_model
 from pratfall.consumer import DEFAULT_CONSUMER_LIMITS, ConsumerLimits, JsonlConsumer
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile
 
@@ -52,8 +53,9 @@ _RESERVED = (
 
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     argv = [*resolved.command, "run", "--format", "json"]
-    if resolved.options.model is not None:
-        argv.extend(("--model", resolved.options.model))
+    model = prefixed_model(resolved.options)
+    if model is not None:
+        argv.extend(("--model", model))
     if resolved.options.effort is not None:
         argv.extend(("--variant", resolved.options.effort))
     argv.extend(f"--file={attachment}" for attachment in resolved.options.attachments or ())
@@ -62,6 +64,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
 
 
 def validate(resolved: ResolvedProfile) -> None:
+    require_model(resolved.options, "Kilo")
     reserved = _RESERVED | (
         {name: _ALLOWED[name] for name in ("--file", "-f")} if resolved.options.attachments else {}
     )

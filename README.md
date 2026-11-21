@@ -223,7 +223,10 @@ prompt, so one saved task runs on several agents.
 
 A profile's `env` table sets environment variables for the agent, such as `env = { DEBUG = "1",
 TOKEN = "${MY_TOKEN}" }`; `${NAME}` expands from prat's environment, and previews and listings
-show names only.
+show names only. `provider = "openrouter"` (or `--provider openrouter`) runs Claude Code, Codex,
+OpenCode, Kilo, Pi, OpenClaw, Goose or Hermes on an OpenRouter model such as
+`openai/gpt-6.2-sol`; Claude Code and Codex read the key from `OPENROUTER_API_KEY`. See
+[providers](docs/user/agents.md#providers).
 
 `prat list profiles` shows one row per profile, `prat help NAME` its resolved settings, and
 `prat config validate` checks them. See

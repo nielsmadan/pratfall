@@ -6,6 +6,7 @@ from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.opencode_stream import consumer as stream_consumer
 from pratfall.adapters.opencode_stream import decode as decode_stream
 from pratfall.adapters.opencode_stream import unfinished_final_step_consumer
+from pratfall.adapters.providers import prefixed_model, require_model
 from pratfall.consumer import DEFAULT_CONSUMER_LIMITS, ConsumerLimits, JsonlConsumer
 from pratfall.errors import PratError
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile
@@ -99,13 +100,14 @@ def major_version(version: str) -> int:
 
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     options = resolved.options
-    model = () if options.model is None else ("--model", options.model)
+    selected = prefixed_model(options)
+    model = () if selected is None else ("--model", selected)
     effort = () if options.effort is None else ("--variant", options.effort)
     return _invocation(resolved, prompt, ("run", "--format", "json", *model, *effort))
 
 
 def build_v2(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
-    model, effort = resolved.options.model, resolved.options.effort
+    model, effort = prefixed_model(resolved.options), resolved.options.effort
     selected = (
         () if model is None else ("--model", model if effort is None else f"{model}#{effort}")
     )
@@ -143,6 +145,7 @@ def validate_v2(resolved: ResolvedProfile) -> None:
 
 
 def _validate_flags(resolved: ResolvedProfile, allowed: Mapping[str, Flag]) -> None:
+    require_model(resolved.options, "OpenCode")
     reserved = dict(_RESERVED) | (
         {name: allowed[name] for name in ("--file", "-f")} if resolved.options.attachments else {}
     )

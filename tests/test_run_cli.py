@@ -1480,6 +1480,265 @@ def test_profile_env_for_a_variable_prat_sets_fails_on_use(
     )
 
 
+OPENROUTER_MODEL = "openai/gpt-6.2-sol"
+CODEX_OPENROUTER = [
+    "-c",
+    'model_provider="openrouter"',
+    "-c",
+    'model_providers.openrouter.name="openrouter"',
+    "-c",
+    'model_providers.openrouter.base_url="https://openrouter.ai/api/v1"',
+    "-c",
+    'model_providers.openrouter.env_key="OPENROUTER_API_KEY"',
+    "-c",
+    'model_providers.openrouter.wire_api="responses"',
+]
+
+
+@pytest.mark.usefixtures("opencode_one_on_path")
+@pytest.mark.parametrize(
+    ("agent", "argv"),
+    [
+        ("cc", ["claude", "-p", "--output-format", "json", "--model", OPENROUTER_MODEL]),
+        ("cx", ["codex", "exec", "--json", "-", *CODEX_OPENROUTER, "--model", OPENROUTER_MODEL]),
+        (
+            "oc",
+            ["opencode", "run", "--format", "json", "--model", f"openrouter/{OPENROUTER_MODEL}"],
+        ),
+        ("kilo", ["kilo", "run", "--format", "json", "--model", f"openrouter/{OPENROUTER_MODEL}"]),
+        ("pi", ["pi", "--print", "--mode", "json", "--model", f"openrouter/{OPENROUTER_MODEL}"]),
+        (
+            "openclaw",
+            [
+                "openclaw",
+                "agent",
+                "exec",
+                "--json",
+                "--message-file",
+                "-",
+                "--model",
+                f"openrouter/{OPENROUTER_MODEL}",
+                "--timeout",
+                "3600",
+            ],
+        ),
+        (
+            "goose",
+            [
+                "goose",
+                "run",
+                "--quiet",
+                "--no-session",
+                "--output-format",
+                "json",
+                "--instructions",
+                "-",
+                "--provider",
+                "openrouter",
+                "--model",
+                OPENROUTER_MODEL,
+            ],
+        ),
+        (
+            "hermes",
+            [
+                "hermes",
+                "chat",
+                "--oneshot",
+                "--quiet",
+                "--query-file",
+                "-",
+                "--provider",
+                "openrouter",
+                "--model",
+                OPENROUTER_MODEL,
+            ],
+        ),
+    ],
+)
+def test_openrouter_provider_maps_to_each_agent(
+    agent: str,
+    argv: list[str],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    arguments = [agent, "--provider", "openrouter", "--model", OPENROUTER_MODEL, "hi"]
+    assert main([*arguments, "--dry-run", "--json"]) == 0
+    preview = capsys.readouterr().out
+    assert json.loads(preview)["argv"] == argv
+    assert "sk-or-test" not in preview
+
+
+def test_openrouter_on_claude_sets_three_variables_shown_by_name_only(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    assert main(["cc", "--provider", "openrouter", "hi", "--dry-run"]) == 0
+    text = capsys.readouterr().out
+    assert (
+        text.splitlines()[1] == "env: ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY"
+    )
+    assert main(["cc", "--provider", "openrouter", "hi", "--dry-run", "--json"]) == 0
+    preview = capsys.readouterr().out
+    assert json.loads(preview)["env_names"] == [
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_API_KEY",
+    ]
+    assert "sk-or-test" not in text + preview
+
+
+CLAUDE_PROVIDER_ENV = """import json, os, sys
+sys.stdin.buffer.read()
+names = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
+answer = json.dumps({name: os.environ.get(name) for name in names})
+usage = {"input_tokens": 1, "output_tokens": 1}
+document = {"type": "result", "subtype": "success", "is_error": False, "result": answer}
+print(json.dumps({**document, "usage": usage, "total_cost_usd": 0.5}))
+"""
+
+
+def test_openrouter_on_claude_passes_the_key_and_reports_no_cost(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "inherited")
+    config = write_agent(tmp_path, "claude", CLAUDE_PROVIDER_ENV)
+    assert main(["cc", "--provider", "openrouter", "hi", "--json", "--config", str(config)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert json.loads(result["output"]) == {
+        "ANTHROPIC_BASE_URL": "https://openrouter.ai/api",
+        "ANTHROPIC_AUTH_TOKEN": "sk-or-test",
+        "ANTHROPIC_API_KEY": "",
+    }
+    assert result["cost_usd"] is None
+    assert main(["cc", "hi", "--json", "--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["cost_usd"] == 0.5
+
+
+@pytest.mark.parametrize("agent", ["cc", "cx"])
+@pytest.mark.parametrize("key", [None, ""])
+def test_openrouter_without_a_key_fails_before_launch_naming_the_variable(
+    agent: str,
+    key: str | None,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if key is None:
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    label = {"cc": "Claude Code", "cx": "Codex"}[agent]
+    assert main([agent, "--provider", "openrouter", "hi", "--dry-run"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: --provider 'openrouter': {label} needs OPENROUTER_API_KEY set to your OpenRouter "
+        "key in prat's environment\n"
+    )
+
+
+def test_openrouter_on_an_unsupported_agent_fails_on_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["gm", "--provider", "openrouter", "hi", "--dry-run"]) == 2
+    assert capsys.readouterr().err == "prat: --provider: Gemini does not support a provider\n"
+    config = tmp_path / "config.toml"
+    config.write_text(
+        'version=1\n[defaults]\nprovider="openrouter"\n[profiles.g]\nagent="gemini"\n',
+        encoding="utf-8",
+    )
+    assert main(["pi", "hi", "--model", "m", "--dry-run", "--json", "--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["argv"][-2:] == ["--model", "openrouter/m"]
+    assert main(["g", "hi", "--dry-run", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: {config}: defaults.provider (selector 'g'): Gemini does not support a provider\n"
+    )
+
+
+@pytest.mark.usefixtures("opencode_one_on_path")
+@pytest.mark.parametrize(
+    ("agent", "label"),
+    [("oc", "OpenCode"), ("kilo", "Kilo"), ("pi", "Pi"), ("openclaw", "OpenClaw")],
+)
+def test_openrouter_without_a_model_fails_where_the_model_selects_the_provider(
+    agent: str, label: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([agent, "--provider", "openrouter", "hi", "--dry-run"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: --provider: {label} needs a model with a provider; set --model or model\n"
+    )
+
+
+def test_openrouter_keeps_an_already_prefixed_model(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model = f"openrouter/{OPENROUTER_MODEL}"
+    assert (
+        main(["pi", "--provider", "openrouter", "--model", model, "hi", "--dry-run", "--json"]) == 0
+    )
+    argv = json.loads(capsys.readouterr().out)["argv"]
+    assert argv[argv.index("--model") + 1] == model
+
+
+@pytest.mark.parametrize(
+    ("agent", "native", "message"),
+    [
+        ("goose", ["--provider", "x"], "Goose native argument '--provider'"),
+        ("hermes", ["--provider=x"], "Hermes native argument '--provider=x'"),
+        ("cx", ["-c", "model_provider=x"], "Codex native argument '-c model_provider=x'"),
+        (
+            "cx",
+            ["-c", "model_providers.openrouter.base_url=x"],
+            "Codex native argument '-c model_providers.openrouter.base_url=x'",
+        ),
+    ],
+)
+def test_openrouter_reserves_the_native_provider_controls(
+    agent: str,
+    native: list[str],
+    message: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    assert main([agent, "hi", "--dry-run", "--", *native]) == 0
+    capsys.readouterr()
+    assert main([agent, "--provider", "openrouter", "hi", "--dry-run", "--", *native]) == 2
+    assert message in capsys.readouterr().err
+
+
+def test_profile_env_for_a_variable_the_provider_sets_fails_on_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    config = write_agent(
+        tmp_path,
+        "claude",
+        CLAUDE_SUCCESS,
+        profile="routed",
+        settings='provider="openrouter"\nenv = { ANTHROPIC_BASE_URL = "https://example.test" }\n',
+    )
+    assert main(["routed", "hi", "--dry-run", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: {config}: profiles.routed.env.ANTHROPIC_BASE_URL: prat sets ANTHROPIC_BASE_URL "
+        "for Claude Code; remove it from env\n"
+    )
+
+
+@pytest.mark.parametrize("value", ["openroutr", "OpenRouter"])
+def test_an_unknown_provider_suggests_the_known_one(
+    value: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["cc", "--provider", value, "hi", "--dry-run"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: --provider {value!r}: expected one of openrouter; did you mean 'openrouter'?\n"
+    )
+    config = tmp_path / "config.toml"
+    config.write_text(f'version=1\n[profiles.p]\nagent="claude"\nprovider="{value}"\n')
+    assert main(["list", "--config", str(config)]) == 2
+    assert capsys.readouterr().err.startswith(f"prat: {config}: profiles.p.provider {value!r}:")
+
+
 def test_dispatch_runs_other_profiles_and_rejects_invalid_native_arguments_on_use(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

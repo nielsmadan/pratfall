@@ -1,5 +1,6 @@
 from pratfall.adapters.accounting import cost
 from pratfall.adapters.native_args import Flag, validate_flags
+from pratfall.adapters.providers import native_provider
 from pratfall.adapters.whole_json import document_error, encoding_error, parse
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError
 
@@ -58,6 +59,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
         "--instructions",
         "-",
     ]
+    argv.extend(native_provider(resolved.options))
     if resolved.options.model is not None:
         argv.extend(("--model", resolved.options.model))
     if resolved.options.max_turns is not None:
@@ -67,7 +69,8 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
 
 
 def validate(resolved: ResolvedProfile) -> None:
-    validate_flags("Goose", resolved.options.native_args or (), _ALLOWED, _RESERVED)
+    reserved = _RESERVED | (_ALLOWED if resolved.options.provider is not None else {})
+    validate_flags("Goose", resolved.options.native_args or (), _ALLOWED, reserved)
 
 
 def decode(stdout: str) -> DecodedOutput:

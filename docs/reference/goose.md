@@ -8,7 +8,8 @@ No authenticated run yet.
 The [CLI](https://github.com/aaif-goose/goose/blob/main/crates/goose-cli/src/cli.rs) and
 [command documentation](https://goose-docs.ai/docs/guides/goose-cli-commands) establish
 `goose run --quiet --no-session --output-format json --instructions -`, with the prompt on stdin.
-Prat passes `--model` and `--max-turns`; native `--provider NAME` is available after `--`.
+Prat passes `--model` and `--max-turns`; native `--provider NAME` is available after `--` unless
+`provider` is set.
 Model/provider overrides apply to this run. No effort, fast or spend-cap mapping is established.
 Quiet suppresses nonresponse output; `--no-session` selects ephemeral native execution.
 
@@ -40,3 +41,11 @@ Prat performs no setup. [Install](https://goose-docs.ai/docs/getting-started/ins
 - [Adapter](../../src/pratfall/adapters/goose.py)
 - [Tests](../../tests/test_goose.py)
 - [Installation and verification queue](live-verification.md)
+
+## OpenRouter provider (verified in source 2026-11-21)
+
+With `provider = "openrouter"` Prat passes `--provider openrouter` before `--model`. Upstream
+[cli.rs](https://github.com/aaif-goose/goose/blob/main/crates/goose-cli/src/cli.rs) defines
+`--provider` in `ModelOptions` for `run`: "Override the GOOSE_PROVIDER environment variable for
+this run." A native `--provider` is then refused. Goose reads its own OpenRouter credentials.
+Not live-verified; the live check is pending.

@@ -10,7 +10,7 @@ from types import MappingProxyType
 from typing import Any, NoReturn
 
 from pratfall.catalog import MANAGEMENT_COMMANDS
-from pratfall.config import validate_session_id
+from pratfall.config import validate_provider, validate_session_id
 from pratfall.errors import PratError, did_you_mean
 from pratfall.instructions import validate_instructions
 from pratfall.models import MAX_TURNS, NO_TIMEOUT, OptionOrigin, Options
@@ -89,6 +89,7 @@ _RUN_VALUE_FLAGS: Mapping[str, str] = MappingProxyType(
         "--max-budget-usd": "max_budget_usd",
         "--max-turns": "max_turns",
         "--model": "model",
+        "--provider": "provider",
         "--schema": "schema",
         "--session-id": "session_id",
         "--timeout": "timeout",
@@ -176,6 +177,11 @@ _RUN_OPTIONS: tuple[_RunOption, ...] = (
         "-e, --edit", ("-e", "--edit"), "Edit the complete prompt in VISUAL, EDITOR, or vi."
     ),
     _RunOption("--model MODEL", ("--model",), "Override the profile model."),
+    _RunOption(
+        "--provider PROVIDER",
+        ("--provider",),
+        "Route the run through a model provider: openrouter.",
+    ),
     _RunOption(
         "--session-id ID",
         ("--session-id",),
@@ -741,6 +747,11 @@ def _run_options(
         ),
         instructions_file=_text_option(values.get("instructions_file"), "--instructions-file"),
         model=_text_option(values.get("model"), "--model"),
+        provider=(
+            validate_provider(values["provider"], OptionOrigin("--provider", "invalid_arguments"))
+            if "provider" in values
+            else None
+        ),
         effort=_text_option(values.get("effort"), "--effort"),
         timeout=_timeout_option(values.get("timeout")),
         max_budget_usd=_number_option(values.get("max_budget_usd"), "--max-budget-usd"),

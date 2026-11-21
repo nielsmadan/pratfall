@@ -139,3 +139,18 @@ without running inference:
 
 These observations were recorded against 0.155.0, newer than this page's 0.153.4 baseline. Native
 TOML parsing, key validity and precedence among native configuration sources remain authoritative.
+
+## OpenRouter provider (recorded 2026-11-21)
+
+With `provider = "openrouter"` Prat adds per-run `-c` overrides: `model_provider="openrouter"` and
+`model_providers.openrouter` keys `name="openrouter"`, `base_url="https://openrouter.ai/api/v1"`,
+`env_key="OPENROUTER_API_KEY"` and `wire_api="responses"`. No Codex config file is edited. Native
+`-c model_provider` and `model_providers.*` overrides are then refused.
+
+OpenRouter's [Codex guide](https://openrouter.ai/docs/guides/guides/codex-cli), fetched 2026-11-21,
+shows `model_provider = "openrouter"` with `name` and `base_url` under
+`[model_providers.openrouter]`, but authenticates through an `auth` shell command and notes: "A
+plain `env_key = "OPENROUTER_API_KEY"` also works for authentication, but Codex won't fetch the
+OpenRouter model catalog in that mode. Non-OpenAI models will show the "Unknown model"
+fallback-metadata warning." Prat uses `env_key` because it runs no shell. The guide does not
+mention `wire_api`. Not live-verified; the live check is pending.

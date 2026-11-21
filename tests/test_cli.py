@@ -192,7 +192,7 @@ def test_agents_inventory_reports_aliases_and_capabilities(
         (
             "cc",
             (
-                "claude (cc): model, effort, fast, add_dirs, instructions, schema, "
+                "claude (cc): model, provider, effort, fast, add_dirs, instructions, schema, "
                 "session_id, max_budget_usd, max_turns, prompt_limit=8 MiB"
             ),
         ),
@@ -694,6 +694,7 @@ def test_profiles_list_resolved_model_and_effort(capsys: pytest.CaptureFixture[s
             "source": str(path),
             "options": {
                 "model": "gpt-5.6-luna",
+                "provider": None,
                 "effort": "low",
                 "timeout": 3600.0,
                 "max_budget_usd": None,
@@ -2296,8 +2297,8 @@ def test_agent_help_json_marks_the_options_its_agent_rejects(
     assert isinstance(page["run_options"], list)
     rejected = [option["flags"] for option in page["run_options"] if not option["supported"]]
     assert rejected == [["--attachment"]]
-    assert page["run_options"][10]["flags"] == ["--fast", "--no-fast"]
-    assert page["run_options"][10]["setting"] == "fast"
+    assert page["run_options"][11]["flags"] == ["--fast", "--no-fast"]
+    assert page["run_options"][11]["setting"] == "fast"
 
 
 def test_top_level_help_json_lists_commands_and_every_run_option(

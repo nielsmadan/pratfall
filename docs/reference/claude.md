@@ -118,3 +118,14 @@ The same SDK guide establishes draft-07 validation and support for all basic JSO
 Native versions before 2.1.205 could silently ignore invalid schemas; a missing structured answer
 still fails in Prat. Prat adds no retries, full schema validator or network reference resolution.
 Evidence consists of official documentation and fake-process tests; no inference was executed.
+
+## OpenRouter provider (recorded 2026-11-21)
+
+With `provider = "openrouter"` Prat sets `ANTHROPIC_BASE_URL=https://openrouter.ai/api`,
+`ANTHROPIC_AUTH_TOKEN` from `OPENROUTER_API_KEY`, and an empty `ANTHROPIC_API_KEY` for the run, as
+OpenRouter's [Claude Code guide](https://openrouter.ai/docs/guides/guides/claude-code-integration)
+(fetched 2026-11-21) describes ("Provide your OpenRouter API key as
+`ANTHROPIC_AUTH_TOKEN`", "Explicitly blank out `ANTHROPIC_API_KEY`"); the guide also says the setup
+is "only guaranteed to work with the Anthropic first-party provider". `--model` passes the
+OpenRouter id unchanged. `cost_usd` is null for these runs until a live run shows what
+`total_cost_usd` means there. Not live-verified; the live check is pending.

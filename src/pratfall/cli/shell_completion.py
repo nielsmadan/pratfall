@@ -21,7 +21,7 @@ from pratfall.cli.parsing import (
 )
 from pratfall.config import load_config
 from pratfall.errors import PratError, did_you_mean
-from pratfall.models import Config
+from pratfall.models import PROVIDERS, Config
 from pratfall.prompt_templates import template_parameters
 from pratfall.workflow_plan import workflow_parameter_names
 
@@ -201,6 +201,8 @@ def _value_slot(flag: str, preceding: list[str], current: str, load: Loader) -> 
         return _words(current, ((f"{name}=", "parameter") for name in names))
     if flag == "--effort":
         return _words(current, ((value, "") for value in _efforts(preceding, load)))
+    if flag == "--provider":
+        return _words(current, ((value, "") for value in PROVIDERS))
     return _Completion("words")
 
 

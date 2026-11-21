@@ -117,3 +117,9 @@ The task continues through stdin; files do not replace it. Active public attachm
 with native `--file` and `-f`; native-only use remains accepted. File content interpretation,
 formats and model limits belong to OpenCode. Evidence is primary source inspection and fake argv
 tests, without native inference.
+
+## OpenRouter provider (recorded 2026-11-21)
+
+With `provider = "openrouter"` Prat passes `--model openrouter/MODEL`, adding the prefix only when
+the model lacks it; on 2.x a variant still follows as `#EFFORT`. OpenCode reads its own OpenRouter
+credentials. Not live-verified; the live check is pending.

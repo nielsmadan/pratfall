@@ -4,6 +4,7 @@ from types import MappingProxyType
 from pratfall.adapters.accounting import cost as native_cost
 from pratfall.adapters.accounting import model as native_model
 from pratfall.adapters.native_args import Flag, validate_flags
+from pratfall.adapters.providers import prefixed_model, require_model
 from pratfall.consumer import (
     DEFAULT_CONSUMER_LIMITS,
     ConsumerLimits,
@@ -96,7 +97,7 @@ _IGNORED = frozenset(
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     options = resolved.options
     argv = [*resolved.command, "--print", "--mode", "json"]
-    for flag, value in (("--model", options.model), ("--thinking", options.effort)):
+    for flag, value in (("--model", prefixed_model(options)), ("--thinking", options.effort)):
         if value is not None:
             argv.extend((flag, value))
     arguments = options.native_args or ()
@@ -118,6 +119,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
 
 def validate(resolved: ResolvedProfile) -> None:
     options = resolved.options
+    require_model(options, "Pi")
     for path in options.attachments or ():
         if any(
             char

@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 from pratfall.adapters.accounting import cost, model_map
 from pratfall.adapters.native_args import Flag, validate_flags
+from pratfall.adapters.providers import OPENROUTER_KEY
 from pratfall.adapters.whole_json import (
     document_error,
     encodable_text,
@@ -165,7 +166,14 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     if resolved.prepared_schema is not None:
         argv.extend(("--json-schema", resolved.prepared_schema.text))
     argv.extend(arguments)
-    return Invocation(tuple(argv), prompt)
+    if options.provider is None:
+        return Invocation(tuple(argv), prompt)
+    env = (
+        ("ANTHROPIC_BASE_URL", "https://openrouter.ai/api"),
+        ("ANTHROPIC_AUTH_TOKEN", f"${{{OPENROUTER_KEY}}}"),
+        ("ANTHROPIC_API_KEY", ""),
+    )
+    return Invocation(tuple(argv), prompt, env=env, private_env=tuple(name for name, _ in env))
 
 
 def validate(resolved: ResolvedProfile) -> None:

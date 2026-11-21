@@ -140,6 +140,7 @@ _ATTACHMENT_TYPES = {
     "kilo": ["file"],
 }
 _SCHEMA = frozenset({"claude", "codex", "qwen"})
+_PROVIDER = frozenset({"claude", "codex", "opencode", "kilo", "pi", "openclaw", "goose", "hermes"})
 _INSTRUCTIONS = frozenset({"claude", "codex", "qwen", "droid"})
 _SESSION_IDS = frozenset({"claude", "grok"})
 _REPORTS_SESSION_IDS = frozenset({"claude", "codex", "copilot", "cursor", "grok", "droid", "kimi"})
@@ -2392,6 +2393,7 @@ def _exercise_a_inventory(prat: Path, root: Path, config: Path) -> dict[str, obj
             "reports_session_id": name in _REPORTS_SESSION_IDS,
             "instructions": name in _INSTRUCTIONS,
             "schema": name in _SCHEMA,
+            "provider": name in _PROVIDER,
         }
     assert len(ALIASES) == 15 and not set(ALIASES).intersection(AGENTS)
     doctor = _run(prat, root, ["doctor", "--json"], config=config)
@@ -2484,6 +2486,7 @@ def _exercise_a_profile(prat: Path, root: Path) -> dict[str, object]:
                 "source": str(config),
                 "options": {
                     "model": "profile-model",
+                    "provider": None,
                     "effort": None,
                     "fast": None,
                     "add_dirs": None,
@@ -3445,6 +3448,7 @@ def _exercise_q07(context: _ExerciseContext) -> dict[str, object]:
                 "source": str(init_path),
                 "options": {
                     "model": "gpt-5.6-luna",
+                    "provider": None,
                     "effort": "low",
                     "timeout": 3600.0,
                     "max_budget_usd": None,

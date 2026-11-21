@@ -43,3 +43,8 @@ fallback behavior. Prat does not add fallbacks or retry a completed invocation.
 - [Pratfall adapter](../../src/pratfall/adapters/openclaw.py)
 - [Shared execution boundary](../execution.md)
 - [Interface comparison and evidence scope](overview.md)
+
+## OpenRouter provider (recorded 2026-11-21)
+
+With `provider = "openrouter"` Prat passes `--model openrouter/MODEL`, adding the prefix only when
+the model lacks it. OpenClaw reads its own OpenRouter credentials. Not live-verified; the live check is pending.

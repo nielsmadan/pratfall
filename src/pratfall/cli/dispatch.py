@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import BinaryIO
 
+from pratfall.adapters.providers import KEY_AGENTS, OPENROUTER_KEY, UNVERIFIED_COST_AGENTS
 from pratfall.adapters.registry import ADAPTERS, Adapter
 from pratfall.catalog import MANAGEMENT_COMMANDS
 from pratfall.cli.doctor import RUN_VERSION_TIMEOUT, _doctor, probe_version
@@ -881,7 +882,9 @@ def _check_step_environments(
         except PratError:
             continue
         try:
-            expand_env(resolved.options.env or (), option_origins(config, step.selector), environ)
+            origins = option_origins(config, step.selector)
+            expand_env(resolved.options.env or (), origins, environ)
+            _check_provider_key(resolved, origins, environ)
         except PratError as error:
             raise PratError(
                 f"workflow {parsed.selector!r} step {step.name!r}: {error}", code=error.code
@@ -893,6 +896,7 @@ def _with_env(
     env: tuple[tuple[str, str], ...],
     origins: Mapping[str, OptionOrigin],
     agent: AgentSpec,
+    environ: Mapping[str, str],
 ) -> Invocation:
     names = tuple(name for name, _ in env)
     clash = next((name for name, _ in invocation.env if name in names), None)
@@ -902,10 +906,30 @@ def _with_env(
             f"{origin.label}: prat sets {clash} for {agent.label}; remove it from env",
             code=origin.code,
         )
+    own = tuple(
+        expand_env(((name, value),), {}, environ)[0]
+        if name in invocation.private_env
+        else (name, value)
+        for name, value in invocation.env
+    )
     return replace(
         invocation,
-        env=(*invocation.env, *env),
+        env=(*own, *env),
         private_env=(*invocation.private_env, *names),
+    )
+
+
+def _check_provider_key(
+    resolved: ResolvedProfile, origins: Mapping[str, OptionOrigin], environ: Mapping[str, str]
+) -> None:
+    provider = resolved.options.provider
+    if provider is None or resolved.agent.name not in KEY_AGENTS or environ.get(OPENROUTER_KEY):
+        return
+    origin = origins.get("provider", OptionOrigin("provider"))
+    raise PratError(
+        f"{origin.label} {provider!r}: {resolved.agent.label} needs {OPENROUTER_KEY} set to "
+        "your OpenRouter key in prat's environment",
+        code=origin.code,
     )
 
 
@@ -976,9 +1000,20 @@ def _run_selected(
             prepared = _prepare_run(parsed, config, resolved, invocation_cwd, resources)
             origins = option_origins(config, parsed.selector)
             env = expand_env(prepared.resolved.options.env or (), origins, environ)
+            _check_provider_key(
+                prepared.resolved,
+                option_origins(
+                    config, parsed.selector, parsed.options, option_flags(parsed.options)
+                ),
+                environ,
+            )
             prompt = _run_prompt(parsed, prepared, invocation_cwd, environ)
             invocation = _with_env(
-                prepared.adapter.build(prepared.resolved, prompt), env, origins, resolved.agent
+                prepared.adapter.build(prepared.resolved, prompt),
+                env,
+                origins,
+                resolved.agent,
+                environ,
             )
             if parsed.dry_run:
                 _preview(
@@ -1000,6 +1035,11 @@ def _run_selected(
             process, decoded = _execute(plan, diagnostics)
             state.process = process
         result = normalize(plan.resolved, process, decoded)
+        if (
+            plan.resolved.options.provider is not None
+            and plan.resolved.agent.name in UNVERIFIED_COST_AGENTS
+        ):
+            result = replace(result, cost_usd=None)
         if parsed.extract:
             result = replace(result, output=extract_code(result.output))
         _finish_run(plan.resolved, result, state, environ)
