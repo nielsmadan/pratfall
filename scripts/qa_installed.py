@@ -3438,41 +3438,7 @@ def _exercise_q07(context: _ExerciseContext) -> dict[str, object]:
         f"prat: {init_path}: already exists; edit it or choose another --config path\n"
     )
     assert validated.stdout.decode() == f"Valid config: {init_path}\n"
-    expected_profiles = {
-        "schema_version": 1,
-        "profiles": [
-            {
-                "name": "simple",
-                "agent": "codex",
-                "extends": None,
-                "source": str(init_path),
-                "options": {
-                    "model": "gpt-5.6-luna",
-                    "provider": None,
-                    "effort": "low",
-                    "timeout": 3600.0,
-                    "max_budget_usd": None,
-                    "max_turns": None,
-                    "fast": None,
-                    "add_dirs": None,
-                    "attachments": None,
-                    "instructions": None,
-                    "instructions_file": None,
-                    "schema": None,
-                    "session_id": None,
-                    "native_args": [],
-                    "notify": None,
-                    "notify_method": None,
-                    "notify_after": None,
-                    "command_prefix": None,
-                    "env": None,
-                },
-                "prompt": None,
-                "prompt_source": None,
-                "parameters": [],
-            }
-        ],
-    }
+    expected_profiles = {"schema_version": 1, "profiles": []}
     assert json.loads(profiles.stdout) == expected_profiles
     return {
         "Q07": {

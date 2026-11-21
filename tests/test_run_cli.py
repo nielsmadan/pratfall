@@ -470,7 +470,9 @@ def test_config_warning_failure_returns_json_error_before_reading_input(
     capsys: pytest.CaptureFixture[str],
     flags: list[str],
 ) -> None:
-    init_config(cwd=Path.cwd(), env=os.environ)
+    init_config(cwd=Path.cwd(), env=os.environ).write_text(
+        'version = 1\n[profiles.simple]\nagent = "codex"\n', encoding="utf-8"
+    )
     (tmp_path / ".pratfile").write_text('version=1\n[profiles.simple]\nagent="cx"\n')
     monkeypatch.setattr(sys, "stderr", BrokenOutput())
     monkeypatch.setattr(sys, "stdin", UnreadInput())

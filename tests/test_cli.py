@@ -452,6 +452,7 @@ def test_management_merges_configs_and_notes_replacements_only_in_validate(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: list[str]
 ) -> None:
     global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    global_path.write_text('version = 1\n[profiles.simple]\nagent = "codex"\n', encoding="utf-8")
     local_path = tmp_path / ".pratfile"
     local_path.write_text('version=1\n[profiles.simple]\nagent="cc"\nmodel="local-model"\n')
     note = f"{local_path}: profile 'simple' replaces the profile from {global_path}"
@@ -680,6 +681,10 @@ def test_profile_native_arguments_replace_invalid_defaults_during_validation(
 
 def test_profiles_list_resolved_model_and_effort(capsys: pytest.CaptureFixture[str]) -> None:
     path = init_config(cwd=Path.cwd(), env=os.environ)
+    path.write_text(
+        'version = 1\n[profiles.simple]\nagent = "codex"\nmodel = "gpt-5.6-luna"\neffort = "low"\n',
+        encoding="utf-8",
+    )
     assert main(["list", "profiles"]) == 0
     assert capsys.readouterr().out == (
         "NAME    AGENT  EXTENDS  SETS                           FROM\n"

@@ -59,18 +59,36 @@ ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 LOCAL_CONFIG_NAME = ".pratfile"
 OPTION_FIELDS = frozenset(Options.__dataclass_fields__)
-SAMPLE_CONFIG = """version = 1
+SAMPLE_CONFIG = """# Pratfall configuration. Every setting below is commented out: uncomment what you need.
+# Reference: https://github.com/nielsmadan/pratfall/blob/main/docs/user/profiles.md
+version = 1
 
-[defaults]
-timeout = 3600
+# Settings that reach every profile and agent.
+# [defaults]
+# timeout = 3600  # seconds; "none" or 0 = no limit
 
-[agents.codex]
-command = ["codex"]
+# A profile runs one agent with its own settings: prat review "check this change".
+# [profiles.review]
+# agent = "claude"
+# model = "MODEL-ID"
+# effort = "high"
+# Route the run through OpenRouter; model is then an OpenRouter id.
+# provider = "openrouter"
+# Environment variables for the agent; ${NAME} expands from prat's environment.
+# env = { REVIEW_TOKEN = "${MY_TOKEN}" }
 
-[profiles.simple]
-agent = "codex"
-model = "gpt-5.6-luna"
-effort = "low"
+# A profile can extend another and override some of its settings.
+# [profiles.quick-review]
+# extends = "review"
+# effort = "low"
+
+# A reusable prompt: prat review -t summarize < notes.md
+# [templates.summarize]
+# prompt = "Summarize this in three bullet points:\\n\\n$input"
+
+# Run an agent's command through a wrapper.
+# [agents.claude]
+# command_prefix = ["nice", "-n", "10"]
 """
 
 

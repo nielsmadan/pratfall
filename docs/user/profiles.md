@@ -20,12 +20,16 @@ across projects, or locally in a project's `.pratfile`.
 
 ## Create a profile
 
-Create an example config, then edit it:
+Create a starter config, then edit it:
 
 ```sh
 prat config init
 prat config path
 ```
+
+The starter has only `version = 1` live. Commented blocks, each with a one-line explanation, show
+`[defaults]`, an example profile with `model`, `effort`, `provider` and `env`, a profile that
+`extends` it, a template and an `[agents.NAME]` wrapper; uncomment what you need.
 
 Both global and local files use the same TOML format:
 
@@ -197,8 +201,8 @@ Create a local file with:
 prat --config .pratfile config init
 ```
 
-`config init` creates a new example and fails if the file already exists. Ordinary runs never
-write configuration.
+`config init` creates the commented starter with mode `0600` and fails if the file already exists.
+Ordinary runs never write configuration.
 
 ## Merge global and local settings
 

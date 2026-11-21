@@ -117,6 +117,7 @@ def test_relative_xdg_cannot_make_a_repo_config_global(
 
 def test_explicit_file_merges_over_global_and_replaces_automatic_local(tmp_path: Path) -> None:
     default = init_config(cwd=Path.cwd(), env=os.environ)
+    default.write_text('version = 1\n[profiles.simple]\nagent = "codex"\n', encoding="utf-8")
     (tmp_path / ".pratfile").write_text('version=1\n[profiles.auto]\nagent="codex"\n')
     path = write_config(tmp_path, 'version=1\n[profiles.other]\nagent="gm"\n')
     assert list(load_config(path, cwd=Path.cwd(), env=os.environ).profiles) == ["simple", "other"]
@@ -782,18 +783,40 @@ def test_unknown_selector_suggests_inventory() -> None:
     assert caught.value.code == "invalid_arguments"
 
 
-def test_config_init_creates_valid_sample_and_refuses_overwrite(tmp_path: Path) -> None:
+def test_config_init_creates_a_commented_starter_and_refuses_overwrite(tmp_path: Path) -> None:
     path = tmp_path / "nested/config.toml"
     assert init_config(path, cwd=Path.cwd(), env=os.environ) == path
     assert path.read_text(encoding="utf-8") == SAMPLE_CONFIG
-    resolved = resolve_profile(load_config(path, cwd=Path.cwd(), env=os.environ), "simple")
-    assert resolved.agent.name == "codex"
-    assert resolved.options.model == "gpt-5.6-luna"
-    assert resolved.options.effort == "low"
+    live = [line for line in SAMPLE_CONFIG.splitlines() if line and not line.startswith("#")]
+    assert live == ["version = 1"]
+    config = load_config(path, cwd=Path.cwd(), env=os.environ)
+    assert (config.exists, dict(config.profiles), dict(config.templates)) == (True, {}, {})
     original = path.read_bytes()
     with pytest.raises(PratError, match="already exists"):
         init_config(path, cwd=Path.cwd(), env=os.environ)
     assert path.read_bytes() == original
+
+
+def test_the_starter_config_loads_and_validates_with_every_example_uncommented(
+    tmp_path: Path,
+) -> None:
+    lines = [
+        line.removeprefix("# ") if re.match(r"# (\[|[a-z_]+ = )", line) else line
+        for line in SAMPLE_CONFIG.splitlines()
+    ]
+    path = write_config(tmp_path, "\n".join(lines))
+    use_every_selector(path)
+    config = load_config(path, cwd=Path.cwd(), env=os.environ)
+    review = resolve_profile(config, "review")
+    assert (review.agent.name, review.options.provider, review.options.timeout) == (
+        "claude",
+        "openrouter",
+        3600.0,
+    )
+    assert dict(review.options.env or ()) == {"REVIEW_TOKEN": "${MY_TOKEN}"}
+    assert resolve_profile(config, "quick-review").options.effort == "low"
+    assert config.templates["summarize"].prompt.endswith("\n\n$input")
+    assert config.command_prefixes["claude"] == ("nice", "-n", "10")
 
 
 def test_config_init_secures_only_new_paths_under_open_umask(tmp_path: Path) -> None:
