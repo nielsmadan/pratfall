@@ -54,6 +54,8 @@ from pratfall.option_paths import resolve_path
 from pratfall.prompt_templates import template_parameters, validate_template
 
 DEFAULT_TIMEOUT = 3600.0
+ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 LOCAL_CONFIG_NAME = ".pratfile"
 OPTION_FIELDS = frozenset(Options.__dataclass_fields__)
 SAMPLE_CONFIG = """version = 1
@@ -199,6 +201,40 @@ def _paths(value: object, label: str, base: Path | None) -> tuple[str, ...]:
     return tuple(resolve_path(item, base, OptionOrigin(label)) for item in paths)
 
 
+def _env(value: object, label: str) -> tuple[tuple[str, str], ...]:
+    table = _table(value, label)
+    for name, text in table.items():
+        if ENV_NAME.fullmatch(name) is None:
+            raise PratError(
+                f"{label}: name {name!r}: use letters, digits or underscores, "
+                "not starting with a digit"
+            )
+        if not isinstance(text, str) or "\0" in text:
+            raise PratError(f"{label}.{name}: expected a string without NUL bytes")
+    return tuple((name, str(text)) for name, text in table.items())
+
+
+def expand_env(
+    env: tuple[tuple[str, str], ...],
+    origins: Mapping[str, OptionOrigin],
+    environ: Mapping[str, str],
+) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (name, _expanded(value, origins.get(f"env.{name}", OptionOrigin(f"env.{name}")), environ))
+        for name, value in env
+    )
+
+
+def _expanded(value: str, origin: OptionOrigin, environ: Mapping[str, str]) -> str:
+    def lookup(match: re.Match[str]) -> str:
+        variable = match.group(1)
+        if variable not in environ:
+            raise _rejected(origin, f"${{{variable}}} is not set in prat's environment")
+        return environ[variable]
+
+    return _ENV_REFERENCE.sub(lookup, value)
+
+
 def parse_options(table: dict[str, object], label: str, *, base: Path | None = None) -> Options:
     _known_keys(table, OPTION_FIELDS, label)
     if "instructions" in table and "instructions_file" in table:
@@ -267,16 +303,20 @@ def parse_options(table: dict[str, object], label: str, *, base: Path | None = N
             if "command_prefix" in table
             else None
         ),
+        env=_env(table["env"], f"{label}.env") if "env" in table else None,
     )
 
 
 def merge_options(*layers: Options) -> Options:
     values: dict[str, object] = {}
+    env: dict[str, str] | None = None
     for layer in layers:
         values = _without_instruction_peer(values, layer) | {
             key: value for key, value in asdict(layer).items() if value is not None
         }
-    return parse_options(values, "options")
+        if layer.env is not None:
+            env = (env or {}) | dict(layer.env)
+    return parse_options(values | ({} if env is None else {"env": env}), "options")
 
 
 def _without_instruction_peer[T](values: Mapping[str, T], layer: Options) -> dict[str, T]:
@@ -381,11 +421,18 @@ def option_origins(
     profile = config.profiles.get(selector)
     if profile is not None:
         for layer in profile.layers:
-            origins = _without_instruction_peer(origins, layer.options) | {
-                name: _layer_origin(layer, selector, name)
-                for name, value in asdict(layer.options).items()
-                if value is not None
-            }
+            origins = (
+                _without_instruction_peer(origins, layer.options)
+                | {
+                    name: _layer_origin(layer, selector, name)
+                    for name, value in asdict(layer.options).items()
+                    if value is not None
+                }
+                | {
+                    f"env.{name}": _layer_origin(layer, selector, f"env.{name}")
+                    for name, _ in layer.options.env or ()
+                }
+            )
     if overrides is not None:
         origins = _without_instruction_peer(origins, overrides) | {
             name: OptionOrigin(flags.get(name, name), "invalid_arguments")
@@ -958,6 +1005,7 @@ def _parse_file(path: Path, raw: bytes) -> Config:
         warnings=tuple(shadowed.values()),
         default_sources=MappingProxyType(
             {name: path for name, value in asdict(defaults).items() if value is not None}
+            | {f"env.{name}": path for name, _ in defaults.env or ()}
         ),
         shadowed=MappingProxyType(shadowed),
     )

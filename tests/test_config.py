@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -9,10 +10,12 @@ from pratfall.config import (
     DEFAULT_TIMEOUT,
     SAMPLE_CONFIG,
     config_path,
+    expand_env,
     init_config,
     list_trusted_directories,
     load_config,
     merge_options,
+    option_origins,
     parse_options,
     reject_blocked,
     replacement_warnings,
@@ -24,7 +27,7 @@ from pratfall.config import (
 from pratfall.errors import PratError
 from pratfall.limits import CONFIG_BYTES
 from pratfall.local_trust import digest, trust
-from pratfall.models import Options, PromptTemplate, WorkflowStep
+from pratfall.models import OptionOrigin, Options, PromptTemplate, WorkflowStep
 
 
 def write_config(tmp_path: Path, contents: str) -> Path:
@@ -1058,6 +1061,64 @@ def test_directory_config_requires_nonempty_path_strings(tmp_path: Path, value: 
     path.write_text(f"version=1\n[defaults]\nadd_dirs={value}\n")
     with pytest.raises(PratError, match=r"defaults.add_dirs"):
         load_config(path, cwd=Path.cwd(), env=os.environ)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ({"1A": "x"}, "env: name '1A': use letters, digits or underscores"),
+        ({"A-B": "x"}, "env: name 'A-B': use letters"),
+        ({"A": 1}, "env.A: expected a string without NUL bytes"),
+        ({"A": "a\0b"}, "env.A: expected a string without NUL bytes"),
+        ("A=1", "env: expected a TOML table"),
+    ],
+)
+def test_env_names_and_values_are_checked(value: object, message: str) -> None:
+    with pytest.raises(PratError, match=re.escape(f"config.toml: defaults.{message}")):
+        parse_options({"env": value}, "config.toml: defaults")
+
+
+def test_env_merges_per_name_across_files_defaults_and_the_extends_chain(tmp_path: Path) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    global_path.write_text(
+        'version=1\n[defaults]\nenv = { G = "g", BOTH = "global", ALL = "global" }\n'
+        '[profiles.base]\nagent="claude"\nenv = { ALL = "base", BASE = "b" }\n',
+        encoding="utf-8",
+    )
+    (tmp_path / ".pratfile").write_text(
+        'version=1\n[defaults]\nenv = { BOTH = "local", EMPTY = "" }\n'
+        '[profiles.child]\nextends="base"\nenv = { BASE = "child" }\n',
+        encoding="utf-8",
+    )
+    config = load_config(cwd=Path.cwd(), env=os.environ)
+    assert dict(resolve_profile(config, "child").options.env or ()) == {
+        "G": "g",
+        "BOTH": "local",
+        "ALL": "base",
+        "EMPTY": "",
+        "BASE": "child",
+    }
+    origins = option_origins(config, "child")
+    assert (
+        origins["env.BOTH"].label
+        == f"{tmp_path / '.pratfile'}: defaults.env.BOTH (selector 'child')"
+    )
+    assert origins["env.ALL"].label == f"{global_path}: profiles.base.env.ALL (selector 'child')"
+
+
+def test_env_expansion_reads_only_braced_variables_from_the_given_environment() -> None:
+    origin = OptionOrigin("config.toml: profiles.p.env.A")
+    env = (("A", "${X}-$X-${Y}"), ("B", "plain"))
+    assert expand_env(env, {"env.A": origin}, {"X": "1", "Y": ""}) == (
+        ("A", "1-$X-"),
+        ("B", "plain"),
+    )
+    with pytest.raises(PratError) as caught:
+        expand_env(env, {"env.A": origin}, {"X": "1"})
+    assert (
+        str(caught.value) == "config.toml: profiles.p.env.A: ${Y} is not set in prat's environment"
+    )
+    assert caught.value.code == "invalid_config"
 
 
 def test_directory_defaults_fail_the_profile_whose_agent_cannot_take_them(tmp_path: Path) -> None:

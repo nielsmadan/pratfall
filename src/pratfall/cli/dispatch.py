@@ -52,6 +52,7 @@ from pratfall.config import (
     ConfigFile,
     capability_problem,
     config_files,
+    expand_env,
     init_config,
     list_trusted_directories,
     load_config,
@@ -68,6 +69,7 @@ from pratfall.errors import PratError, did_you_mean
 from pratfall.instructions import read_instructions
 from pratfall.limits import WORKFLOW_SPEC_BYTES
 from pratfall.models import (
+    AgentSpec,
     Config,
     ConsumedCapture,
     DecodedOutput,
@@ -870,6 +872,43 @@ def _run_prompt(
     return edit_prompt(prompt, invocation_cwd, environ, limit) if parsed.edit else prompt
 
 
+def _check_step_environments(
+    config: Config, parsed: RunArguments, environ: Mapping[str, str]
+) -> None:
+    for step in config.workflows[parsed.selector].steps:
+        try:
+            resolved = resolve_profile(config, step.selector)
+        except PratError:
+            continue
+        try:
+            expand_env(resolved.options.env or (), option_origins(config, step.selector), environ)
+        except PratError as error:
+            raise PratError(
+                f"workflow {parsed.selector!r} step {step.name!r}: {error}", code=error.code
+            ) from error
+
+
+def _with_env(
+    invocation: Invocation,
+    env: tuple[tuple[str, str], ...],
+    origins: Mapping[str, OptionOrigin],
+    agent: AgentSpec,
+) -> Invocation:
+    names = tuple(name for name, _ in env)
+    clash = next((name for name, _ in invocation.env if name in names), None)
+    if clash is not None:
+        origin = origins.get(f"env.{clash}", OptionOrigin(f"env.{clash}"))
+        raise PratError(
+            f"{origin.label}: prat sets {clash} for {agent.label}; remove it from env",
+            code=origin.code,
+        )
+    return replace(
+        invocation,
+        env=(*invocation.env, *env),
+        private_env=(*invocation.private_env, *names),
+    )
+
+
 def _prompt_limit(adapter: Adapter, resolved: ResolvedProfile) -> PromptLimit:
     return PromptLimit(delivery_limit(adapter.prompt_delivery), resolved.agent.label)
 
@@ -927,6 +966,7 @@ def _run_selected(
             if step is None:
                 _config_warnings(_run_warnings(config, parsed), diagnostics)
                 if parsed.selector in config.workflows:
+                    _check_step_environments(config, parsed, environ)
                     diagnostics.close()
                     return run_workflow(arguments, parsed, config, invocation_cwd, state.stdout)
             resolved = resolve_profile(
@@ -934,8 +974,12 @@ def _run_selected(
             )
             state.resolved = resolved
             prepared = _prepare_run(parsed, config, resolved, invocation_cwd, resources)
+            origins = option_origins(config, parsed.selector)
+            env = expand_env(prepared.resolved.options.env or (), origins, environ)
             prompt = _run_prompt(parsed, prepared, invocation_cwd, environ)
-            invocation = prepared.adapter.build(prepared.resolved, prompt)
+            invocation = _with_env(
+                prepared.adapter.build(prepared.resolved, prompt), env, origins, resolved.agent
+            )
             if parsed.dry_run:
                 _preview(
                     prepared.resolved,

@@ -267,7 +267,9 @@ result was already written, Prat reports the failure only on stderr to keep stdo
 ## Previews and management commands
 
 `--dry-run --json` returns a preview containing `dry_run`, resolved identity, argv, cwd, timeout
-(`0.0` when it is off), and stdin byte count, rather than a run status. Active schemas add the original `schema` path and
+(`0.0` when it is off), and stdin byte count, rather than a run status. An adapter's own
+environment overrides appear in `env` with their values; variables a profile's `env` sets appear in
+`env_names`, by name only. Active schemas add the original `schema` path and
 `schema_transport`: `inline` when the schema's JSON is passed as an argument, `file` when the agent
 reads a temporary prepared copy. The text preview says `inline JSON` or `temporary prepared file`.
 Prepared temporary paths are labeled placeholders, not reusable filenames. Prompts passed through argv appear in the preview.
@@ -295,7 +297,8 @@ selector nor a management command, such as `prat --json`, returns the standard e
 path.
 
 A `profiles` record has `name`, `agent`, `extends` (the parent profile or null), `source` (the
-defining file's absolute path), `options` (every resolved option), `prompt` and `prompt_source`
+defining file's absolute path), `options` (every resolved option; `env` lists variable names only,
+never values), `prompt` and `prompt_source`
 (the file that defines the prompt), both null without a profile `prompt`, and `parameters`, the
 prompt's parameter names in order.
 

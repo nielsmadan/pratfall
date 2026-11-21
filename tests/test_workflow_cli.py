@@ -2247,6 +2247,25 @@ def test_a_step_using_a_shadowed_profile_fails_naming_the_collision(
     ]
 
 
+def test_a_workflow_with_an_unset_env_variable_fails_before_any_step_launches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PRAT_TEST_UNSET", raising=False)
+    marker = tmp_path / "launched"
+    config = workflow_config(
+        tmp_path,
+        {"first": f"@touch {marker}\n$input"},
+        '[profiles.needs]\nagent="claude"\nenv = { TOKEN = "${PRAT_TEST_UNSET}" }\n'
+        '[workflows.chain]\nsteps = [{name="a", profile="first"}, {name="b", profile="needs"}]\n',
+    )
+    assert main(["chain", "--prompt=hello", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: workflow 'chain' step 'b': {config}: profiles.needs.env.TOKEN: "
+        "${PRAT_TEST_UNSET} is not set in prat's environment\n"
+    )
+    assert marker.exists() is False
+
+
 def test_a_workflow_warns_once_in_the_parent_for_a_replaced_profile_it_uses(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

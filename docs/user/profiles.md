@@ -51,8 +51,8 @@ prat simple --effort high "investigate this failure"
 Each profile requires an `agent`, given as a [full name or alias](agents.md). Optional fields are
 `model`, `effort`, `fast`, `timeout`, `native_args`, `add_dirs`, `attachments`, `instructions`,
 `instructions_file`, `prompt`, `schema`, `session_id`,
-`notify`, `notify_method`, `notify_after`, `command_prefix`, and the agent's supported budget
-fields (`max_budget_usd`, `max_turns`).
+`notify`, `notify_method`, `notify_after`, `command_prefix`, `env`, and the agent's supported
+budget fields (`max_budget_usd`, `max_turns`).
 Use `[defaults]` for shared settings. `timeout` is in seconds and defaults to 3600; `timeout =
 "none"` or `timeout = 0` turns the deadline off, and like any value it overrides lower layers, so
 `--timeout 600` on the command line restores one.
@@ -333,6 +333,28 @@ prefix while availability still checks the agent's own executable.
 
 If the selected local path is a symlink to the global file, Prat loads it once and reports only the
 selected path. Relative commands still resolve from that path's directory.
+
+## Set environment variables
+
+`env` sets environment variables for the agent process, in a profile or `[defaults]`:
+
+```toml
+[profiles.review]
+agent = "claude"
+env = { CLAUDE_CODE_MAX_OUTPUT_TOKENS = "16000", MY_TOKEN = "${REVIEW_TOKEN}", DEBUG = "" }
+```
+
+Names use letters, digits and underscores and do not start with a digit. Each value is a string;
+`""` sets the variable to an empty value. `${NAME}` expands from prat's own environment when the
+profile runs, with no shell, so other `$` text stays literal. A `${NAME}` that is unset fails that
+run, exit 2, naming the file and key. Keys merge by name: the profile and its `extends` chain
+override `[defaults]`, and local values override global ones, one name at a time. There is no
+command-line flag.
+
+The agent inherits prat's environment with these values added. `--dry-run` lists the names
+(`env: CLAUDE_CODE_MAX_OUTPUT_TOKENS, MY_TOKEN, DEBUG`) and never the values; `prat help NAME`,
+`prat list profiles` and their JSON show names only. A name that prat itself sets for the agent,
+such as Kilo's `KILO_NO_DAEMON`, fails the run.
 
 ## Inspect and validate
 

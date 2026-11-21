@@ -15,7 +15,15 @@ from pratfall.cli.parsing import (
 from pratfall.cli.presentation import _limit_text, render_table
 from pratfall.config import option_origins, reject_blocked, resolve_profile, supports_setting
 from pratfall.limits import DEFAULT_MAX_PARALLEL
-from pratfall.models import NO_TIMEOUT, AgentSpec, Config, OptionOrigin, ProfileLayer, WorkflowStep
+from pratfall.models import (
+    NO_TIMEOUT,
+    AgentSpec,
+    Config,
+    OptionOrigin,
+    Options,
+    ProfileLayer,
+    WorkflowStep,
+)
 from pratfall.prompt_input import delivery_limit, mib_text
 from pratfall.prompt_templates import template_parameters
 from pratfall.workflow_plan import workflow_parameter_names
@@ -25,6 +33,7 @@ _Section = tuple[list[dict[str, object]], list[str]]
 
 _JSON_RENDERED_OPTIONS = frozenset(
     {
+        "env",
         "native_args",
         "command_prefix",
         "add_dirs",
@@ -98,10 +107,16 @@ def _profile_record(config: Config, name: str) -> dict[str, object]:
         "agent": resolved.agent.name,
         "extends": layer.extends,
         "source": str(layer.source),
-        "options": asdict(resolved.options),
+        "options": _public_options(resolved.options),
         "prompt": None if template is None else template.prompt,
         "prompt_source": None if template is None else str(template.source),
         "parameters": [] if template is None else list(template_parameters(template.prompt)),
+    }
+
+
+def _public_options(options: Options) -> dict[str, object]:
+    return asdict(options) | {
+        "env": None if options.env is None else [name for name, _ in options.env]
     }
 
 
@@ -289,7 +304,7 @@ def _settings(config: Config, selector: str) -> list[tuple[str, object, str]]:
     origins = option_origins(config, selector)
     rows: list[tuple[str, object, str]] = [
         (key, value, _origin_text(config, resolved.agent.name, key, origins.get(key)))
-        for key, value in asdict(resolved.options).items()
+        for key, value in _public_options(resolved.options).items()
         if value is not None and value != ()
     ]
     profile = config.profiles.get(selector)

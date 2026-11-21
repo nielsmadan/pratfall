@@ -710,6 +710,7 @@ def test_profiles_list_resolved_model_and_effort(capsys: pytest.CaptureFixture[s
                 "notify_method": None,
                 "notify_after": None,
                 "command_prefix": None,
+                "env": None,
             },
             "prompt": None,
             "prompt_source": None,

@@ -65,6 +65,7 @@ class Options:
     notify_method: NotifyMethod | None = None
     notify_after: float | None = None
     command_prefix: tuple[str, ...] | None = None
+    env: tuple[tuple[str, str], ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +167,7 @@ class Invocation:
     argv: tuple[str, ...]
     stdin: bytes
     env: tuple[tuple[str, str], ...] = ()
+    private_env: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

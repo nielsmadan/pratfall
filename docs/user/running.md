@@ -369,6 +369,8 @@ Prompts sent through stdin appear as a byte count; prompts sent as command argum
 full. Add `--json` for a machine-readable preview. When an adapter overrides child environment
 variables, JSON includes an `env` object containing only those overrides; the text preview shows
 an equivalent `env NAME=VALUE command` invocation. Inherited environment values are not printed.
+Variables from a profile's [`env`](profiles.md#set-environment-variables) appear by name only: an
+`env: NAME, NAME` line in text, and `env_names` in JSON.
 
 ## Watch progress and diagnostics
 

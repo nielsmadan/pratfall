@@ -221,6 +221,10 @@ model   = "claude-opus-5"
 A child profile that `extends` a profile with a `prompt` and sets a different `agent` reuses that
 prompt, so one saved task runs on several agents.
 
+A profile's `env` table sets environment variables for the agent, such as `env = { DEBUG = "1",
+TOKEN = "${MY_TOKEN}" }`; `${NAME}` expands from prat's environment, and previews and listings
+show names only.
+
 `prat list profiles` shows one row per profile, `prat help NAME` its resolved settings, and
 `prat config validate` checks them. See
 [profiles and configuration](docs/user/profiles.md) for defaults, command wrappers and merging

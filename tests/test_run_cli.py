@@ -1389,6 +1389,97 @@ def test_a_profile_native_flag_that_a_command_line_option_controls_names_the_pro
     assert message.startswith(f"{config}: profiles.quick.native_args: Amp native argument '--fast'")
 
 
+CLAUDE_ENV = """import json, os, sys
+sys.stdin.buffer.read()
+names = ("HOME_COPY", "EMPTY", "SHARED", "OVER")
+answer = json.dumps({name: os.environ.get(name) for name in names})
+usage = {"input_tokens": 1, "output_tokens": 1}
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": answer, "usage": usage}))
+"""
+
+
+def env_config(tmp_path: Path, settings: str) -> Path:
+    config = write_agent(tmp_path, "claude", CLAUDE_ENV, profile="work", settings=settings)
+    config.write_text(
+        config.read_text().replace(
+            "version=1\n", 'version=1\n[defaults]\nenv = { SHARED = "d", OVER = "default" }\n'
+        ),
+        encoding="utf-8",
+    )
+    return config
+
+
+def test_profile_env_reaches_the_agent_with_variables_expanded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", "/home/someone")
+    config = env_config(
+        tmp_path, 'env = { HOME_COPY = "${HOME}/x", EMPTY = "", OVER = "profile" }\n'
+    )
+    assert main(["work", "hi", "--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "HOME_COPY": "/home/someone/x",
+        "EMPTY": "",
+        "SHARED": "d",
+        "OVER": "profile",
+    }
+
+
+def test_profile_env_previews_names_without_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SECRET_SOURCE", "sk-or-test")
+    config = env_config(tmp_path, 'env = { HOME_COPY = "${SECRET_SOURCE}" }\n')
+    assert main(["work", "hi", "--config", str(config), "--dry-run"]) == 0
+    text = capsys.readouterr().out
+    assert text.splitlines()[1] == "env: SHARED, OVER, HOME_COPY"
+    assert main(["work", "hi", "--config", str(config), "--dry-run", "--json"]) == 0
+    preview = capsys.readouterr().out
+    assert json.loads(preview)["env_names"] == ["SHARED", "OVER", "HOME_COPY"]
+    assert "sk-or-test" not in text + preview
+
+
+def test_profile_env_shows_names_in_listings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = env_config(tmp_path, 'env = { HOME_COPY = "hidden-value" }\n')
+    assert main(["list", "profiles", "--json", "--config", str(config)]) == 0
+    listing = capsys.readouterr().out
+    assert json.loads(listing)["profiles"][0]["options"]["env"] == ["SHARED", "OVER", "HOME_COPY"]
+    assert main(["help", "work", "--config", str(config)]) == 0
+    page = capsys.readouterr().out
+    assert ["env", '["SHARED",', '"OVER",', '"HOME_COPY"]', "profiles.work"] in [
+        line.split() for line in page.splitlines()
+    ]
+    assert "hidden-value" not in listing + page
+
+
+def test_profile_env_with_an_unset_variable_fails_naming_the_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PRAT_TEST_UNSET", raising=False)
+    config = env_config(tmp_path, 'env = { HOME_COPY = "${PRAT_TEST_UNSET}" }\n')
+    assert main(["work", "hi", "--config", str(config), "--dry-run"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: {config}: profiles.work.env.HOME_COPY: ${{PRAT_TEST_UNSET}} is not set in "
+        "prat's environment\n"
+    )
+    assert main(["cc", "hi", "--config", str(config), "--dry-run"]) == 0
+
+
+def test_profile_env_for_a_variable_prat_sets_fails_on_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(
+        tmp_path, "kilo", CODEX_SUCCESS, profile="k", settings='env = { KILO_NO_DAEMON = "0" }\n'
+    )
+    assert main(["k", "hi", "--config", str(config), "--dry-run"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: {config}: profiles.k.env.KILO_NO_DAEMON: prat sets KILO_NO_DAEMON for Kilo; "
+        "remove it from env\n"
+    )
+
+
 def test_dispatch_runs_other_profiles_and_rejects_invalid_native_arguments_on_use(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

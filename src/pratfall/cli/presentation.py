@@ -332,8 +332,11 @@ def _preview(
         "timeout": resolved.options.timeout,
         "stdin_bytes": len(invocation.stdin),
     }
-    if invocation.env:
-        payload["env"] = dict(invocation.env)
+    public_env = tuple(item for item in invocation.env if item[0] not in invocation.private_env)
+    if public_env:
+        payload["env"] = dict(public_env)
+    if invocation.private_env:
+        payload["env_names"] = list(invocation.private_env)
     transport = None if schema is None else "file" if schema.path else "inline"
     if transport is not None:
         payload["schema"] = resolved.options.schema
@@ -343,14 +346,13 @@ def _preview(
         return
     fast = "native" if resolved.options.fast is None else str(resolved.options.fast).lower()
     command = (
-        ["env", *(f"{key}={value}" for key, value in invocation.env), *argv]
-        if invocation.env
-        else argv
+        ["env", *(f"{key}={value}" for key, value in public_env), *argv] if public_env else argv
     )
     _emit_stdout(
         "\n".join(
             (
                 f"command: {shlex.join(command)}",
+                *([f"env: {', '.join(invocation.private_env)}"] if invocation.private_env else []),
                 *(
                     [f"schema: {resolved.options.schema} ({_SCHEMA_TRANSPORT_TEXT[transport]})"]
                     if transport is not None
