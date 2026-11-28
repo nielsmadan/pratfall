@@ -269,7 +269,7 @@ def _management(
     command: str, rest: list[str], current: str, preceding: list[str], load: Loader
 ) -> _Completion:
     if current.startswith("-"):
-        return _words(current, _management_flags(command).items())
+        return _words(current, _management_flags(command, rest).items())
     if not rest and command == "help":
         return _words(current, _selectors(preceding, load, management=True))
     if (not rest and command == "config") or (command == "help" and rest == ["config"]):
@@ -283,7 +283,9 @@ def _management(
     return _Completion("words")
 
 
-def _management_flags(command: str) -> Mapping[str, str]:
+def _management_flags(command: str, rest: list[str]) -> Mapping[str, str]:
+    if command == "config" and rest[:1] == ["init"]:
+        return {**_MANAGEMENT_FLAGS, "--local": "Create .pratfile in the current directory."}
     if command == "completion":
         return {key: _MANAGEMENT_FLAGS[key] for key in ("-h", "--help")}
     if command == "help":

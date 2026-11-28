@@ -14,6 +14,7 @@ from pratfall.catalog import (
     BY_NAME,
     BY_SELECTOR,
     get_agent,
+    init_hint,
     removed_agent,
     removed_command,
     shadowed_by,
@@ -1270,6 +1271,7 @@ def resolve_profile(
         raise PratError(
             removed_agent(selector)
             or removed_command(selector)
+            or init_hint(selector)
             or f"unknown selector {selector!r}"
             + did_you_mean(
                 selector,
@@ -1310,7 +1312,24 @@ def agent_command(config: Config, agent: AgentSpec) -> tuple[str, ...]:
 
 
 def init_config(explicit: str | Path | None = None, *, cwd: Path, env: Mapping[str, str]) -> Path:
-    path = config_path(explicit, cwd=cwd, env=env)
+    return _create_config(
+        config_path(explicit, cwd=cwd, env=env), "edit it or choose another --config path"
+    )
+
+
+def init_local_config(*, cwd: Path, env: Mapping[str, str]) -> tuple[Path, str | None]:
+    path = cwd / LOCAL_CONFIG_NAME
+    applying = discover_local_config(cwd)
+    if applying is not None and applying != path:
+        raise PratError(
+            f"--local: {applying} already applies here; edit it, or run from its folder",
+            code="invalid_arguments",
+        )
+    created = _create_config(path, "edit it")
+    return created, None if is_trusted(cwd, env) else _untrusted_message(created)
+
+
+def _create_config(path: Path, exists_advice: str) -> Path:
     try:
         missing = []
         parent = path.parent
@@ -1326,9 +1345,7 @@ def init_config(explicit: str | Path | None = None, *, cwd: Path, env: Mapping[s
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             stream.write(SAMPLE_CONFIG)
     except FileExistsError as error:
-        raise PratError(
-            f"{path}: already exists; edit it or choose another --config path"
-        ) from error
+        raise PratError(f"{path}: already exists; {exists_advice}") from error
     except OSError as error:
         raise PratError(f"{path}: cannot create config: {error}") from error
     return path

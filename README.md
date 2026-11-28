@@ -193,7 +193,7 @@ prat simple --effort high "investigate this failure"
 | Scope | Config file | Create an example |
 | --- | --- | --- |
 | Global | `~/.config/pratfall/config.toml`¹ | `prat config init` |
-| Local | nearest `.pratfile` in the invocation directory or a parent | `prat --config .pratfile config init` |
+| Local | nearest `.pratfile` in the invocation directory or a parent | `prat config init --local` |
 
 ¹ Uses `$XDG_CONFIG_HOME/pratfall/config.toml` when `XDG_CONFIG_HOME` is set to an absolute path.
 

@@ -71,7 +71,7 @@ _COMMAND_EXAMPLES: Mapping[tuple[str, ...], tuple[str, ...]] = MappingProxyType(
         ("doctor",): ("prat doctor --versions",),
         ("config",): ("prat config validate",),
         ("config", "path"): ("prat config path",),
-        ("config", "init"): ("prat config init --config ./team.toml",),
+        ("config", "init"): ("prat config init --local", "prat config init --config ./team.toml"),
         ("config", "validate"): ("prat config validate --config .pratfile",),
         ("trust",): ("prat trust ~/src/team-repo",),
         ("completion",): ('eval "$(prat completion zsh)"',),
@@ -576,6 +576,12 @@ def _parsers() -> dict[tuple[str, ...], Parser]:
         child = _command_parser(config_commands, ("config", name), help_text)
         parsers[("config", name)] = child
         _common_flags(child, _INIT_CONFIG_HELP if name == "init" else _CONFIG_HELP)
+        if name == "init":
+            child.add_argument(
+                "--local",
+                action="store_true",
+                help="Create .pratfile in the current directory instead of the global config file.",
+            )
     trust = _command_parser(subparsers, ("trust",), _MANAGEMENT_HELP["trust"])
     parsers[("trust",)] = trust
     trust.add_argument("--config", default=argparse.SUPPRESS, help=argparse.SUPPRESS)

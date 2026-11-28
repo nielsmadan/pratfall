@@ -195,14 +195,18 @@ With `--json`, `prat trust` prints the directory's `path` and `"trusted": true`,
 The global config and a file passed with `--config PATH` are trusted because you selected them,
 so `prat trust` rejects `--config` with exit 2; trust a directory with `prat trust DIR` instead.
 
-Create a local file with:
+Create a local file in the current directory with:
 
 ```sh
-prat --config .pratfile config init
+prat config init --local
 ```
 
 `config init` creates the commented starter with mode `0600` and fails if the file already exists.
-Ordinary runs never write configuration.
+`--local` writes `./.pratfile` instead of the global file. It refuses, exit 2, when a `.pratfile`
+in a folder above already applies here (`--local: PATH already applies here; edit it, or run from
+its folder`), and cannot be combined with `--config`. Unless the folder is already trusted, it
+prints the `prat trust DIR` command to run once you have reviewed the file; it never trusts the
+folder itself. Ordinary runs never write configuration.
 
 ## Merge global and local settings
 
@@ -419,8 +423,8 @@ The global line reads `(not created; prat config init)` when that file does not 
 `--config PATH` file shows as `local   PATH (--config)` beside the global line, since it merges
 over it. There is no `local` line when no `.pratfile` is found. `--json` returns `files`, one
 `{"scope", "path", "exists", "loaded", "trusted"}` record per line, with `trusted` null for the
-global and `--config` files. `config init` targets the global file unless `--config PATH` is
-supplied. `config validate` checks the merged configuration and lists the loaded files.
+global and `--config` files. `config init` targets the global file unless `--local` or
+`--config PATH` is supplied. `config validate` checks the merged configuration and lists the loaded files.
 
 Every command checks each loaded file for TOML syntax, unknown keys, field types, names and
 `version` before merging, and fails on the first error. A problem that belongs to one profile or

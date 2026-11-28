@@ -412,6 +412,8 @@ def test_native_arguments_delegate_to_shell(tmp_path: Path) -> None:
         (["config", ""], ["init", "path", "validate"]),
         (["trust", "--"], ["--help", "--json", "--list", "--revoke"]),
         (["config", "path", ""], []),
+        (["config", "init", "--"], ["--config", "--help", "--json", "--local"]),
+        (["config", "path", "--"], ["--config", "--help", "--json"]),
         (["completion", ""], ["bash", "zsh"]),
         (["completion", "--"], ["--help"]),
         (["help", "--"], ["--config", "--help", "--json"]),

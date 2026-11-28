@@ -262,6 +262,15 @@ def removed_command(name: str) -> str | None:
     return f"'prat {name}' was removed in {version}; run 'prat list {name}'"
 
 
+def init_hint(name: str) -> str | None:
+    if name != "init":
+        return None
+    return (
+        "unknown selector 'init'; to create a config, run 'prat config init' (global) or "
+        "'prat config init --local'"
+    )
+
+
 def get_agent(selector: str) -> AgentSpec:
     try:
         return BY_SELECTOR[selector]

@@ -55,6 +55,7 @@ from pratfall.config import (
     config_files,
     expand_env,
     init_config,
+    init_local_config,
     list_trusted_directories,
     load_config,
     option_origins,
@@ -228,8 +229,10 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
             json_mode=args.json,
         )
     elif args.command == "config" and args.config_command == "init":
-        path = init_config(args.config, cwd=cwd, env=environ)
+        path, trust_hint = _init_config(args, cwd, environ)
         _emit({"path": str(path), "created": True}, [f"Created {path}"], json_mode=args.json)
+        if trust_hint is not None:
+            _print_diagnostic(trust_hint)
     elif args.command == "trust":
         _trust(args, cwd, environ)
     elif args.command == "version":
@@ -256,6 +259,16 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
             payload = {**payload, "notes": list(notes)}
         _emit(payload, lines, json_mode=args.json)
     return 0
+
+
+def _init_config(
+    args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]
+) -> tuple[Path, str | None]:
+    if not args.local:
+        return init_config(args.config, cwd=cwd, env=environ), None
+    if args.config is not None:
+        raise PratError("--local cannot be combined with --config", code="invalid_arguments")
+    return init_local_config(cwd=cwd, env=environ)
 
 
 def _file_record(file: ConfigFile) -> dict[str, object]:

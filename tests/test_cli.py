@@ -280,6 +280,81 @@ def test_init_and_validate_management(tmp_path: Path, capsys: pytest.CaptureFixt
 
 
 @pytest.mark.usefixtures("real_trust")
+def test_config_init_local_creates_a_starter_pratfile_and_names_the_trust_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local = tmp_path / ".pratfile"
+    assert main(["config", "init", "--local"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == f"Created {local}\n"
+    assert captured.err == (
+        f"prat: {local}: local config is not trusted; review it, then trust its directory and "
+        f"everything under it with: prat trust {tmp_path}\n"
+    )
+    assert local.stat().st_mode & 0o777 == 0o600
+    assert local.read_text(encoding="utf-8").startswith("#")
+    assert main(["config", "init", "--local"]) == 2
+    assert capsys.readouterr().err == (f"prat: {local}: already exists; edit it\n")
+    assert not (tmp_path / "config-home/pratfall/config.toml").exists()
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_config_init_local_in_a_trusted_folder_prints_only_the_created_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert main(["trust", str(tmp_path)]) == 0
+    folder = tmp_path / "new"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    capsys.readouterr()
+    assert main(["config", "init", "--local", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "schema_version": 1,
+        "path": str(folder / ".pratfile"),
+        "created": True,
+    }
+    assert captured.err == ""
+
+
+def test_config_init_local_refuses_when_a_pratfile_above_applies(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    above = tmp_path / ".pratfile"
+    above.write_text("version=1\n", encoding="utf-8")
+    folder = tmp_path / "sub"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    assert main(["config", "init", "--local"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: --local: {above} already applies here; edit it, or run from its folder\n"
+    )
+    assert sorted(folder.iterdir()) == []
+
+
+def test_config_init_local_with_config_is_a_usage_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["config", "init", "--local", "--config", "x.toml"]) == 2
+    assert capsys.readouterr().err == "prat: --local cannot be combined with --config\n"
+    assert not (tmp_path / "x.toml").exists()
+
+
+def test_prat_init_names_both_config_init_commands_and_init_stays_a_profile_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["init"]) == 2
+    assert capsys.readouterr().err == (
+        "prat: unknown selector 'init'; to create a config, run 'prat config init' (global) "
+        "or 'prat config init --local'\n"
+    )
+    config = tmp_path / "config.toml"
+    config.write_text('version=1\n[profiles.init]\nagent="claude"\n', encoding="utf-8")
+    assert main(["init", "hi", "--dry-run", "--json", "--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["profile"] == "init"
+
+
+@pytest.mark.usefixtures("real_trust")
 def test_local_config_runs_only_after_trust(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
