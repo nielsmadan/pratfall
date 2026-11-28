@@ -53,13 +53,25 @@ prat simple --effort high "investigate this failure"
 ```
 
 Each profile requires an `agent`, given as a [full name or alias](agents.md). Optional fields are
-`model`, `provider`, `effort`, `fast`, `timeout`, `native_args`, `add_dirs`, `attachments`, `instructions`,
+`model`, `provider`, `effort`, `fast`, `timeout`, `max_prompt`, `native_args`, `add_dirs`, `attachments`, `instructions`,
 `instructions_file`, `prompt`, `schema`, `session_id`,
 `notify`, `notify_method`, `notify_after`, `command_prefix`, `env`, and the agent's supported
 budget fields (`max_budget_usd`, `max_turns`).
 Use `[defaults]` for shared settings. `timeout` is in seconds and defaults to 3600; `timeout =
 "none"` or `timeout = 0` turns the deadline off, and like any value it overrides lower layers, so
 `--timeout 600` on the command line restores one.
+
+`max_prompt` is the largest prompt prat sends, 4 MiB by default (about a million tokens). Give it
+a positive byte count or a string with a `k`, `m` or `g` suffix in 1024 units, either case
+(`"512k"`, `"16m"`); `0`, `"none"`, negatives and fractions fail naming the file, key and value.
+Agents that take the prompt as an argument stay capped at 1 MiB. Raise it for a long-context
+profile, or lower it to stop an accidental paste to a small model:
+
+```toml
+[profiles.long-review]
+agent = "claude"
+max_prompt = "16m"
+```
 
 Values in `[defaults]` reach every agent a run selects, through a profile or a bare agent alias. A
 value that agent cannot take fails that run: prat rejects an unsupported setting or a reserved
@@ -400,11 +412,12 @@ weekly: profile for claude, global (/home/u/.config/pratfall/config.toml)
 extends: base
 parameters: topic
 
-SETTING  VALUE                 ORIGIN
-model    claude-opus-5         profiles.base
-effort   high                  profiles.weekly
-timeout  3600                  built-in default
-prompt   "Summarise ${topic}"  profiles.weekly
+SETTING     VALUE                 ORIGIN
+model       claude-opus-5         profiles.base
+effort      high                  profiles.weekly
+timeout     3600                  built-in default
+max_prompt  4 MiB                 built-in default
+prompt      "Summarise ${topic}"  profiles.weekly
 ```
 
 ORIGIN names the profile layer or `defaults` table that set the value, with ` (local)` when it came
@@ -567,6 +580,13 @@ profile, or `prat cc "…" -- --agent=NAME`. Vibe's native `--agent` is no longe
 lines with a note for a file that is not loaded, instead of printing the global path alone. Its
 JSON replaces the `path` key with `files`, an array of records; read `.files[0].path` for the
 global path.
+
+The default prompt limit for agents that read the prompt from stdin falls from 8 MiB to 4 MiB, and
+template definitions lose their separate 1 MiB limit. A larger prompt now fails with `prompt is N
+bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more`. Set `max_prompt = "8m"` in
+`[defaults]` or a profile to keep the old limit. `prat help AGENT` shows `max_prompt` in a settings
+table instead of `prompt_limit` in its first line, which now names `argument_prompt_limit=1 MiB`
+for agents that take the prompt as an argument.
 
 A collision reports `FILE: profiles.NAME is shadowed by the built-in agent 'NAME'; rename it`,
 naming `the alias 'NAME' of the built-in agent 'AGENT'` or `the command 'NAME'` instead where that

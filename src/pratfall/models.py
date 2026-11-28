@@ -54,6 +54,7 @@ class Options:
     provider: str | None = None
     effort: str | None = None
     timeout: float | None = None
+    max_prompt: int | None = None
     max_budget_usd: float | None = None
     max_turns: int | None = None
     fast: bool | None = None

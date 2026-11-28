@@ -10,9 +10,13 @@ import pytest
 from pratfall import workflow_plan as plan_module
 from pratfall.config import load_config
 from pratfall.errors import PratError
-from pratfall.limits import STDOUT_BYTES, WORKFLOW_EACH_ITEMS, WORKFLOW_RESULT_BYTES
+from pratfall.limits import (
+    DEFAULT_MAX_PROMPT,
+    STDOUT_BYTES,
+    WORKFLOW_EACH_ITEMS,
+    WORKFLOW_RESULT_BYTES,
+)
 from pratfall.models import ResultError, Workflow, WorkflowStep
-from pratfall.prompt_input import STDIN_PROMPT_LIMIT
 from pratfall.workflow_plan import (
     EachItems,
     StepOutcome,
@@ -637,17 +641,21 @@ def test_instance_arguments_without_as_carry_only_the_user_parameters() -> None:
 
 def test_prompt_limit_counts_the_as_item() -> None:
     step = fan("fix", "list", as_parameter="file")
-    text = "x" * (STDIN_PROMPT_LIMIT - 3)
+    text = "x" * (DEFAULT_MAX_PROMPT - 3)
     outputs = {"list": "a\n"}
-    assert input_problem(step, "Fix $file", text, outputs, "abc") is None
-    assert input_problem(step, "Fix $file", text, outputs, "abcd") == (
-        f"input and bound parameters exceed the {STDIN_PROMPT_LIMIT} byte limit"
+    limit = DEFAULT_MAX_PROMPT
+    assert input_problem(step, "Fix $file", text, outputs, "abc", limit=limit) is None
+    assert input_problem(step, "Fix $file", text, outputs, "abcd", limit=limit) == (
+        f"input and bound parameters exceed the {DEFAULT_MAX_PROMPT} byte limit"
     )
 
 
 def test_prompt_limit_counts_an_item_without_as_once() -> None:
-    item = "x" * STDIN_PROMPT_LIMIT
-    assert input_problem(fan("fix", "list"), None, item, {"list": "a\n"}, item) is None
+    item = "x" * DEFAULT_MAX_PROMPT
+    assert (
+        input_problem(fan("fix", "list"), None, item, {"list": "a\n"}, item, limit=len(item))
+        is None
+    )
 
 
 QUEUE_ITEMS = {"fix": ("x", "y", "z")}

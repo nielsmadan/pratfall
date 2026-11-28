@@ -33,7 +33,8 @@ from pratfall.cli.presentation import (
 )
 from pratfall.cli.shell_completion import _complete_command
 from pratfall.errors import PratError
-from pratfall.limits import WORKFLOW_WATCHDOG_INTERVAL
+from pratfall.limits import DEFAULT_MAX_PROMPT, WORKFLOW_WATCHDOG_INTERVAL, workflow_spec_bytes
+from pratfall.workflow_supervisor import SPEC_BYTES_VARIABLE
 
 
 def _watch_parent(
@@ -80,8 +81,13 @@ def _step_entry() -> int:
         return _step_failure(
             PratError(f"cannot set up workflow step input: {error}", code="invalid_arguments")
         )
+    spec_bytes = _spec_bytes(os.environ.pop(SPEC_BYTES_VARIABLE, ""))
     with spec:
-        return _step_command(spec, Path.cwd(), os.environ, _start_parent_watchdog)
+        return _step_command(spec, Path.cwd(), os.environ, _start_parent_watchdog, spec_bytes)
+
+
+def _spec_bytes(value: str) -> int:
+    return int(value) if value.isdigit() else workflow_spec_bytes(DEFAULT_MAX_PROMPT)
 
 
 def _main(argv: Sequence[str] | None = None) -> int:

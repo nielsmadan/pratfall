@@ -25,6 +25,7 @@ from pratfall.cli import main
 from pratfall.cli import workflow_run as workflow_module
 from pratfall.codes import STDOUT_LIMIT_EXCEEDED, exit_code_for
 from pratfall.errors import PratError
+from pratfall.limits import DEFAULT_MAX_PROMPT, workflow_spec_bytes
 from pratfall.local_trust import digest, trust
 from pratfall.prompt_input import InputInterrupted
 from test_run_cli import UnreadInput, _lock_is_available, isolate_notify_env, write_agent
@@ -531,10 +532,10 @@ def test_sequential_workflow_runs_one_step_at_a_time(
     real_spawn = supervisor_module._spawn
 
     def spy(
-        launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path
+        launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path, limit: int
     ) -> subprocess.Popen[bytes]:
         live_at_spawn.append(sum(process.poll() is None for process in spawned))
-        process = real_spawn(launcher, spec, cwd)
+        process = real_spawn(launcher, spec, cwd, limit)
         spawned.append(process)
         return process
 
@@ -902,9 +903,9 @@ def spy_spawn(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[bytes]]:
     real_spawn = supervisor_module._spawn
 
     def spy(
-        launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path
+        launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path, limit: int
     ) -> subprocess.Popen[bytes]:
-        process = real_spawn(launcher, spec, cwd)
+        process = real_spawn(launcher, spec, cwd, limit)
         spawned.append(process)
         return process
 
@@ -994,7 +995,7 @@ def test_bound_parameters_over_the_prompt_limit_fail_the_step(
 ) -> None:
     config = workflow_config(
         tmp_path,
-        {"half": "@big 4194304", "big": "@big 4194305", "use": "$first$second"},
+        {"half": "@big 2097152", "big": "@big 2097153", "use": "$first$second"},
         "[workflows.bound]\nsteps = [\n"
         '  {name="r", profile="half"},\n'
         '  {name="s", profile="big", after=[]},\n'
@@ -1004,7 +1005,7 @@ def test_bound_parameters_over_the_prompt_limit_fail_the_step(
     assert main(["bound", "--json", "--config", str(config)]) == 2
     assert json_result(capsys)["error"] == {
         "code": "invalid_arguments",
-        "message": "step 'm': input and bound parameters exceed the 8388608 byte limit",
+        "message": "step 'm': input and bound parameters exceed the 4194304 byte limit",
     }
 
 
@@ -1013,7 +1014,7 @@ def test_runtime_check_rejects_oversized_step_input(
 ) -> None:
     config = workflow_config(
         tmp_path,
-        {"big": "@big 4500000", "use": "Use $report\n$input"},
+        {"big": "@big 2250000", "use": "Use $report\n$input"},
         "[workflows.huge]\nsteps = [\n"
         '  {name="r", profile="big"},\n'
         '  {name="x", profile="big", after=[]},\n'
@@ -1023,8 +1024,56 @@ def test_runtime_check_rejects_oversized_step_input(
     result = json_result(capsys)
     assert result["error"] == {
         "code": "invalid_arguments",
-        "message": "step 'm': input and bound parameters exceed the 8388608 byte limit",
+        "message": "step 'm': input and bound parameters exceed the 4194304 byte limit",
     }
+
+
+@pytest.mark.parametrize(("setting", "code"), [("", 2), ('max_prompt="16m"\n', 0)])
+def test_a_workflow_reads_and_passes_input_up_to_its_largest_max_prompt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], setting: str, code: int
+) -> None:
+    (tmp_path / "big.txt").write_text("x" * 5_000_000, encoding="utf-8")
+    config = workflow_config(
+        tmp_path,
+        {},
+        f'[profiles.big]\nagent="claude"\n{setting}'
+        '[workflows.solo]\nsteps = [{name="a", profile="big"}]\n',
+    )
+    assert main(["solo", "--file", "big.txt", "--json", "--config", str(config)]) == code
+    result = json_result(capsys)
+    if code == 0:
+        assert result["output"] == "x" * 5_000_000
+    else:
+        assert result["error"] == {
+            "code": "invalid_arguments",
+            "message": (
+                "prompt is 5000000 bytes; the limit is 4194304 (4 MiB); "
+                "raise max_prompt to send more"
+            ),
+        }
+
+
+SIZE_ONLY = """import json, sys
+size = len(sys.stdin.buffer.read())
+document = {"type": "result", "subtype": "success", "is_error": False, "result": str(size)}
+print(json.dumps({**document, "usage": {"input_tokens": 1, "output_tokens": 1}}))
+"""
+
+
+def test_a_step_spec_larger_than_the_default_cap_reaches_a_step_with_a_larger_max_prompt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    size = 4_500_000
+    (tmp_path / "escaped.txt").write_bytes(b"\x01" * size)
+    config = write_agent(tmp_path, "claude", SIZE_ONLY)
+    config.write_text(
+        config.read_text() + '\n[profiles.big]\nagent="claude"\nmax_prompt="16m"\n'
+        '[workflows.solo]\nsteps = [{name="a", profile="big"}]\n',
+        encoding="utf-8",
+    )
+    assert 6 * size > workflow_spec_bytes(DEFAULT_MAX_PROMPT)
+    assert main(["solo", "--file", "escaped.txt", "--json", "--config", str(config)]) == 0
+    assert json_result(capsys)["output"] == str(size)
 
 
 def test_each_step_checks_its_own_agents_prompt_limit(
@@ -1054,7 +1103,7 @@ def test_each_step_checks_its_own_agents_prompt_limit(
         "code": "invalid_arguments",
         "message": (
             f"step 'b': prompt is {len('first: ') + len(text)} bytes; "
-            "the limit for Gemini is 1048576 (1 MiB)"
+            "the limit for Gemini is 1048576 (1 MiB); Gemini takes the prompt as an argument"
         ),
     }
     assert not log.exists()

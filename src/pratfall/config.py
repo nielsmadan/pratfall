@@ -24,6 +24,7 @@ from pratfall.instructions import validate_instructions
 from pratfall.limits import (
     CONFIG_BYTES,
     DEFAULT_MAX_PARALLEL,
+    DEFAULT_MAX_PROMPT,
     MAX_PARALLEL_LIMIT,
     WORKFLOW_EACH_ITEMS,
 )
@@ -57,6 +58,8 @@ from pratfall.prompt_templates import template_parameters, validate_template
 
 DEFAULT_TIMEOUT = 3600.0
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_SIZE = re.compile(r"([0-9]+)([kKmMgG])")
+_SIZE_SCALES: Mapping[str, int] = MappingProxyType({"k": 1024, "m": 1024**2, "g": 1024**3})
 _ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 LOCAL_CONFIG_NAME = ".pratfile"
 OPTION_FIELDS = frozenset(Options.__dataclass_fields__)
@@ -67,6 +70,7 @@ version = 1
 # Settings that reach every profile and agent.
 # [defaults]
 # timeout = 3600  # seconds; "none" or 0 = no limit
+# max_prompt = "4m"  # largest prompt prat sends; a byte count or k, m, g suffix
 
 # A profile runs one agent with its own settings: prat review "check this change".
 # [profiles.review]
@@ -184,6 +188,23 @@ def _timeout(value: object, label: str) -> float:
     return number
 
 
+def _size(value: object, label: str) -> int:
+    size = _size_value(value)
+    if size is None:
+        raise PratError(f'{label}: expected a positive size like 4194304 or "4m"; got {value!r}')
+    return size
+
+
+def _size_value(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if value > 0 else None
+    match = _SIZE.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    number = int(match.group(1))
+    return number * _SIZE_SCALES[match.group(2).lower()] if number > 0 else None
+
+
 def _integer(value: object, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= MAX_TURNS:
         raise PratError(f"{label}: expected a positive integer within the native u32 range")
@@ -297,6 +318,9 @@ def parse_options(table: dict[str, object], label: str, *, base: Path | None = N
         ),
         effort=_string(table["effort"], f"{label}.effort") if "effort" in table else None,
         timeout=_timeout(table["timeout"], f"{label}.timeout") if "timeout" in table else None,
+        max_prompt=(
+            _size(table["max_prompt"], f"{label}.max_prompt") if "max_prompt" in table else None
+        ),
         max_budget_usd=(
             _number(table["max_budget_usd"], f"{label}.max_budget_usd")
             if "max_budget_usd" in table
@@ -1282,7 +1306,7 @@ def resolve_profile(
         )
     overrides = overrides if overrides is not None else Options()
     options = merge_options(
-        Options(timeout=DEFAULT_TIMEOUT, native_args=()),
+        Options(timeout=DEFAULT_TIMEOUT, max_prompt=DEFAULT_MAX_PROMPT, native_args=()),
         config.defaults,
         Options(command_prefix=config.command_prefixes.get(agent.name)),
         profile_options,

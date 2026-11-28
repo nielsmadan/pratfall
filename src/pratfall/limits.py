@@ -11,11 +11,16 @@ SCHEMA_BYTES = 1024 * 1024
 CONFIG_BYTES = 4 * 1024 * 1024
 TRUST_STORE_BYTES = 4 * 1024 * 1024
 JSON_DEPTH = 64
-# Six bytes per input byte covers JSON's \u escape of an 8 MiB step input.
-WORKFLOW_SPEC_BYTES = 6 * 8 * 1024 * 1024 + 1024 * 1024
+DEFAULT_MAX_PROMPT = 4 * 1024 * 1024
+ARGUMENT_PROMPT_LIMIT = 1024 * 1024
 
 WORKFLOW_RESULT_BYTES = 8 * STDOUT_BYTES
 WORKFLOW_WATCHDOG_INTERVAL = 0.5
 WORKFLOW_EACH_ITEMS = 4096
 DEFAULT_MAX_PARALLEL = 4
 MAX_PARALLEL_LIMIT = 64
+
+
+def workflow_spec_bytes(prompt_limit: int) -> int:
+    # Six bytes per input byte covers JSON's \u escape of the step input.
+    return 6 * prompt_limit + 1024 * 1024

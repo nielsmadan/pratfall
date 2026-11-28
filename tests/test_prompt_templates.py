@@ -3,10 +3,8 @@ from string import Template
 import pytest
 
 from pratfall.errors import PratError
+from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT
 from pratfall.prompt_input import (
-    ARGUMENT_PROMPT_LIMIT,
-    STDIN_PROMPT_LIMIT,
-    TEMPLATE_LIMIT,
     PromptLimit,
     PromptSource,
 )
@@ -104,11 +102,10 @@ def test_template_must_produce_a_task(prompt: str) -> None:
         render_template(prompt, b"")
 
 
-@pytest.mark.parametrize("prompt", ["x" * (TEMPLATE_LIMIT + 1), "é" * (TEMPLATE_LIMIT // 2 + 1)])
-def test_template_definition_has_utf8_byte_limit(prompt: str) -> None:
-    with pytest.raises(PratError) as caught:
-        validate_template(prompt, "template")
-    assert str(caught.value) == "template: template exceeds the 1048576 byte limit"
+def test_a_template_larger_than_the_argument_limit_renders_within_the_prompt_limit() -> None:
+    prompt = "x" * (ARGUMENT_PROMPT_LIMIT + 1) + " $input"
+    validate_template(prompt, "template")
+    assert len(render_template(prompt, b"code")) == ARGUMENT_PROMPT_LIMIT + 6
 
 
 @pytest.mark.parametrize(("excess", "size"), [(0, None), (1, ARGUMENT_PROMPT_LIMIT + 1)])
@@ -120,7 +117,10 @@ def test_rendered_prompt_is_checked_against_the_agent_limit(excess: int, size: i
         return
     with pytest.raises(PratError) as caught:
         render_template("Task", base, limit=limit)
-    assert str(caught.value) == (f"prompt is {size} bytes; the limit for Gemini is 1048576 (1 MiB)")
+    assert str(caught.value) == (
+        f"prompt is {size} bytes; the limit for Gemini is 1048576 (1 MiB); "
+        "Gemini takes the prompt as an argument"
+    )
 
 
 @pytest.mark.parametrize("prompt", ["$input$input", "Task"])
@@ -129,9 +129,9 @@ def test_expansion_limit_is_checked_before_substitution(
     prompt: str, excess: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     base = b"x" * (
-        STDIN_PROMPT_LIMIT // 2 + excess
+        DEFAULT_MAX_PROMPT // 2 + excess
         if prompt == "$input$input"
-        else STDIN_PROMPT_LIMIT - 6 + excess
+        else DEFAULT_MAX_PROMPT - 6 + excess
     )
     if excess:
 
@@ -377,7 +377,7 @@ def test_parameter_placeholder_without_value_is_a_programming_error() -> None:
 def test_parameter_values_count_utf8_bytes_toward_limit(
     excess: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    value = "\u00e9" * (STDIN_PROMPT_LIMIT // 4) + "x" * excess
+    value = "\u00e9" * (DEFAULT_MAX_PROMPT // 4) + "x" * excess
     if excess:
 
         def unexpected_substitution(_self: Template, *_args: object, **_kwargs: str) -> str:
@@ -389,7 +389,7 @@ def test_parameter_values_count_utf8_bytes_toward_limit(
         assert caught.value.code == "invalid_arguments"
     else:
         rendered = render_template("$a$a", b"", parameters={"a": value})
-        assert len(rendered) == STDIN_PROMPT_LIMIT
+        assert len(rendered) == DEFAULT_MAX_PROMPT
 
 
 @pytest.mark.parametrize(

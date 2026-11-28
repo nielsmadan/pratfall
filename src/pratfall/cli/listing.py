@@ -14,7 +14,7 @@ from pratfall.cli.parsing import (
 )
 from pratfall.cli.presentation import _limit_text, render_table
 from pratfall.config import option_origins, reject_blocked, resolve_profile, supports_setting
-from pratfall.limits import DEFAULT_MAX_PARALLEL
+from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PARALLEL
 from pratfall.models import (
     NO_TIMEOUT,
     AgentSpec,
@@ -24,7 +24,7 @@ from pratfall.models import (
     ProfileLayer,
     WorkflowStep,
 )
-from pratfall.prompt_input import delivery_limit, mib_text
+from pratfall.prompt_input import size_text
 from pratfall.prompt_templates import template_parameters
 from pratfall.workflow_plan import workflow_parameter_names
 
@@ -138,6 +138,8 @@ def _sets_text(layer: ProfileLayer) -> str:
 def _setting_text(key: str, value: object) -> str:
     if key == "timeout" and value == NO_TIMEOUT:
         return "none"
+    if key == "max_prompt" and isinstance(value, int):
+        return size_text(value)
     if key in _JSON_RENDERED_OPTIONS:
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, float) and value.is_integer():
@@ -271,9 +273,8 @@ def agent_line(agent: AgentSpec) -> str:
         supported.append("attachment_types=" + "/".join(caps.attachment_types))
         if caps.attachment_max_count is not None:
             supported.append(f"attachment_max_count={caps.attachment_max_count}")
-    supported.append(
-        "prompt_limit=" + mib_text(delivery_limit(ADAPTERS[agent.name].prompt_delivery))
-    )
+    if ADAPTERS[agent.name].prompt_delivery == "argument":
+        supported.append("argument_prompt_limit=" + size_text(ARGUMENT_PROMPT_LIMIT))
     selectors = f"{agent.name} ({', '.join(agent.aliases)})" if agent.aliases else agent.name
     return f"{selectors}: {', '.join(supported) or 'none'}"
 
@@ -290,15 +291,24 @@ def profile_page(config: Config, name: str) -> str:
     parameters = () if profile.prompt is None else template_parameters(profile.prompt.prompt)
     if parameters:
         lines.append(f"parameters: {', '.join(parameters)}")
+    return "\n".join([*lines, "", *_settings_table(config, name)])
+
+
+def agent_page(config: Config, selector: str) -> str:
+    agent = agent_line(_selected_agent(config, selector))
+    return "\n".join([agent, "", *_settings_table(config, selector)])
+
+
+def _settings_table(config: Config, selector: str) -> list[str]:
     rows = [
         (
             key,
             json.dumps(value, ensure_ascii=False) if key == "prompt" else _setting_text(key, value),
             origin,
         )
-        for key, value, origin in _settings(config, name)
+        for key, value, origin in _settings(config, selector)
     ]
-    return "\n".join([*lines, "", *render_table([("SETTING", "VALUE", "ORIGIN"), *rows])])
+    return render_table([("SETTING", "VALUE", "ORIGIN"), *rows])
 
 
 def _settings(config: Config, selector: str) -> list[tuple[str, object, str]]:
@@ -379,7 +389,7 @@ def help_text(config: Config, selector: str) -> str:
         return selector_help(workflow_page(config, selector), selector, workflow=True)
     if selector in config.profiles:
         return selector_help(profile_page(config, selector), selector, workflow=False)
-    return selector_help(agent_line(_selected_agent(config, selector)), selector, workflow=False)
+    return selector_help(agent_page(config, selector), selector, workflow=False)
 
 
 def help_page(config: Config, selector: str, which: Which) -> dict[str, object]:

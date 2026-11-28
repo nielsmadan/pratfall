@@ -21,6 +21,7 @@ from pratfall.models import (
     WorkflowStep,
 )
 from pratfall.nonblocking import write_nonblocking
+from pratfall.prompt_input import PromptLimit, size_text
 
 ACTIVITY_LABELS: Mapping[Activity, str] = MappingProxyType(
     {
@@ -315,7 +316,9 @@ def _preview(
     latch: _StdoutLatch,
     *,
     json_mode: bool,
+    max_prompt: tuple[PromptLimit, str],
 ) -> None:
+    limit, limit_origin = max_prompt
     argv = list(invocation.argv)
     schema = resolved.prepared_schema
     if schema is not None and schema.path is not None:
@@ -330,6 +333,7 @@ def _preview(
         "argv": argv,
         "cwd": str(cwd),
         "timeout": resolved.options.timeout,
+        "max_prompt": limit.size,
         "stdin_bytes": len(invocation.stdin),
     }
     public_env = tuple(item for item in invocation.env if item[0] not in invocation.private_env)
@@ -360,6 +364,7 @@ def _preview(
                 ),
                 f"cwd: {cwd}",
                 f"timeout: {_timeout_text(resolved.options.timeout)}",
+                f"max_prompt: {_max_prompt_text(limit, limit_origin)}",
                 f"fast: {fast}",
                 f"stdin: {len(invocation.stdin)} bytes",
             )
@@ -408,6 +413,11 @@ def _silence_broken_stream(name: Literal["stdout", "stderr"]) -> None:
     finally:
         if descriptor != target:
             os.close(descriptor)
+
+
+def _max_prompt_text(limit: PromptLimit, origin: str) -> str:
+    reason = origin if limit.agent is None else f"{limit.agent} takes the prompt as an argument"
+    return f"{size_text(limit.size)} ({reason})"
 
 
 def _timeout_text(timeout: float | None) -> str:

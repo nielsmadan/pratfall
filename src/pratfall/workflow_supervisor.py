@@ -29,7 +29,12 @@ from pratfall.codes import (
 )
 from pratfall.errors import PratError
 from pratfall.interruption import Handler, handling
-from pratfall.limits import TERMINATE_GRACE, WORKFLOW_RESULT_BYTES
+from pratfall.limits import (
+    DEFAULT_MAX_PROMPT,
+    TERMINATE_GRACE,
+    WORKFLOW_RESULT_BYTES,
+    workflow_spec_bytes,
+)
 from pratfall.models import Workflow, WorkflowStep
 from pratfall.nonblocking import write_nonblocking
 from pratfall.workflow_plan import (
@@ -51,6 +56,7 @@ from pratfall.workflow_plan import (
 
 WORKFLOW_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 BACKSTOP_SLACK = 10.0
+SPEC_BYTES_VARIABLE = "PRAT_STEP_SPEC_BYTES"
 RELAY_LINE_BYTES = 64 * 1024
 _TICK = 0.05
 _READ_SIZE = 64 * 1024
@@ -67,6 +73,7 @@ class PreparedWorkflow:
     passthrough: tuple[str, ...]
     config_digest: str | None = None
     status_lines: bool = False
+    prompt_limit: int = DEFAULT_MAX_PROMPT
 
 
 class Supervised(NamedTuple):
@@ -194,7 +201,7 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
     prompt = prepared.prompts[step.selector]
     if item is None:
         text = step_input(step, state.outputs, prepared.base)
-        problem = input_problem(step, prompt, text, state.outputs)
+        problem = input_problem(step, prompt, text, state.outputs, limit=prepared.prompt_limit)
         arguments = step_arguments(
             step, prompt, prepared.values, state.outputs, prepared.passthrough
         )
@@ -202,7 +209,9 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
     else:
         value = state.items[step.name][item]
         text = instance_input(step, value, state.outputs, prepared.base)
-        problem = input_problem(step, prompt, text, state.outputs, value)
+        problem = input_problem(
+            step, prompt, text, state.outputs, value, limit=prepared.prompt_limit
+        )
         arguments = instance_arguments(
             step, prompt, value, prepared.values, state.outputs, prepared.passthrough
         )
@@ -219,7 +228,7 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
         "status_lines": prepared.status_lines,
     }
     try:
-        process = _spawn(state.launcher, spec, state.cwd)
+        process = _spawn(state.launcher, spec, state.cwd, prepared.prompt_limit)
     except OSError as error:
         _record(state, step, item, _spawn_failure(error, state.launcher[0]))
         return
@@ -241,7 +250,7 @@ def _listed(state: _Supervision) -> dict[str, EachItems]:
 
 
 def _spawn(
-    launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path
+    launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path, prompt_limit: int
 ) -> subprocess.Popen[bytes]:
     with tempfile.TemporaryFile() as spec_file:
         spec_file.write(json.dumps(spec, ensure_ascii=False).encode("utf-8"))
@@ -253,6 +262,7 @@ def _spawn(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
+            env={**os.environ, SPEC_BYTES_VARIABLE: str(workflow_spec_bytes(prompt_limit))},
         )
 
 

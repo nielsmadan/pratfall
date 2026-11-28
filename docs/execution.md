@@ -76,8 +76,9 @@ the [agent references](reference/overview.md).
   rendering, preserving order, duplicate paths and content bytes. JSON-quoted label and separator
   space is reserved before any context files are read; each read uses the remaining aggregate
   budget of the agent's prompt limit and final assembly stays within that bound. Each adapter
-  declares `prompt_delivery` (`stdin` or `argument`) in the registry; dispatch maps it to 8 MiB or
-  1 MiB once the selector resolves, before any input is read. Regular files are sized with `fstat`
+  declares `prompt_delivery` (`stdin` or `argument`) in the registry; dispatch maps it to the
+  resolved `max_prompt`, or the smaller of that and 1 MiB, once the selector resolves, before any
+  input is read. Regular files are sized with `fstat`
   before reading, so an oversized file is reported with its size and never read. `--context -`
   reads stdin as one of those blocks under the same budget; an explicit prompt source never reads
   or inspects stdin. Preserve filesystem resolution of `..` through directory symlinks: lexical
@@ -186,7 +187,9 @@ adapter or the runner itself.
   `status_lines` (whether the child prints its launch and finish lines; the parent decides once
   from its own stderr being a terminal or `--progress`, because a child's stderr is a pipe). A
   child whose loaded local config has a different digest fails with `invalid_config` before
-  validating native options. The spec is bounded by `WORKFLOW_SPEC_BYTES`. The child moves the spec off fd 0, points
+  validating native options. The spec is bounded by `workflow_spec_bytes` of the largest `max_prompt` among the workflow's
+  steps, which the parent passes in `PRAT_STEP_SPEC_BYTES` and the child removes from its
+  environment before reading. The child moves the spec off fd 0, points
   fd 0 and `sys.stdin` at nothing, runs the ordinary run path with the step's input as its base
   prompt, and writes its usual `--json` result to stdout. Arguments start with the selector,
   then `--json` and `--no-notify`, then the parent's `--config`, `--cwd`, `--timeout`, `--progress`

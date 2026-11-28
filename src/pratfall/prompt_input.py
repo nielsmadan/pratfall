@@ -11,11 +11,9 @@ from typing import BinaryIO, Literal, TextIO, cast
 
 from pratfall.errors import PratError
 from pratfall.interruption import InterruptionState, handler_for, handling
+from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT
 
-_MIB = 1024 * 1024
-STDIN_PROMPT_LIMIT = 8 * _MIB
-ARGUMENT_PROMPT_LIMIT = _MIB
-TEMPLATE_LIMIT = _MIB
+_SIZE_UNITS = (("GiB", 1024**3), ("MiB", 1024**2), ("KiB", 1024))
 _READ_SIZE = 64 * 1024
 _CONTEXT_PREFIX = b"# Context: "
 _CONTEXT_OVERHEAD = len(_CONTEXT_PREFIX) + 4
@@ -37,22 +35,31 @@ class PromptLimit:
     agent: str | None = None
 
 
-MAX_PROMPT = PromptLimit(STDIN_PROMPT_LIMIT)
+MAX_PROMPT = PromptLimit(DEFAULT_MAX_PROMPT)
 
 
-def delivery_limit(delivery: Literal["stdin", "argument"]) -> int:
-    return STDIN_PROMPT_LIMIT if delivery == "stdin" else ARGUMENT_PROMPT_LIMIT
+def prompt_limit(
+    max_prompt: int, delivery: Literal["stdin", "argument"], agent: str
+) -> PromptLimit:
+    if delivery == "argument" and max_prompt >= ARGUMENT_PROMPT_LIMIT:
+        return PromptLimit(ARGUMENT_PROMPT_LIMIT, agent)
+    return PromptLimit(max_prompt)
 
 
-def mib_text(size: int) -> str:
-    return f"{size // _MIB} MiB"
+def size_text(size: int) -> str:
+    unit = next(((name, scale) for name, scale in _SIZE_UNITS if size % scale == 0), None)
+    return f"{size} bytes" if unit is None else f"{size // unit[1]} {unit[0]}"
 
 
 def prompt_too_large(size: int | None, limit: PromptLimit) -> PratError:
     amount = f"more than {limit.size}" if size is None else str(size)
-    owner = "" if limit.agent is None else f" for {limit.agent}"
+    if limit.agent is None:
+        owner, advice = "", "raise max_prompt to send more"
+    else:
+        owner, advice = f" for {limit.agent}", f"{limit.agent} takes the prompt as an argument"
     return PratError(
-        f"prompt is {amount} bytes; the limit{owner} is {limit.size} ({mib_text(limit.size)})",
+        f"prompt is {amount} bytes; the limit{owner} is {limit.size} ({size_text(limit.size)}); "
+        f"{advice}",
         code="invalid_arguments",
     )
 

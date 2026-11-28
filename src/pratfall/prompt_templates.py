@@ -8,7 +8,6 @@ from types import MappingProxyType
 from pratfall.errors import PratError, did_you_mean
 from pratfall.prompt_input import (
     MAX_PROMPT,
-    TEMPLATE_LIMIT,
     PromptLimit,
     PromptSource,
     prompt_too_large,
@@ -34,8 +33,6 @@ def validate_template(prompt: str, label: str) -> None:
                 f"{label}: placeholder '{identifier}' differs from 'input' only in case; "
                 "use $input or ${input} for the base prompt"
             )
-    if len(prompt.encode("utf-8")) > TEMPLATE_LIMIT:
-        raise PratError(f"{label}: template exceeds the {TEMPLATE_LIMIT} byte limit")
 
 
 def template_parameters(prompt: str) -> tuple[str, ...]:

@@ -12,6 +12,7 @@ from pratfall.config import (
     used_names,
 )
 from pratfall.errors import PratError
+from pratfall.limits import DEFAULT_MAX_PROMPT
 from pratfall.models import Options
 
 BASES = (
@@ -37,7 +38,11 @@ def test_a_local_child_inherits_a_global_base_across_files(tmp_path: Path) -> No
 
     assert resolved.agent.name == "claude"
     assert resolved.options == Options(
-        model="claude-opus-5", timeout=1800, max_budget_usd=2.5, native_args=()
+        model="claude-opus-5",
+        timeout=1800,
+        max_prompt=DEFAULT_MAX_PROMPT,
+        max_budget_usd=2.5,
+        native_args=(),
     )
 
 
@@ -67,7 +72,7 @@ def test_a_chain_resolves_nearest_ancestor_first(tmp_path: Path) -> None:
 
     assert resolved.agent.name == "claude"
     assert resolved.options == Options(
-        model="root-model", effort="high", timeout=30, native_args=()
+        model="root-model", effort="high", timeout=30, max_prompt=DEFAULT_MAX_PROMPT, native_args=()
     )
 
 

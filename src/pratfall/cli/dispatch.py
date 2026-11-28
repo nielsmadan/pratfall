@@ -13,7 +13,7 @@ from pratfall.adapters.providers import KEY_AGENTS, OPENROUTER_KEY, UNVERIFIED_C
 from pratfall.adapters.registry import ADAPTERS, Adapter
 from pratfall.catalog import MANAGEMENT_COMMANDS
 from pratfall.cli.doctor import RUN_VERSION_TIMEOUT, _doctor, probe_version
-from pratfall.cli.listing import View, help_page, help_text, list_view
+from pratfall.cli.listing import View, _origin_text, help_page, help_text, list_view
 from pratfall.cli.parsing import (
     HelpRequest,
     RunArguments,
@@ -69,7 +69,7 @@ from pratfall.config import (
 from pratfall.consumer import ByteConsumer, CapturingConsumer
 from pratfall.errors import PratError, did_you_mean
 from pratfall.instructions import read_instructions
-from pratfall.limits import WORKFLOW_SPEC_BYTES
+from pratfall.limits import DEFAULT_MAX_PROMPT, workflow_spec_bytes
 from pratfall.models import (
     AgentSpec,
     Config,
@@ -92,8 +92,8 @@ from pratfall.prompt_input import (
     PromptLimit,
     PromptSource,
     acquire_prompt,
-    delivery_limit,
     prepend_contexts,
+    prompt_limit,
 )
 from pratfall.prompt_templates import (
     BoundInput,
@@ -951,7 +951,10 @@ def _check_provider_key(
 
 
 def _prompt_limit(adapter: Adapter, resolved: ResolvedProfile) -> PromptLimit:
-    return PromptLimit(delivery_limit(adapter.prompt_delivery), resolved.agent.label)
+    max_prompt = resolved.options.max_prompt
+    if max_prompt is None:
+        raise PratError("resolved max_prompt is missing", code="invalid_arguments")
+    return prompt_limit(max_prompt, adapter.prompt_delivery, resolved.agent.label)
 
 
 def _run_plan(
@@ -1039,6 +1042,12 @@ def _run_selected(
                     prepared.cwd,
                     state.stdout,
                     json_mode=state.json_mode,
+                    max_prompt=(
+                        _prompt_limit(prepared.adapter, prepared.resolved),
+                        _origin_text(
+                            config, resolved.agent.name, "max_prompt", origins.get("max_prompt")
+                        ),
+                    ),
                 )
                 return 0
             status_lines = (
@@ -1082,12 +1091,12 @@ def _run_selected(
         return error.exit_code
 
 
-def _read_step_spec(stdin: BinaryIO) -> tuple[list[str], _StepRun, int]:
+def _read_step_spec(stdin: BinaryIO, limit: int) -> tuple[list[str], _StepRun, int]:
     chunks: list[bytes] = []
     size = 0
-    while size <= WORKFLOW_SPEC_BYTES:
+    while size <= limit:
         try:
-            chunk = stdin.read(min(65536, WORKFLOW_SPEC_BYTES + 1 - size))
+            chunk = stdin.read(min(65536, limit + 1 - size))
         except (OSError, ValueError) as error:
             raise PratError(
                 f"cannot read workflow step spec: {error}", code="invalid_arguments"
@@ -1096,9 +1105,9 @@ def _read_step_spec(stdin: BinaryIO) -> tuple[list[str], _StepRun, int]:
             break
         chunks.append(chunk)
         size += len(chunk)
-    if size > WORKFLOW_SPEC_BYTES:
+    if size > limit:
         raise PratError(
-            f"workflow step spec exceeds the {WORKFLOW_SPEC_BYTES} byte limit",
+            f"workflow step spec exceeds the {limit} byte limit",
             code="invalid_arguments",
         )
     try:
@@ -1155,9 +1164,10 @@ def _step_command(
     invocation_cwd: Path,
     environ: Mapping[str, str],
     watch_parent: Callable[[int], None] = lambda _: None,
+    spec_bytes: int = workflow_spec_bytes(DEFAULT_MAX_PROMPT),
 ) -> int:
     try:
-        arguments, step, parent = _read_step_spec(stdin)
+        arguments, step, parent = _read_step_spec(stdin, spec_bytes)
     except PratError as error:
         return _step_failure(error)
     watch_parent(parent)

@@ -193,14 +193,14 @@ def test_agents_inventory_reports_aliases_and_capabilities(
             "cc",
             (
                 "claude (cc): model, provider, effort, fast, add_dirs, instructions, schema, "
-                "session_id, max_budget_usd, max_turns, prompt_limit=8 MiB"
+                "session_id, max_budget_usd, max_turns"
             ),
         ),
-        ("kiro", "kiro: model, effort, prompt_limit=1 MiB"),
-        ("warp", "warp: model, prompt_limit=1 MiB"),
-        ("qwen", "qwen: model, add_dirs, instructions, schema, max_turns, prompt_limit=8 MiB"),
-        ("amp", "amp: fast, prompt_limit=8 MiB"),
-        ("vibe", "vibe: max_budget_usd, max_turns, prompt_limit=8 MiB"),
+        ("kiro", "kiro: model, effort, argument_prompt_limit=1 MiB"),
+        ("warp", "warp: model, argument_prompt_limit=1 MiB"),
+        ("qwen", "qwen: model, add_dirs, instructions, schema, max_turns"),
+        ("amp", "amp: fast"),
+        ("vibe", "vibe: max_budget_usd, max_turns"),
     ],
 )
 def test_agent_help_header_lists_supported_settings(
@@ -777,6 +777,7 @@ def test_profiles_list_resolved_model_and_effort(capsys: pytest.CaptureFixture[s
                 "provider": None,
                 "effort": "low",
                 "timeout": 3600.0,
+                "max_prompt": 4194304,
                 "max_budget_usd": None,
                 "max_turns": None,
                 "fast": None,
@@ -811,6 +812,7 @@ agent="claude"
 model="model-id"
 effort="high"
 timeout=42
+max_prompt="16m"
 max_budget_usd=2.5
 max_turns=3
 native_args=["--permission-mode", "two words"]
@@ -820,7 +822,8 @@ native_args=["--permission-mode", "two words"]
     assert main(["list", "profiles", "--config", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[1] == (
         "inspect  claude  -        "
-        "model=model-id effort=high timeout=42 max_budget_usd=2.5 max_turns=3 native_args  global"
+        "model=model-id effort=high timeout=42 max_prompt=16 MiB max_budget_usd=2.5 max_turns=3 "
+        "native_args  global"
     )
     assert main(["help", "inspect", "--config", str(path)]) == 0
     assert capsys.readouterr().out.split("\n\nusage:")[0] == (
@@ -830,6 +833,7 @@ native_args=["--permission-mode", "two words"]
         "model           model-id                            profiles.inspect\n"
         "effort          high                                profiles.inspect\n"
         "timeout         42                                  profiles.inspect\n"
+        "max_prompt      16 MiB                              profiles.inspect\n"
         "max_budget_usd  2.5                                 profiles.inspect\n"
         "max_turns       3                                   profiles.inspect\n"
         'native_args     ["--permission-mode", "two words"]  profiles.inspect'
@@ -1973,9 +1977,20 @@ def weekly_page(config: Path) -> str:
         f"weekly: profile for codex, global ({config})\n"
         "parameters: topic\n"
         "\n"
-        "SETTING  VALUE                           ORIGIN\n"
-        "timeout  3600                            built-in default\n"
-        'prompt   "Summarize ${topic} this week"  profiles.weekly'
+        "SETTING     VALUE                           ORIGIN\n"
+        "timeout     3600                            built-in default\n"
+        "max_prompt  4 MiB                           built-in default\n"
+        'prompt      "Summarize ${topic} this week"  profiles.weekly'
+    )
+
+
+def agent_page(selector: str) -> str:
+    return (
+        f"{agent_line(BY_SELECTOR[selector])}\n"
+        "\n"
+        "SETTING     VALUE  ORIGIN\n"
+        "timeout     3600   built-in default\n"
+        "max_prompt  4 MiB  built-in default"
     )
 
 
@@ -2001,7 +2016,7 @@ def test_selector_help_prints_its_header_and_every_run_option(
 ) -> None:
     config = help_config(tmp_path)
     selector = next(word for word in arguments if not word.startswith("-"))
-    header = weekly_page(config) if selector == "weekly" else agent_line(BY_SELECTOR[selector])
+    header = weekly_page(config) if selector == "weekly" else agent_page(selector)
     monkeypatch.setattr(sys, "stdin", UnreadInput())
     assert main([*arguments, "--config", str(config)]) == 0
     assert capsys.readouterr().out == (
@@ -2266,10 +2281,11 @@ def test_profile_help_shows_where_each_value_came_from(
         f"weekly: profile for claude, global ({list_config})\n"
         "extends: base\n"
         "\n"
-        "SETTING  VALUE          ORIGIN\n"
-        "model    claude-opus-5  profiles.base\n"
-        "effort   high           profiles.weekly\n"
-        "timeout  3600           built-in default"
+        "SETTING     VALUE          ORIGIN\n"
+        "model       claude-opus-5  profiles.base\n"
+        "effort      high           profiles.weekly\n"
+        "timeout     3600           built-in default\n"
+        "max_prompt  4 MiB          built-in default"
     )
 
 
@@ -2325,6 +2341,7 @@ def test_profile_help_json_has_its_list_record_settings_and_run_options(
             {"name": "model", "value": "claude-opus-5", "origin": "profiles.base"},
             {"name": "effort", "value": "high", "origin": "profiles.weekly"},
             {"name": "timeout", "value": 3600.0, "origin": "built-in default"},
+            {"name": "max_prompt", "value": 4194304, "origin": "built-in default"},
         ],
     }
     assert page["entry"] == list_record("profiles", "weekly", capsys)
@@ -2373,6 +2390,7 @@ def test_agent_help_json_marks_the_options_its_agent_rejects(
     assert page["settings"] == [
         {"name": "effort", "value": "medium", "origin": "defaults"},
         {"name": "timeout", "value": 3600.0, "origin": "built-in default"},
+        {"name": "max_prompt", "value": 4194304, "origin": "built-in default"},
     ]
     assert isinstance(page["run_options"], list)
     rejected = [option["flags"] for option in page["run_options"] if not option["supported"]]

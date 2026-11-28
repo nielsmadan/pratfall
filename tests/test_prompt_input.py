@@ -8,9 +8,8 @@ import pytest
 
 from pratfall import prompt_input
 from pratfall.errors import PratError
+from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT
 from pratfall.prompt_input import (
-    ARGUMENT_PROMPT_LIMIT,
-    STDIN_PROMPT_LIMIT,
     InputInterrupted,
     PromptLimit,
     PromptSource,
@@ -74,7 +73,7 @@ def test_stdin_context_keeps_argument_order(tmp_path: Path) -> None:
     [
         (b"\xff", "standard input context is not valid UTF-8"),
         (b"x\0y", "NUL"),
-        (b"x" * STDIN_PROMPT_LIMIT, "the limit is"),
+        (b"x" * DEFAULT_MAX_PROMPT, "the limit is"),
     ],
 )
 def test_stdin_context_rejects_invalid_input(tmp_path: Path, stdin: bytes, message: str) -> None:
@@ -93,7 +92,7 @@ def test_stdin_context_limit_includes_header_separator_and_task(
     tmp_path: Path, excess: int
 ) -> None:
     task = "é".encode()
-    stdin = b"x" * (STDIN_PROMPT_LIMIT - len(STDIN_HEADER) - 2 - len(task) + excess)
+    stdin = b"x" * (DEFAULT_MAX_PROMPT - len(STDIN_HEADER) - 2 - len(task) + excess)
     if excess:
         with pytest.raises(PratError, match="the limit is"):
             prompt_input.prepend_contexts(("-",), task, tmp_path, io.BytesIO(stdin))
@@ -230,7 +229,7 @@ def test_context_limit_includes_every_label_separator_and_task(tmp_path: Path, e
     (tmp_path / "a").write_bytes(b"first")
     prefix = b'# Context: "a"\n\nfirst\n\n# Context: "b"\n\n'
     task = "雪".encode()
-    content = b"x" * (STDIN_PROMPT_LIMIT - len(prefix) - 2 - len(task) + excess)
+    content = b"x" * (DEFAULT_MAX_PROMPT - len(prefix) - 2 - len(task) + excess)
     (tmp_path / "b").write_bytes(content)
     if excess:
         with pytest.raises(PratError, match="the limit is"):
@@ -244,14 +243,14 @@ def test_context_limit_includes_every_label_separator_and_task(tmp_path: Path, e
 def test_context_label_overflow_fails_before_opening_files(tmp_path: Path) -> None:
     with pytest.raises(PratError, match="the limit is"):
         prompt_input.prepend_contexts(
-            ("missing", "also-missing"), b"x" * (STDIN_PROMPT_LIMIT - 30), tmp_path
+            ("missing", "also-missing"), b"x" * (DEFAULT_MAX_PROMPT - 30), tmp_path
         )
 
 
 def test_oversized_context_file_fails_before_reading_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "a").write_bytes(b"x" * STDIN_PROMPT_LIMIT)
+    (tmp_path / "a").write_bytes(b"x" * DEFAULT_MAX_PROMPT)
     reads: list[int] = []
     original_read = os.read
 
@@ -261,16 +260,17 @@ def test_oversized_context_file_fails_before_reading_it(
 
     monkeypatch.setattr(os, "read", record_read)
     with pytest.raises(PratError) as caught:
-        prompt_input.prepend_contexts(("a", "missing"), b"x" * (STDIN_PROMPT_LIMIT - 50), tmp_path)
+        prompt_input.prepend_contexts(("a", "missing"), b"x" * (DEFAULT_MAX_PROMPT - 50), tmp_path)
     assert str(caught.value) == (
-        f"prompt is {2 * STDIN_PROMPT_LIMIT - 8} bytes; the limit is 8388608 (8 MiB)"
+        f"prompt is {2 * DEFAULT_MAX_PROMPT - 8} bytes; the limit is 4194304 (4 MiB); "
+        "raise max_prompt to send more"
     )
     assert reads == []
 
 
 def test_stdin_context_reads_only_remaining_budget(tmp_path: Path) -> None:
-    stream = io.BytesIO(b"x" * STDIN_PROMPT_LIMIT)
-    task = b"y" * (STDIN_PROMPT_LIMIT - len(STDIN_HEADER) - 2 - 1)
+    stream = io.BytesIO(b"x" * DEFAULT_MAX_PROMPT)
+    task = b"y" * (DEFAULT_MAX_PROMPT - len(STDIN_HEADER) - 2 - 1)
     with pytest.raises(PratError, match="the limit is"):
         prompt_input.prepend_contexts(("-",), task, tmp_path, stream)
     assert stream.tell() == 2
@@ -332,13 +332,16 @@ def test_oversized_prompt_file_reports_its_size_without_reading_it(
     monkeypatch.setattr(os, "read", record_read)
     with pytest.raises(PratError) as caught:
         acquire_prompt(PromptSource("file", "big"), tmp_path, untouchable(), limit=GEMINI)
-    assert str(caught.value) == "prompt is 1100001 bytes; the limit for Gemini is 1048576 (1 MiB)"
+    assert str(caught.value) == (
+        "prompt is 1100001 bytes; the limit for Gemini is 1048576 (1 MiB); "
+        "Gemini takes the prompt as an argument"
+    )
     assert reads == []
 
 
 @pytest.mark.parametrize(
     ("limit", "accepted"),
-    [(GEMINI, False), (PromptLimit(STDIN_PROMPT_LIMIT, "Claude Code"), True)],
+    [(GEMINI, False), (PromptLimit(DEFAULT_MAX_PROMPT), True)],
 )
 def test_prompt_file_limit_follows_the_agent(
     tmp_path: Path, limit: PromptLimit, accepted: bool
@@ -357,7 +360,8 @@ def test_oversized_stdin_reports_that_it_exceeds_the_limit() -> None:
     with pytest.raises(PratError) as caught:
         acquire_prompt(None, Path(), stream, limit=GEMINI)
     assert str(caught.value) == (
-        "prompt is more than 1048576 bytes; the limit for Gemini is 1048576 (1 MiB)"
+        "prompt is more than 1048576 bytes; the limit for Gemini is 1048576 (1 MiB); "
+        "Gemini takes the prompt as an argument"
     )
     assert stream.tell() == ARGUMENT_PROMPT_LIMIT + 1
 
@@ -372,7 +376,10 @@ def test_inline_prompt_is_checked_against_the_agent_limit(tmp_path: Path, excess
         return
     with pytest.raises(PratError) as caught:
         acquire_prompt(PromptSource("inline", text), tmp_path, None, limit=GEMINI)
-    assert str(caught.value) == "prompt is 1048577 bytes; the limit for Gemini is 1048576 (1 MiB)"
+    assert str(caught.value) == (
+        "prompt is 1048577 bytes; the limit for Gemini is 1048576 (1 MiB); "
+        "Gemini takes the prompt as an argument"
+    )
 
 
 def test_context_limit_follows_the_agent(tmp_path: Path) -> None:
@@ -380,5 +387,6 @@ def test_context_limit_follows_the_agent(tmp_path: Path) -> None:
     with pytest.raises(PratError) as caught:
         prompt_input.prepend_contexts(("a",), b"task", tmp_path, limit=GEMINI)
     assert str(caught.value) == (
-        f"prompt is {ARGUMENT_PROMPT_LIMIT + len(CONTEXT_A) + len(b'task')} bytes; the limit for Gemini is 1048576 (1 MiB)"
+        f"prompt is {ARGUMENT_PROMPT_LIMIT + len(CONTEXT_A) + len(b'task')} bytes; the limit for Gemini is 1048576 (1 MiB); "
+        "Gemini takes the prompt as an argument"
     )

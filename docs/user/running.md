@@ -70,16 +70,19 @@ an agent starts, and the message names the input: `standard input is empty or wh
 Relative file paths resolve from the invocation directory, independently of
 `--cwd`.
 
-The limit depends on how the agent receives the prompt. Gemini, Copilot, Cursor, Kiro, Kimi Code,
-Warp, Devin, and Grok receive it as a command argument, and their limit is 1 MiB (1,048,576 bytes);
-the operating system's argument-size limit may be lower still. Every other agent reads the prompt
-from stdin, and its limit is 8 MiB (8,388,608 bytes), so a large diff or log can reach a
-long-context model. The agent enforces its own context window; Prat's limit only guards against
-accidental input. `prat AGENT --help` shows the agent's `prompt_limit`. An oversized prompt fails
-before launch with its size, the agent and the limit:
-`prompt is 1100001 bytes; the limit for Gemini is 1048576 (1 MiB)`. When stdin overflows, Prat stops
-reading one byte past the limit and reports `prompt is more than 8388608 bytes; …`. A size reported
-for a file covers the parts composed when the check fired.
+The limit is the `max_prompt` setting: 4 MiB (4,194,304 bytes) by default, about a million tokens,
+set in `[defaults]` or a profile (see [profiles](profiles.md#create-a-profile)). It guards against
+accidental input such as a binary or a wrong file; the agent enforces its own context window.
+Agents that read the prompt from stdin use `max_prompt` as is. Gemini, Copilot, Cursor, Kiro, Kimi
+Code, Warp, Devin, and Grok receive it as a command argument and use the smaller of `max_prompt` and
+1 MiB (1,048,576 bytes); the operating system's argument-size limit may be lower still.
+`prat help NAME` and `--dry-run` show `max_prompt` and where it was set. An oversized prompt fails
+before launch with its size and the limit: `prompt is 5242880 bytes; the limit is 4194304 (4 MiB);
+raise max_prompt to send more`, or, where the argument limit applies, `prompt is 1100001 bytes; the
+limit for Gemini is 1048576 (1 MiB); Gemini takes the prompt as an argument`. Prat reads stdin and
+prompt files only up to the limit: when stdin overflows, it stops reading one byte past the limit
+and reports `prompt is more than 4194304 bytes; …`. A size reported for a file covers the parts
+composed when the check fired.
 Reasonix, Vibe, and Grok trim surrounding whitespace natively. Crush 0.98.1 adds two trailing
 newlines to the original input. Prat supplies the same prompt bytes before these native changes.
 
@@ -122,8 +125,8 @@ A template can provide the complete task when no base input is supplied. Termina
 unavailable stdin and an empty implicit stdin stream count as absent input. Explicit empty sources
 (`--prompt ''`, an empty file, or explicit `-`/`--file -` stdin) still fail; whitespace-only implicit
 stdin also fails. The final rendered task must be nonempty, valid UTF-8, NUL-free and within the
-agent's prompt limit. Template definitions have their own 1 MiB UTF-8 limit, and repeated substitutions are checked against
-the final limit before allocating their expanded text. `--dry-run` uses the same rendered prompt.
+agent's prompt limit. A template has no limit of its own beyond the 4 MiB config file cap; repeated
+substitutions are checked against the final limit before allocating their expanded text. `--dry-run` uses the same rendered prompt.
 
 ### Fill prompt parameters
 

@@ -26,10 +26,9 @@ from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
 from pratfall.cli.presentation import _presentation_error
 from pratfall.config import init_config
-from pratfall.limits import WORKFLOW_SPEC_BYTES
+from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT, workflow_spec_bytes
 from pratfall.local_trust import digest
 from pratfall.models import ConsumedCapture, DecodedOutput, RawCapture, ResultError, Usage
-from pratfall.prompt_input import ARGUMENT_PROMPT_LIMIT, STDIN_PROMPT_LIMIT
 from pratfall.runner import ProcessResult, RunLimits
 
 NOTIFY_ENV_KEYS = (
@@ -1086,8 +1085,8 @@ def test_terminal_without_prompt_is_an_actionable_usage_error(
         (b"nul\0byte", "NUL"),
         (b"\xff", "not valid UTF-8"),
         (
-            b"x" * (STDIN_PROMPT_LIMIT + 1),
-            "prompt is 8388609 bytes; the limit for Codex is 8388608 (8 MiB)",
+            b"x" * (DEFAULT_MAX_PROMPT + 1),
+            "prompt is 4194305 bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more",
         ),
     ],
 )
@@ -1346,6 +1345,7 @@ def test_dry_run_is_a_single_versioned_preview_and_does_not_launch(
         ],
         "cwd": str(Path.cwd()),
         "timeout": 3600.0,
+        "max_prompt": 4194304,
         "stdin_bytes": 6,
     }
     assert (
@@ -2954,13 +2954,95 @@ def test_value_flag_at_the_end_of_the_line_requires_a_value(
     assert capsys.readouterr().err == "prat: --model requires a value\n"
 
 
+CLAUDE_STDIN_SIZE = """import json, sys
+size = len(sys.stdin.buffer.read())
+document = {"type": "result", "subtype": "success", "is_error": False, "result": str(size)}
+print(json.dumps({**document, "usage": {"input_tokens": 1, "output_tokens": 1}}))
+"""
+
+
+def test_a_prompt_over_max_prompt_fails_and_a_larger_setting_sends_every_byte(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "big.txt").write_bytes(b"x" * 5_000_000)
+    config = write_agent(tmp_path, "claude", CLAUDE_STDIN_SIZE)
+    assert main(["cc", "-f", "big.txt", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        "prat: prompt is 5000000 bytes; the limit is 4194304 (4 MiB); "
+        "raise max_prompt to send more\n"
+    )
+    config.write_text(config.read_text() + '\n[defaults]\nmax_prompt = "16m"\n')
+    assert main(["cc", "-f", "big.txt", "--config", str(config)]) == 0
+    assert capsys.readouterr().out == "5000000\n"
+
+
+def test_a_smaller_max_prompt_applies_to_an_argument_agent_and_stops_stdin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text('version=1\n[defaults]\nmax_prompt = "512k"\n', encoding="utf-8")
+    (tmp_path / "600k.txt").write_bytes(b"x" * 600_000)
+    assert main(["gm", "-f", "600k.txt", "--dry-run", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        "prat: prompt is 600000 bytes; the limit is 524288 (512 KiB); "
+        "raise max_prompt to send more\n"
+    )
+    stream = io.BytesIO(b"y" * (1024 * 1024))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(stream))
+    assert main(["cc", "--dry-run", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        "prat: prompt is more than 524288 bytes; the limit is 524288 (512 KiB); "
+        "raise max_prompt to send more\n"
+    )
+    assert stream.tell() <= 524288 + 65536
+
+
+@pytest.mark.parametrize(
+    ("selector", "line", "size"),
+    [
+        ("cc", "max_prompt: 4 MiB (built-in default)", 4194304),
+        ("big", "max_prompt: 16 MiB (profiles.big)", 16777216),
+        ("small-gm", "max_prompt: 512 KiB (defaults)", 524288),
+        ("gm", "max_prompt: 1 MiB (Gemini takes the prompt as an argument)", 1048576),
+    ],
+)
+def test_dry_run_shows_max_prompt_and_where_it_was_set(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], selector: str, line: str, size: int
+) -> None:
+    config = tmp_path / "config.toml"
+    defaults = '[defaults]\nmax_prompt = "512k"\n' if selector == "small-gm" else ""
+    config.write_text(
+        f'version=1\n{defaults}[profiles.big]\nagent="claude"\nmax_prompt="16m"\n'
+        '[profiles.small-gm]\nagent="gemini"\n',
+        encoding="utf-8",
+    )
+    assert main([selector, "hi", "--dry-run", "--config", str(config)]) == 0
+    assert line in capsys.readouterr().out.splitlines()
+    assert main([selector, "hi", "--dry-run", "--json", "--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["max_prompt"] == size
+
+
 @pytest.mark.parametrize(
     ("agent", "selector", "message"),
     [
         ("codex", "cx", None),
         ("claude", "cc", None),
-        ("gemini", "gm", "prompt is 1100001 bytes; the limit for Gemini is 1048576 (1 MiB)"),
-        ("kiro", "kiro", "prompt is 1100001 bytes; the limit for Kiro is 1048576 (1 MiB)"),
+        (
+            "gemini",
+            "gm",
+            (
+                "prompt is 1100001 bytes; the limit for Gemini is 1048576 (1 MiB); "
+                "Gemini takes the prompt as an argument"
+            ),
+        ),
+        (
+            "kiro",
+            "kiro",
+            (
+                "prompt is 1100001 bytes; the limit for Kiro is 1048576 (1 MiB); "
+                "Kiro takes the prompt as an argument"
+            ),
+        ),
     ],
 )
 def test_prompt_limit_follows_how_the_agent_takes_its_prompt(
@@ -3002,7 +3084,8 @@ def test_argument_agent_limit_covers_contexts(
     if excess:
         assert code == 2
         assert result["error"]["message"] == (
-            "prompt is 1048577 bytes; the limit for Gemini is 1048576 (1 MiB)"
+            "prompt is 1048577 bytes; the limit for Gemini is 1048576 (1 MiB); "
+            "Gemini takes the prompt as an argument"
         )
     else:
         assert code == 0
@@ -3012,9 +3095,9 @@ def test_argument_agent_limit_covers_contexts(
 def test_prompt_byte_limit_and_invalid_stdin_utf8(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    exact = "é" * (STDIN_PROMPT_LIMIT // 2)
+    exact = "é" * (DEFAULT_MAX_PROMPT // 2)
     assert main(["cx", exact, "--dry-run", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["stdin_bytes"] == STDIN_PROMPT_LIMIT
+    assert json.loads(capsys.readouterr().out)["stdin_bytes"] == DEFAULT_MAX_PROMPT
     assert main(["cx", exact + "é", "--dry-run", "--json"]) == 2
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "invalid_arguments"
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\xff")))
@@ -3676,7 +3759,7 @@ def test_context_flag_after_native_boundary_stays_native(
 def test_stdin_context_rejects_over_budget_pipe_without_waiting_for_eof(tmp_path: Path) -> None:
     config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
     prompt_file = tmp_path / "prompt.md"
-    prompt_file.write_bytes(b"x" * (STDIN_PROMPT_LIMIT - len("# Context: stdin\n\n\n\n") - 1))
+    prompt_file.write_bytes(b"x" * (DEFAULT_MAX_PROMPT - len("# Context: stdin\n\n\n\n") - 1))
     with subprocess.Popen(
         [
             sys.executable,
@@ -3704,7 +3787,10 @@ def test_stdin_context_rejects_over_budget_pipe_without_waiting_for_eof(tmp_path
             result = json.loads(process.stdout.read())
             assert result["error"] == {
                 "code": "invalid_arguments",
-                "message": "prompt is more than 8388608 bytes; the limit for Codex is 8388608 (8 MiB)",
+                "message": (
+                    "prompt is more than 4194304 bytes; the limit is 4194304 (4 MiB); "
+                    "raise max_prompt to send more"
+                ),
             }
         finally:
             if process.poll() is None:
@@ -3865,7 +3951,7 @@ def test_edit_after_native_boundary_stays_native(
     assert result["stdin_bytes"] == len(b"task")
 
 
-@pytest.mark.parametrize("value", [b"\xff", b"\0", b"x" * (STDIN_PROMPT_LIMIT + 1)])
+@pytest.mark.parametrize("value", [b"\xff", b"\0", b"x" * (DEFAULT_MAX_PROMPT + 1)])
 def test_edit_validates_initial_draft_before_opening_editor(
     value: bytes, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3876,7 +3962,7 @@ def test_edit_validates_initial_draft_before_opening_editor(
     assert result["error"]["message"] in {
         "standard input is not valid UTF-8",
         "prompt must not contain NUL bytes",
-        "prompt is more than 8388608 bytes; the limit for Codex is 8388608 (8 MiB)",
+        "prompt is more than 4194304 bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more",
     }
 
 
@@ -4588,8 +4674,8 @@ BAD_PARENT = "workflow step spec parent must be an integer"
             + "Expecting property name enclosed in double quotes: line 1 column 36 (char 35)",
         ),
         (
-            b" " * (WORKFLOW_SPEC_BYTES + 1),
-            f"workflow step spec exceeds the {WORKFLOW_SPEC_BYTES} byte limit",
+            b" " * (workflow_spec_bytes(DEFAULT_MAX_PROMPT) + 1),
+            f"workflow step spec exceeds the {workflow_spec_bytes(DEFAULT_MAX_PROMPT)} byte limit",
         ),
         (
             b"[" * 200000,
@@ -4717,11 +4803,17 @@ def test_step_entry_starts_watchdog_with_spec_parent_and_detaches_stdin(
 ) -> None:
     watched: list[int] = []
     seen: list[object] = []
+    limits: list[int] = []
 
-    def step(spec: object, cwd: object, environ: object, watch: Callable[[int], None]) -> int:
+    def step(
+        spec: object, cwd: object, environ: object, watch: Callable[[int], None], limit: int
+    ) -> int:
         seen.append(spec)
+        limits.append(limit)
         watch(4242)
         return 0
+
+    monkeypatch.setenv("PRAT_STEP_SPEC_BYTES", "123456")
 
     monkeypatch.setattr(cli_module, "_start_parent_watchdog", watched.append)
     monkeypatch.setattr(cli_module, "_detach_stdin", lambda: io.BytesIO(b"{}"))
@@ -4729,6 +4821,8 @@ def test_step_entry_starts_watchdog_with_spec_parent_and_detaches_stdin(
     assert cli_module._step_entry() == 0
     assert watched == [4242]
     assert len(seen) == 1
+    assert limits == [123456]
+    assert "PRAT_STEP_SPEC_BYTES" not in os.environ
 
 
 def test_step_command_starts_watchdog_with_validated_parent(tmp_path: Path) -> None:

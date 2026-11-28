@@ -25,7 +25,7 @@ from pratfall.config import (
     validate_capabilities,
 )
 from pratfall.errors import PratError
-from pratfall.limits import CONFIG_BYTES
+from pratfall.limits import CONFIG_BYTES, DEFAULT_MAX_PROMPT
 from pratfall.local_trust import digest, trust
 from pratfall.models import OptionOrigin, Options, PromptTemplate, WorkflowStep
 
@@ -51,7 +51,9 @@ def test_missing_default_resolves_builtin_defaults() -> None:
     assert resolved.agent.name == "codex"
     assert resolved.profile is None
     assert resolved.command == ("codex",)
-    assert resolved.options == Options(timeout=DEFAULT_TIMEOUT, native_args=())
+    assert resolved.options == Options(
+        timeout=DEFAULT_TIMEOUT, max_prompt=DEFAULT_MAX_PROMPT, native_args=()
+    )
 
 
 @pytest.mark.parametrize("name", ["ki", "wp", "qw", "km", "mv"])
@@ -187,7 +189,12 @@ def test_local_defaults_commands_and_profiles_merge_by_their_boundaries(tmp_path
     shared = resolve_profile(config, "shared")
     assert shared.agent.name == "codex"
     assert shared.options == Options(
-        model="local-model", effort="high", timeout=30, fast=False, native_args=()
+        model="local-model",
+        effort="high",
+        timeout=30,
+        max_prompt=DEFAULT_MAX_PROMPT,
+        fast=False,
+        native_args=(),
     )
     assert shared.command == (str(global_path.parent / "global-wrapper"), "codex")
     assert resolve_profile(config, "local-only").command == (
@@ -195,11 +202,21 @@ def test_local_defaults_commands_and_profiles_merge_by_their_boundaries(tmp_path
         "claude",
     )
     assert resolve_profile(config, "global-only").options == Options(
-        model="local-model", effort="low", timeout=70, fast=False, native_args=()
+        model="local-model",
+        effort="low",
+        timeout=70,
+        max_prompt=DEFAULT_MAX_PROMPT,
+        fast=False,
+        native_args=(),
     )
     assert resolve_profile(config, "cx").options.timeout == 30
     assert resolve_profile(config, "shared", Options(model="cli", timeout=12)).options == Options(
-        model="cli", effort="high", timeout=12, fast=False, native_args=()
+        model="cli",
+        effort="high",
+        timeout=12,
+        max_prompt=DEFAULT_MAX_PROMPT,
+        fast=False,
+        native_args=(),
     )
     assert replacement_warnings(config) == (
         f"{local_path}: profile 'shared' replaces the profile from {global_path}",
@@ -480,6 +497,7 @@ native_args=["--allowed-tools", "literal argument"]
         model="cli-model",
         effort="low",
         timeout=12,
+        max_prompt=DEFAULT_MAX_PROMPT,
         max_budget_usd=2.5,
         max_turns=4,
         fast=False,
@@ -808,15 +826,74 @@ def test_the_starter_config_loads_and_validates_with_every_example_uncommented(
     use_every_selector(path)
     config = load_config(path, cwd=Path.cwd(), env=os.environ)
     review = resolve_profile(config, "review")
-    assert (review.agent.name, review.options.provider, review.options.timeout) == (
-        "claude",
-        "openrouter",
-        3600.0,
-    )
+    assert (
+        review.agent.name,
+        review.options.provider,
+        review.options.timeout,
+        review.options.max_prompt,
+    ) == ("claude", "openrouter", 3600.0, 4 * 1024 * 1024)
     assert dict(review.options.env or ()) == {"REVIEW_TOKEN": "${MY_TOKEN}"}
     assert resolve_profile(config, "quick-review").options.effort == "low"
     assert config.templates["summarize"].prompt.endswith("\n\n$input")
     assert config.command_prefixes["claude"] == ("nice", "-n", "10")
+
+
+@pytest.mark.parametrize(
+    ("value", "size"),
+    [
+        ("4194304", 4194304),
+        ("1", 1),
+        ('"512k"', 512 * 1024),
+        ('"16M"', 16 * 1024 * 1024),
+        ('"1g"', 1024**3),
+    ],
+)
+def test_max_prompt_takes_bytes_or_a_binary_suffix(tmp_path: Path, value: str, size: int) -> None:
+    path = write_config(tmp_path, f'version=1\n[profiles.p]\nagent="claude"\nmax_prompt={value}\n')
+    assert (
+        resolve_profile(load_config(path, cwd=Path.cwd(), env=os.environ), "p").options.max_prompt
+        == size
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("0", "0"),
+        ('"none"', "'none'"),
+        ("-5", "-5"),
+        ("1.5", "1.5"),
+        ('"4mb"', "'4mb'"),
+        ('"0k"', "'0k'"),
+        ('"k"', "'k'"),
+        ("true", "True"),
+    ],
+)
+def test_an_invalid_max_prompt_names_the_file_key_and_value(
+    tmp_path: Path, value: str, shown: str
+) -> None:
+    path = write_config(
+        tmp_path, f'version=1\n[profiles.big]\nagent="claude"\nmax_prompt={value}\n'
+    )
+    with pytest.raises(PratError) as caught:
+        load_config(path, cwd=Path.cwd(), env=os.environ)
+    assert str(caught.value) == (
+        f'{path}: profiles.big.max_prompt: expected a positive size like 4194304 or "4m"; '
+        f"got {shown}"
+    )
+
+
+def test_max_prompt_layers_from_defaults_to_the_profile(tmp_path: Path) -> None:
+    path = write_config(
+        tmp_path,
+        'version=1\n[defaults]\nmax_prompt="16m"\n[profiles.small]\nagent="claude"\n'
+        'max_prompt="512k"\n[profiles.plain]\nagent="claude"\n',
+    )
+    config = load_config(path, cwd=Path.cwd(), env=os.environ)
+    sizes = {
+        name: resolve_profile(config, name).options.max_prompt for name in ("small", "plain", "cc")
+    }
+    assert sizes == {"small": 512 * 1024, "plain": 16 * 1024 * 1024, "cc": 16 * 1024 * 1024}
 
 
 def test_config_init_secures_only_new_paths_under_open_umask(tmp_path: Path) -> None:
@@ -1235,7 +1312,7 @@ def test_profile_prompt_resolves_with_defining_source(tmp_path: Path) -> None:
     assert prompts["over"] == PromptTemplate(prompt="Sweep ${dir}", source=path)
     assert prompts["plain"] is None
     assert resolve_profile(config, "child").options == Options(
-        model="m", timeout=DEFAULT_TIMEOUT, native_args=()
+        model="m", timeout=DEFAULT_TIMEOUT, max_prompt=DEFAULT_MAX_PROMPT, native_args=()
     )
 
 

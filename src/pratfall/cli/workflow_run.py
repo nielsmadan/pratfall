@@ -29,9 +29,9 @@ from pratfall.codes import (
 )
 from pratfall.config import merge_options, resolve_profile
 from pratfall.errors import PratError
-from pratfall.models import Config, WorkflowStep
+from pratfall.models import Config, ResolvedProfile, WorkflowStep
 from pratfall.notify import encode, notification_for, send, should_notify
-from pratfall.prompt_input import InputInterrupted, PromptSource, acquire_prompt
+from pratfall.prompt_input import InputInterrupted, PromptLimit, PromptSource, acquire_prompt
 from pratfall.prompt_templates import bind_input
 from pratfall.workflow_plan import (
     early_result,
@@ -117,9 +117,16 @@ def _prepare(
     consumes = any(not step.after and step.input == "upstream" for step in workflow.steps)
     if not consumes and bound.source is not None:
         raise PratError(f"{label} takes no input", code=INVALID_ARGUMENTS)
-    timeouts = {step.name: _step_timeout(config, name, step, parsed) for step in workflow.steps}
+    resolved = {step.name: _step_profile(config, name, step, parsed) for step in workflow.steps}
+    timeouts = {
+        step: _resolved_value(profile.options.timeout, "timeout")
+        for step, profile in resolved.items()
+    }
+    limit = max(
+        _resolved_value(profile.options.max_prompt, "max_prompt") for profile in resolved.values()
+    )
     _run_cwd(parsed.cwd, invocation_cwd)
-    base = _base_input(bound.source, invocation_cwd) if consumes else None
+    base = _base_input(bound.source, invocation_cwd, limit) if consumes else None
     return PreparedWorkflow(
         name,
         workflow,
@@ -130,6 +137,7 @@ def _prepare(
         _passthrough(parsed),
         config.local_digest,
         status_lines=_status_lines(progress=parsed.progress),
+        prompt_limit=limit,
     )
 
 
@@ -147,23 +155,27 @@ def _reject_flags(arguments: list[str]) -> None:
         raise PratError(f"{rejected} is not supported for workflows", code=INVALID_ARGUMENTS)
 
 
-def _step_timeout(config: Config, name: str, step: WorkflowStep, parsed: RunArguments) -> float:
+def _step_profile(
+    config: Config, name: str, step: WorkflowStep, parsed: RunArguments
+) -> ResolvedProfile:
     try:
-        resolved = resolve_profile(
-            config, step.selector, parsed.options, option_flags(parsed.options)
-        )
-        timeout = resolved.options.timeout
+        return resolve_profile(config, step.selector, parsed.options, option_flags(parsed.options))
     except PratError as error:
         raise PratError(
             f"workflow '{name}' step '{step.name}': {error}", code=error.code
         ) from error
-    if timeout is None:
-        raise PratError("resolved timeout is missing", code=INVALID_ARGUMENTS)
-    return timeout
 
 
-def _base_input(source: PromptSource | None, invocation_cwd: Path) -> str | None:
-    prompt = acquire_prompt(source, invocation_cwd, sys.stdin, allow_absent=True)
+def _resolved_value[T](value: T | None, key: str) -> T:
+    if value is None:
+        raise PratError(f"resolved {key} is missing", code=INVALID_ARGUMENTS)
+    return value
+
+
+def _base_input(source: PromptSource | None, invocation_cwd: Path, limit: int) -> str | None:
+    prompt = acquire_prompt(
+        source, invocation_cwd, sys.stdin, allow_absent=True, limit=PromptLimit(limit)
+    )
     return prompt.decode("utf-8") or None
 
 
