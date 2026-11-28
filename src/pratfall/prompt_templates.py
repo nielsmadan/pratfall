@@ -15,6 +15,7 @@ from pratfall.prompt_input import (
 )
 
 _INPUT = "input"
+_QUOTED_LENGTH = 20
 
 
 @dataclass(frozen=True)
@@ -26,9 +27,7 @@ class BoundInput:
 def validate_template(prompt: str, label: str) -> None:
     for match in _matches(prompt):
         if match.group("invalid") is not None:
-            raise PratError(
-                f"{label}: use $name or ${{name}} placeholders and $$ for a literal dollar"
-            )
+            raise PratError(f"{label}: {_invalid_placeholder(prompt, match.start())}")
         identifier = _identifier(match)
         if identifier is not None and identifier != _INPUT and identifier.lower() == _INPUT:
             raise PratError(
@@ -119,6 +118,18 @@ def _matches(prompt: str) -> Iterator[Match[str]]:
 
 def _identifier(match: Match[str]) -> str | None:
     return match.group("named") or match.group("braced")
+
+
+def _invalid_placeholder(prompt: str, start: int) -> str:
+    text = prompt[start:].split(maxsplit=1)[0]
+    if len(text) > _QUOTED_LENGTH:
+        text = text[:_QUOTED_LENGTH] + "…"
+    line = prompt.count("\n", 0, start) + 1
+    where = f"line {line}: " if "\n" in prompt else ""
+    return (
+        f"{where}'{text}' is not a placeholder; write $$ for a literal dollar, "
+        "or $name or ${name} for a parameter"
+    )
 
 
 def _plain_source(

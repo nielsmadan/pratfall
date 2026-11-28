@@ -964,7 +964,7 @@ def test_templates_have_independent_names_and_source(tmp_path: Path, name: str) 
         ('[templates.work]\nprompt=""', "nonempty string"),
         ("[templates.work]\nprompt=3", "nonempty string"),
         ('[templates.work]\nprompt="ok"\nagent="codex"', "unknown field"),
-        ('[templates.work]\nprompt="$1"', r"use \$name or \$\{name\} placeholders"),
+        ('[templates.work]\nprompt="$1"', r"templates\.work\.prompt: '\$1' is not a placeholder"),
         ('[templates."bad.name"]\nprompt="ok"', "template names"),
         ('[templates."-bad"]\nprompt="ok"', "template names"),
     ],
@@ -1263,7 +1263,7 @@ def test_profile_prompt_inherited_from_another_file_keeps_that_source(tmp_path: 
 
 def test_invalid_profile_prompt_fails_config_load(tmp_path: Path) -> None:
     path = write_config(tmp_path, 'version=1\n[profiles.p]\nagent="claude"\nprompt="Cost $5"\n')
-    with pytest.raises(PratError, match=r"profiles\.p\.prompt: use \$name"):
+    with pytest.raises(PratError, match=r"profiles\.p\.prompt: '\$5' is not a placeholder"):
         load_config(path, cwd=Path.cwd(), env=os.environ)
 
 

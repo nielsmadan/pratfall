@@ -39,14 +39,29 @@ def test_template_rendering_preserves_exact_bytes(
     assert render_template(prompt, base) == expected
 
 
-@pytest.mark.parametrize("prompt", ["$", "Cost $", "${input", "$1", "${}", "${a b}", "$-x"])
-def test_invalid_placeholder_syntax_fails_validation(prompt: str) -> None:
+@pytest.mark.parametrize(
+    ("prompt", "where"),
+    [
+        ("$", "'$'"),
+        ("Cost $", "'$'"),
+        ("This costs $5 per run: $input", "'$5'"),
+        ("${input", "'${input'"),
+        ("$1", "'$1'"),
+        ("${}", "'${}'"),
+        ("${a b}", "'${a'"),
+        ("$-x", "'$-x'"),
+        ("Pay $" + "9" * 30 + " now", "'$" + "9" * 19 + "…'"),
+        ("Review:\n$input\nthen ${bad name} it", "line 3: '${bad'"),
+        ("$1\nsecond line", "line 1: '$1'"),
+    ],
+)
+def test_invalid_placeholder_names_the_text_and_line(prompt: str, where: str) -> None:
     with pytest.raises(PratError) as caught:
         validate_template(prompt, "source: templates.work.prompt")
     assert caught.value.code == "invalid_config"
     assert str(caught.value) == (
-        "source: templates.work.prompt: use $name or ${name} placeholders "
-        "and $$ for a literal dollar"
+        f"source: templates.work.prompt: {where} is not a placeholder; "
+        "write $$ for a literal dollar, or $name or ${name} for a parameter"
     )
 
 
