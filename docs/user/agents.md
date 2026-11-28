@@ -100,8 +100,19 @@ without a model fails before launch.
 | OpenCode, Kilo, Pi, OpenClaw | `--model openrouter/MODEL`. |
 | Goose, Hermes | `--provider openrouter`. |
 
-Claude Code and Codex need `OPENROUTER_API_KEY` in prat's environment: unset or empty fails before
-launch, exit 2, naming the variable, with no fallback to your subscription. The other agents read
+Claude Code and Codex need `OPENROUTER_API_KEY` in prat's environment or the profile's `env`:
+unset or empty fails before launch, exit 2, naming the variable, with no fallback to your
+subscription. To bill profiles to different keys, set it per profile from another variable:
+
+```toml
+[profiles.cx-work]
+agent = "codex"
+provider = "openrouter"
+model = "openai/gpt-6.2-sol"
+env = { OPENROUTER_API_KEY = "${OR_WORK}" }
+```
+
+The other agents read
 their own OpenRouter credentials. The key never appears in `--dry-run` output, JSON or errors; a
 preview lists the Claude variables by name. A Claude Code run through OpenRouter reports
 `cost_usd` as null, since its native figure assumes Anthropic pricing. While `provider` is set,

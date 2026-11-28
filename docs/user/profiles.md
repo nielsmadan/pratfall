@@ -365,6 +365,10 @@ The agent inherits prat's environment with these values added. `--dry-run` lists
 `prat list profiles` and their JSON show names only. A name that prat itself sets for the agent,
 such as Kilo's `KILO_NO_DAEMON` or the Claude variables that `provider` sets, fails the run.
 
+`OPENROUTER_API_KEY` is not one of those: `provider = "openrouter"` reads it from the agent's
+environment, so one key per profile works, for example
+`env = { OPENROUTER_API_KEY = "${OR_WORK}" }` on a work profile and `"${OR_PERSONAL}"` on another.
+
 ## Inspect and validate
 
 ```sh

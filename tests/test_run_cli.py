@@ -1635,7 +1635,72 @@ def test_openrouter_without_a_key_fails_before_launch_naming_the_variable(
     assert main([agent, "--provider", "openrouter", "hi", "--dry-run"]) == 2
     assert capsys.readouterr().err == (
         f"prat: --provider 'openrouter': {label} needs OPENROUTER_API_KEY set to your OpenRouter "
-        "key in prat's environment\n"
+        "key in prat's environment or the profile's env\n"
+    )
+
+
+PROFILE_KEY_SETTINGS = (
+    'provider="openrouter"\nmodel="openai/gpt-6.2-sol"\n'
+    'env = { OPENROUTER_API_KEY = "${OR_WORK}" }\n'
+)
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_openrouter_key_from_the_profile_env_satisfies_the_check_by_name_only(
+    agent: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("OR_WORK", "sk-or-test")
+    config = write_agent(
+        tmp_path, agent, CODEX_SUCCESS, profile="work", settings=PROFILE_KEY_SETTINGS
+    )
+    assert main(["work", "hi", "--dry-run", "--config", str(config)]) == 0
+    text = capsys.readouterr().out
+    assert main(["work", "hi", "--dry-run", "--json", "--config", str(config)]) == 0
+    preview = capsys.readouterr().out
+    assert "OPENROUTER_API_KEY" in json.loads(preview)["env_names"]
+    assert "sk-or-test" not in text + preview
+
+
+CLAUDE_AUTH_CHECK = """import json, os, sys
+sys.stdin.buffer.read()
+answer = json.dumps(os.environ.get("ANTHROPIC_AUTH_TOKEN") == os.environ["OR_WORK"])
+document = {"type": "result", "subtype": "success", "is_error": False, "result": answer}
+print(json.dumps({**document, "usage": {"input_tokens": 1, "output_tokens": 1}}))
+"""
+
+
+def test_openrouter_on_claude_takes_its_token_from_the_profile_env(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("OR_WORK", "sk-or-test")
+    config = write_agent(
+        tmp_path, "claude", CLAUDE_AUTH_CHECK, profile="work", settings=PROFILE_KEY_SETTINGS
+    )
+    assert main(["work", "hi", "--trace", "--json", "--config", str(config)]) == 0
+    captured = capfd.readouterr()
+    assert json.loads(captured.out)["output"] == "true"
+    assert "sk-or-test" not in captured.out + captured.err
+
+
+@pytest.mark.parametrize("value", ["", "${OR_EMPTY}"])
+def test_openrouter_with_an_empty_profile_key_fails_before_launch(
+    value: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("OR_EMPTY", "")
+    config = write_agent(
+        tmp_path,
+        "codex",
+        CODEX_SUCCESS,
+        profile="work",
+        settings=f'provider="openrouter"\nenv = {{ OPENROUTER_API_KEY = "{value}" }}\n',
+    )
+    assert main(["work", "hi", "--dry-run", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: {config}: profiles.work.provider 'openrouter': Codex needs OPENROUTER_API_KEY "
+        "set to your OpenRouter key in prat's environment or the profile's env\n"
     )
 
 

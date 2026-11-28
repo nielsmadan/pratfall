@@ -2280,9 +2280,28 @@ def test_a_workflow_step_routed_without_a_key_fails_before_any_step_launches(
     assert main(["chain", "--prompt=hello", "--config", str(config)]) == 2
     assert capsys.readouterr().err == (
         f"prat: workflow 'chain' step 'b': {config}: profiles.routed.provider 'openrouter': "
-        "Claude Code needs OPENROUTER_API_KEY set to your OpenRouter key in prat's environment\n"
+        "Claude Code needs OPENROUTER_API_KEY set to your OpenRouter key in prat's environment "
+        "or the profile's env\n"
     )
     assert marker.exists() is False
+
+
+def test_a_workflow_step_with_its_key_in_the_profile_env_passes_the_pre_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("OR_WORK", "sk-or-test")
+    config = workflow_config(
+        tmp_path,
+        {"first": "first: $input"},
+        '[profiles.routed]\nagent="claude"\nprovider="openrouter"\n'
+        'env = { OPENROUTER_API_KEY = "${OR_WORK}" }\n'
+        '[workflows.chain]\nsteps = [{name="a", profile="first"}, {name="b", profile="routed"}]\n',
+    )
+    assert main(["chain", "--prompt=hello", "--config", str(config)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "first: hello\n"
+    assert "sk-or-test" not in captured.out + captured.err
 
 
 def test_a_workflow_warns_once_in_the_parent_for_a_replaced_profile_it_uses(

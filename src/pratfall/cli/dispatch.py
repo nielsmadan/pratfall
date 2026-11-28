@@ -883,8 +883,8 @@ def _check_step_environments(
             continue
         try:
             origins = option_origins(config, step.selector)
-            expand_env(resolved.options.env or (), origins, environ)
-            _check_provider_key(resolved, origins, environ)
+            env = expand_env(resolved.options.env or (), origins, environ)
+            _check_provider_key(resolved, origins, _agent_environ(environ, env))
         except PratError as error:
             raise PratError(
                 f"workflow {parsed.selector!r} step {step.name!r}: {error}", code=error.code
@@ -907,7 +907,7 @@ def _with_env(
             code=origin.code,
         )
     own = tuple(
-        expand_env(((name, value),), {}, environ)[0]
+        expand_env(((name, value),), {}, _agent_environ(environ, env))[0]
         if name in invocation.private_env
         else (name, value)
         for name, value in invocation.env
@@ -919,6 +919,10 @@ def _with_env(
     )
 
 
+def _agent_environ(environ: Mapping[str, str], env: tuple[tuple[str, str], ...]) -> dict[str, str]:
+    return {**environ, **dict(env)}
+
+
 def _check_provider_key(
     resolved: ResolvedProfile, origins: Mapping[str, OptionOrigin], environ: Mapping[str, str]
 ) -> None:
@@ -928,7 +932,7 @@ def _check_provider_key(
     origin = origins.get("provider", OptionOrigin("provider"))
     raise PratError(
         f"{origin.label} {provider!r}: {resolved.agent.label} needs {OPENROUTER_KEY} set to "
-        "your OpenRouter key in prat's environment",
+        "your OpenRouter key in prat's environment or the profile's env",
         code=origin.code,
     )
 
@@ -1005,7 +1009,7 @@ def _run_selected(
                 option_origins(
                     config, parsed.selector, parsed.options, option_flags(parsed.options)
                 ),
-                environ,
+                _agent_environ(environ, env),
             )
             prompt = _run_prompt(parsed, prepared, invocation_cwd, environ)
             invocation = _with_env(
