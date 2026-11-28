@@ -2553,6 +2553,7 @@ def _exercise_a_profile(prat: Path, root: Path) -> dict[str, object]:
         "timeout": 4.0,
         "max_prompt": 4194304,
         "stdin_bytes": len(prompt.encode()),
+        "prompt": prompt,
     }
     assert len(_calls(root / "native.jsonl")) == before
     completed = _run(prat, root, [*arguments, "--", *native], config=config)
@@ -3533,6 +3534,7 @@ def _exercise_q08(context: _ExerciseContext) -> dict[str, object]:
         "timeout": 3.0,
         "max_prompt": 4194304,
         "stdin_bytes": len(b"precedence"),
+        "prompt": "precedence",
     }
     assert len(_calls(log)) == calls_before
     return {

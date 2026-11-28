@@ -29,6 +29,7 @@ from pratfall.cli.parsing import (
     unrecognized_argument,
 )
 from pratfall.cli.presentation import (
+    PromptPreview,
     _config_warnings,
     _Diagnostics,
     _diagnostics_for,
@@ -1042,7 +1043,8 @@ def _run_selected(
                     prepared.cwd,
                     state.stdout,
                     json_mode=state.json_mode,
-                    max_prompt=(
+                    prompt=PromptPreview(
+                        prompt,
                         _prompt_limit(prepared.adapter, prepared.resolved),
                         _origin_text(
                             config, resolved.agent.name, "max_prompt", origins.get("max_prompt")

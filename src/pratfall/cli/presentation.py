@@ -8,7 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import ClassVar, Literal, Protocol, TextIO
+from typing import ClassVar, Literal, NamedTuple, Protocol, TextIO
 
 from pratfall.errors import PratError
 from pratfall.limits import WORKFLOW_EACH_ITEMS
@@ -309,6 +309,12 @@ class _StdoutLatch:
 _SCHEMA_TRANSPORT_TEXT = {"file": "temporary prepared file", "inline": "inline JSON"}
 
 
+class PromptPreview(NamedTuple):
+    text: bytes
+    limit: PromptLimit
+    limit_origin: str
+
+
 def _preview(
     resolved: ResolvedProfile,
     invocation: Invocation,
@@ -316,9 +322,8 @@ def _preview(
     latch: _StdoutLatch,
     *,
     json_mode: bool,
-    max_prompt: tuple[PromptLimit, str],
+    prompt: PromptPreview,
 ) -> None:
-    limit, limit_origin = max_prompt
     argv = list(invocation.argv)
     schema = resolved.prepared_schema
     if schema is not None and schema.path is not None:
@@ -333,8 +338,9 @@ def _preview(
         "argv": argv,
         "cwd": str(cwd),
         "timeout": resolved.options.timeout,
-        "max_prompt": limit.size,
+        "max_prompt": prompt.limit.size,
         "stdin_bytes": len(invocation.stdin),
+        "prompt": prompt.text.decode("utf-8"),
     }
     public_env = tuple(item for item in invocation.env if item[0] not in invocation.private_env)
     if public_env:
@@ -364,9 +370,10 @@ def _preview(
                 ),
                 f"cwd: {cwd}",
                 f"timeout: {_timeout_text(resolved.options.timeout)}",
-                f"max_prompt: {_max_prompt_text(limit, limit_origin)}",
+                f"max_prompt: {_max_prompt_text(prompt.limit, prompt.limit_origin)}",
                 f"fast: {fast}",
                 f"stdin: {len(invocation.stdin)} bytes",
+                *(["prompt:", invocation.stdin.decode("utf-8")] if invocation.stdin else []),
             )
         ),
         latch,

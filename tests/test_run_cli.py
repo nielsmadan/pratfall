@@ -1347,12 +1347,49 @@ def test_dry_run_is_a_single_versioned_preview_and_does_not_launch(
         "timeout": 3600.0,
         "max_prompt": 4194304,
         "stdin_bytes": 6,
+        "prompt": "prompt",
     }
     assert (
         main(["safe", "prompt", "--config", str(config), "--dry-run", "--json", "--", "--oss"]) == 0
     )
     appended = json.loads(capsys.readouterr().out)
     assert appended["argv"][-3:] == ["--sandbox", "workspace-write", "--oss"]
+
+
+REVIEW_TEMPLATE = 'version=1\n[templates.review]\nprompt="Review this change:\\n\\n$input"\n'
+
+
+def test_dry_run_ends_with_the_prompt_a_stdin_agent_receives(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text(REVIEW_TEMPLATE, encoding="utf-8")
+    rendered = "Review this change:\n\ndiff --git a/x b/x\n"
+    for json_mode in (False, True):
+        monkeypatch.setattr(sys, "stdin", io.StringIO("diff --git a/x b/x\n"))
+        flags = ["--json"] if json_mode else []
+        assert main(["cc", "-t", "review", "--dry-run", *flags, "--config", str(config)]) == 0
+        output = capsys.readouterr().out
+        if json_mode:
+            result = json.loads(output)
+            assert (result["prompt"], result["stdin_bytes"]) == (rendered, 40)
+        else:
+            assert output.endswith(f"stdin: 40 bytes\nprompt:\n{rendered}\n")
+
+
+def test_dry_run_gives_an_argument_agent_prompt_only_in_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text(REVIEW_TEMPLATE, encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", io.StringIO("diff --git a/x b/x\n"))
+    assert main(["gm", "-t", "review", "--dry-run", "--config", str(config)]) == 0
+    assert capsys.readouterr().out.endswith("\nstdin: 0 bytes\n")
+    monkeypatch.setattr(sys, "stdin", io.StringIO("diff --git a/x b/x\n"))
+    assert main(["gm", "-t", "review", "--dry-run", "--json", "--config", str(config)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert f"--prompt={result['prompt']}" == result["argv"][-1]
+    assert result["prompt"] == "Review this change:\n\ndiff --git a/x b/x\n"
 
 
 @pytest.mark.parametrize(

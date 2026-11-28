@@ -369,8 +369,27 @@ prat cx "review this change" --dry-run
 `--dry-run` reads and validates the prompt, then prints the resolved command without launching it.
 For OpenCode the preview still runs `opencode --version`, because its command depends on the
 installed major version; a probe that fails stops the preview the same way it stops a run.
-Prompts sent through stdin appear as a byte count; prompts sent as command arguments appear in
-full. Add `--json` for a machine-readable preview. When an adapter overrides child environment
+For an agent that reads stdin, the text preview ends with a `prompt:` line followed by the stdin
+text exactly as it would be sent, after its byte count; an agent that takes the prompt as an
+argument shows it inside `command:` instead:
+
+```text
+$ git diff | prat cc -t review --dry-run
+command: claude -p --output-format json
+cwd: /home/u/repo
+timeout: 3600s
+max_prompt: 4 MiB (built-in default)
+fast: native
+stdin: 40 bytes
+prompt:
+Review this change:
+
+diff --git a/x b/x
+```
+
+Add `--json` for a machine-readable preview: `prompt` holds the composed prompt the agent receives,
+for every agent, beside `stdin_bytes` and `max_prompt`
+(`{"argv": [...], "max_prompt": 4194304, "stdin_bytes": 40, "prompt": "Review this change:\n\n…"}`). When an adapter overrides child environment
 variables, JSON includes an `env` object containing only those overrides; the text preview shows
 an equivalent `env NAME=VALUE command` invocation. Inherited environment values are not printed.
 Variables from a profile's [`env`](profiles.md#set-environment-variables) appear by name only: an
