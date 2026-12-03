@@ -1205,7 +1205,7 @@ def load_config(
         contents = _read_config(local_path, required=explicit is not None)
         if contents is not None and explicit is None and not is_trusted(local_path.parent, env):
             if not skip_untrusted:
-                raise PratError(_untrusted_message(local_path))
+                raise PratError(_untrusted_message(local_path, cwd=cwd, env=env))
             contents = None
         local = Config(path=local_path) if contents is None else _parse_file(local_path, contents)
         config = replace(
@@ -1224,12 +1224,36 @@ def load_config(
     )
 
 
-def _untrusted_message(path: Path) -> str:
+def _untrusted_message(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str:
+    home_advice = _home_pratfile_advice(path, cwd=cwd, env=env)
+    if home_advice is not None:
+        return f"{path}: local config is not trusted; {home_advice}"
     directory = shlex.quote(str(path.parent))
     return (
         f"{path}: local config is not trusted; review it, then trust its directory and everything "
         f"under it with: prat trust {directory}"
     )
+
+
+def _home_pratfile_advice(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str | None:
+    relation = home_relation(path.parent, env)
+    if relation is None:
+        return None
+    where = (
+        "in your home directory" if relation == "is" else "in a folder above your home directory"
+    )
+    return (
+        f"a .pratfile {where} applies to every folder under it; move its settings to "
+        f"{config_path(cwd=cwd, env=env)}"
+    )
+
+
+def home_relation(directory: Path, env: Mapping[str, str]) -> Literal["is", "contains"] | None:
+    home = Path(os.path.realpath(_home(env)))
+    real = Path(os.path.realpath(directory))
+    if real == home:
+        return "is"
+    return "contains" if real in home.parents else None
 
 
 def trust_directory(directory: str | Path, *, cwd: Path, env: Mapping[str, str]) -> Path:
@@ -1342,15 +1366,29 @@ def init_config(explicit: str | Path | None = None, *, cwd: Path, env: Mapping[s
 
 
 def init_local_config(*, cwd: Path, env: Mapping[str, str]) -> tuple[Path, str | None]:
+    relation = home_relation(cwd, env)
+    if relation is not None:
+        raise PratError(
+            f"--local: {cwd} {relation} your home directory; a .pratfile there applies to every "
+            f"folder under it; use the global config instead: {config_path(cwd=cwd, env=env)} "
+            "(prat config init)",
+            code="invalid_arguments",
+        )
     path = cwd / LOCAL_CONFIG_NAME
     applying = discover_local_config(cwd)
+    home_advice = None if applying is None else _home_pratfile_advice(applying, cwd=cwd, env=env)
+    if home_advice is not None:
+        raise PratError(
+            f"--local: {applying} already applies here; {home_advice} and remove it",
+            code="invalid_arguments",
+        )
     if applying is not None and applying != path:
         raise PratError(
             f"--local: {applying} already applies here; edit it, or run from its folder",
             code="invalid_arguments",
         )
     created = _create_config(path, "edit it")
-    return created, None if is_trusted(cwd, env) else _untrusted_message(created)
+    return created, None if is_trusted(cwd, env) else _untrusted_message(created, cwd=cwd, env=env)
 
 
 def _create_config(path: Path, exists_advice: str) -> Path:

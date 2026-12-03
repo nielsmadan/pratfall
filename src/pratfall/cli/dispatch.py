@@ -55,6 +55,7 @@ from pratfall.config import (
     capability_problem,
     config_files,
     expand_env,
+    home_relation,
     init_config,
     init_local_config,
     list_trusted_directories,
@@ -226,7 +227,7 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
         files = config_files(args.config, cwd=cwd, env=environ)
         _emit(
             {"files": [_file_record(file) for file in files]},
-            [_file_line(file) for file in files],
+            [_file_line(file, environ) for file in files],
             json_mode=args.json,
         )
     elif args.command == "config" and args.config_command == "init":
@@ -282,12 +283,14 @@ def _file_record(file: ConfigFile) -> dict[str, object]:
     }
 
 
-def _file_line(file: ConfigFile) -> str:
+def _file_line(file: ConfigFile, environ: Mapping[str, str]) -> str:
     line = f"{file.scope:<7} {file.path}"
     if file.explicit:
         return f"{line} (--config)"
     if not file.exists:
         return f"{line} (not created; prat config init)"
+    if file.trusted is False and home_relation(file.path.parent, environ) is not None:
+        return f"{line} (untrusted, not loaded; move its settings to the global config)"
     if file.trusted is False:
         return f"{line} (untrusted, not loaded; prat trust {shlex.quote(str(file.path.parent))})"
     return line

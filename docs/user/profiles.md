@@ -172,7 +172,8 @@ prat trust ~/src/team-repo
 ```
 
 Trust covers the directory and everything under it, so trusting a repository root also covers
-running Prat from its subdirectories, and trusting `~/src` covers every repository below it. Edits
+running Prat from its subdirectories, and trusting `~/src` covers every repository below it,
+including the `.pratfile` of any repository cloned there later. Edits
 to a trusted `.pratfile`, such as a teammate's change arriving with `git pull`, keep it trusted.
 Prat records the directory's resolved real path in `$XDG_STATE_HOME/pratfall/trusted.json` (default
 `~/.local/state/pratfall/trusted.json`, also used when `XDG_STATE_HOME` is relative).
@@ -181,6 +182,14 @@ An untrusted `.pratfile` fails every command, naming the file and the directory 
 
 ```text
 prat: /src/team-repo/.pratfile: local config is not trusted; review it, then trust its directory and everything under it with: prat trust /src/team-repo
+```
+
+A `.pratfile` belongs in a project folder. One in your home directory, or in a folder above it,
+applies to every folder under it, and trusting that folder would trust every repository you clone
+there. For such a file the message points to the global config instead of `prat trust`:
+
+```text
+prat: /home/me/.pratfile: local config is not trusted; a .pratfile in your home directory applies to every folder under it; move its settings to /home/me/.config/pratfall/config.toml
 ```
 
 Shell completion skips an untrusted `.pratfile` and still offers names from the global config.
@@ -214,11 +223,14 @@ prat config init --local
 ```
 
 `config init` creates the commented starter with mode `0600` and fails if the file already exists.
-`--local` writes `./.pratfile` instead of the global file. It refuses, exit 2, when a `.pratfile`
-in a folder above already applies here (`--local: PATH already applies here; edit it, or run from
-its folder`), and cannot be combined with `--config`. Unless the folder is already trusted, it
-prints the `prat trust DIR` command to run once you have reviewed the file; it never trusts the
-folder itself. Ordinary runs never write configuration.
+`--local` writes `./.pratfile` instead of the global file. It refuses, exit 2, when a `.pratfile` in
+a folder above already applies here (`--local: PATH already applies here; edit it, or run from its
+folder`; for a `.pratfile` in your home directory or above it, the message says to move its settings
+to the global config and remove it), or when the current folder is your home directory or contains
+it (`--local: DIR is your home directory; …; use the global config instead: PATH (prat config
+init)`), and cannot be combined with `--config`. Unless the folder is already trusted, it prints the
+`prat trust DIR` command to run once you have reviewed the file; it never trusts the folder itself.
+Ordinary runs never write configuration.
 
 ## Merge global and local settings
 
@@ -434,7 +446,9 @@ local   /home/u/repo/.pratfile (untrusted, not loaded; prat trust /home/u/repo)
 
 The global line reads `(not created; prat config init)` when that file does not exist, and a
 `--config PATH` file shows as `local   PATH (--config)` beside the global line, since it merges
-over it. There is no `local` line when no `.pratfile` is found. `--json` returns `files`, one
+over it. An untrusted `.pratfile` in your home directory or above it reads `(untrusted, not
+loaded; move its settings to the global config)` instead. There is no `local` line when no
+`.pratfile` is found. `--json` returns `files`, one
 `{"scope", "path", "exists", "loaded", "trusted"}` record per line, with `trusted` null for the
 global and `--config` files. `config init` targets the global file unless `--local` or
 `--config PATH` is supplied. `config validate` checks the merged configuration and lists the loaded files.

@@ -332,6 +332,109 @@ def test_config_init_local_refuses_when_a_pratfile_above_applies(
     assert sorted(folder.iterdir()) == []
 
 
+def test_config_init_local_refuses_in_the_home_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "me"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(home)
+    assert main(["config", "init", "--local"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: --local: {home} is your home directory; a .pratfile there applies to every "
+        f"folder under it; use the global config instead: "
+        f"{tmp_path / 'config-home/pratfall/config.toml'} (prat config init)\n"
+    )
+    assert sorted(home.iterdir()) == []
+
+
+def test_config_init_local_refuses_above_the_home_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    above = tmp_path / "h"
+    (above / "me").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(above / "me"))
+    monkeypatch.chdir(above)
+    assert main(["config", "init", "--local"]) == 2
+    assert capsys.readouterr().err.startswith(
+        f"prat: --local: {above} contains your home directory; a .pratfile there applies"
+    )
+    assert sorted(above.iterdir()) == [above / "me"]
+
+
+def test_config_init_local_refuses_in_a_home_directory_reached_through_a_symlink(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "real-home"
+    real.mkdir()
+    (tmp_path / "home-link").symlink_to(real)
+    monkeypatch.setenv("HOME", str(tmp_path / "home-link"))
+    monkeypatch.chdir(real)
+    assert main(["config", "init", "--local"]) == 2
+    assert f"{real} is your home directory" in capsys.readouterr().err
+    assert sorted(real.iterdir()) == []
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_config_init_local_below_home_still_names_the_trust_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "me"
+    repo = home / "code" / "repo"
+    repo.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    assert main(["config", "init", "--local"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == f"Created {repo / '.pratfile'}\n"
+    assert captured.err.endswith(f"everything under it with: prat trust {repo}\n")
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_untrusted_pratfile_in_home_points_to_the_global_config_until_home_is_trusted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "me"
+    repo = home / "code" / "repo"
+    repo.mkdir(parents=True)
+    (home / ".pratfile").write_text("version=1\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    message = (
+        f"prat: {home / '.pratfile'}: local config is not trusted; a .pratfile in your home "
+        f"directory applies to every folder under it; move its settings to "
+        f"{tmp_path / 'config-home/pratfall/config.toml'}\n"
+    )
+    for command in (["list", "profiles"], ["doctor"]):
+        assert main(command) == 2
+        assert capsys.readouterr().err == message
+    assert main(["config", "path"]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == (
+        f"local   {home / '.pratfile'} (untrusted, not loaded; move its settings to the global config)"
+    )
+    assert main(["trust", str(home)]) == 0
+    assert capsys.readouterr().out == f"Trusted {home} and everything under it\n"
+    assert main(["list", "profiles"]) == 0
+
+
+def test_config_init_local_below_a_home_pratfile_points_to_the_global_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "me"
+    repo = home / "code" / "repo"
+    repo.mkdir(parents=True)
+    (home / ".pratfile").write_text("version=1\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    assert main(["config", "init", "--local"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: --local: {home / '.pratfile'} already applies here; a .pratfile in your home "
+        f"directory applies to every folder under it; move its settings to "
+        f"{tmp_path / 'config-home/pratfall/config.toml'} and remove it\n"
+    )
+    assert sorted(repo.iterdir()) == []
+
+
 def test_config_init_local_with_config_is_a_usage_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

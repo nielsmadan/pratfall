@@ -300,6 +300,23 @@ def test_untrusted_ancestor_local_config_is_refused_from_a_subdirectory(tmp_path
 
 
 @pytest.mark.usefixtures("real_trust")
+def test_untrusted_local_config_above_home_points_to_the_global_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "h" / "me"
+    home.mkdir(parents=True)
+    (tmp_path / "h" / ".pratfile").write_text(LOCAL_COMMAND, encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    with pytest.raises(PratError) as caught:
+        load_config(cwd=home, env=os.environ)
+    assert str(caught.value) == (
+        f"{tmp_path / 'h' / '.pratfile'}: local config is not trusted; a .pratfile in a folder "
+        f"above your home directory applies to every folder under it; move its settings to "
+        f"{tmp_path / 'config-home/pratfall/config.toml'}"
+    )
+
+
+@pytest.mark.usefixtures("real_trust")
 def test_trusted_directory_loads_its_local_config_after_edits(tmp_path: Path) -> None:
     local = tmp_path / ".pratfile"
     local.write_text(LOCAL_COMMAND, encoding="utf-8")
