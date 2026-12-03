@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 import re
+import resource
 import signal
 import subprocess
 import sys
@@ -76,6 +77,19 @@ for line in prompt.split("\\n"):
         Path(starts, name).touch()
     elif command == "@leave":
         Path(argument).unlink()
+    elif command == "@gather":
+        directory, count = argument.split(" ")
+        Path(directory, str(os.getpid())).touch()
+        deadline = time.monotonic() + 30
+        while len(os.listdir(directory)) < int(count):
+            if time.monotonic() > deadline:
+                sys.exit(9)
+            time.sleep(0.02)
+    elif command == "@limits":
+        import resource
+        soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+        names = sorted(name for name in os.environ if name.startswith("PRAT_STEP_"))
+        lines.append(f"open_files={soft} internal={names}")
     else:
         lines.append(line)
 answer = "\\n".join(lines)
@@ -532,10 +546,14 @@ def test_sequential_workflow_runs_one_step_at_a_time(
     real_spawn = supervisor_module._spawn
 
     def spy(
-        launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path, limit: int
+        launcher: tuple[str, ...],
+        spec: Mapping[str, object],
+        cwd: Path,
+        limit: int,
+        open_files: int,
     ) -> subprocess.Popen[bytes]:
         live_at_spawn.append(sum(process.poll() is None for process in spawned))
-        process = real_spawn(launcher, spec, cwd, limit)
+        process = real_spawn(launcher, spec, cwd, limit, open_files)
         spawned.append(process)
         return process
 
@@ -873,6 +891,17 @@ def test_launcher_that_cannot_start_fails_the_step(
             "process_io_error",
             "cannot start workflow step 'launcher': [Errno 5] io",
         ),
+        *(
+            (
+                OSError(number, "too many"),
+                "process_io_error",
+                (
+                    "too many open files (limit 256); lower max_parallel or raise the limit with "
+                    "ulimit -n"
+                ),
+            )
+            for number in (errno.EMFILE, errno.ENFILE)
+        ),
     ],
 )
 def test_spawn_errors_map_to_launch_codes(error: OSError, code: str, message: str) -> None:
@@ -880,7 +909,70 @@ def test_spawn_errors_map_to_launch_codes(error: OSError, code: str, message: st
         "x", "error", 126 if code == "executable_not_executable" else 1, code, message
     )
     del expected["step"]
-    assert supervisor_module._spawn_failure(error, "launcher").payload == expected
+    assert supervisor_module._spawn_failure(error, "launcher", 256).payload == expected
+
+
+@pytest.mark.parametrize(
+    ("soft", "hard", "per_process", "expected"),
+    [
+        (256, resource.RLIM_INFINITY, 245760, 245760),
+        (256, 1024, 245760, 1024),
+        (256, 1024, None, 1024),
+        (256, resource.RLIM_INFINITY, None, None),
+        (4096, 1024, None, None),
+        (1024, 1024, None, None),
+    ],
+)
+def test_open_file_target_is_the_lowest_finite_ceiling_above_the_soft_limit(
+    soft: int, hard: int, per_process: int | None, expected: int | None
+) -> None:
+    assert supervisor_module._raised_open_files(soft, hard, per_process) == expected
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="kern.maxfilesperproc is macOS only")
+def test_max_files_per_process_reads_the_macos_ceiling() -> None:
+    ceiling = supervisor_module._max_files_per_process()
+    assert isinstance(ceiling, int)
+    assert ceiling > 0
+
+
+def test_a_wide_fan_out_raises_the_open_file_limit_while_steps_keep_the_original(
+    tmp_path: Path,
+) -> None:
+    gathered = tmp_path / "gathered"
+    gathered.mkdir()
+    names = "\n".join(f"m{index}" for index in range(24))
+    config = workflow_config(
+        tmp_path,
+        {"items": names, "work": f"@gather {gathered} 24\n@limits\n$name"},
+        "[workflows.wide]\nsteps = [\n"
+        '  {name="l", profile="items"},\n'
+        '  {name="w", profile="work", each="l", as="name", max_parallel=24},\n]\n',
+    )
+    after = tmp_path / "after.txt"
+    script = (
+        "import resource, sys\n"
+        "from pathlib import Path\n"
+        "resource.setrlimit(resource.RLIMIT_NOFILE, (48, 1024))\n"
+        "from pratfall.cli import main\n"
+        f"code = main(['wide', '--json', '--config', {str(config)!r}])\n"
+        f"Path({str(after)!r}).write_text(str(resource.getrlimit(resource.RLIMIT_NOFILE)))\n"
+        "sys.exit(code)\n"
+    )
+    child = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    assert (child.returncode, child.stderr) == (0, b"")
+    items = items_of(steps_of(json.loads(child.stdout))[1])
+    assert [(item["status"], item["output"]) for item in items] == [
+        ("success", f"open_files=48 internal=[]\nm{index}") for index in range(24)
+    ]
+    assert after.read_text() == "(48, 1024)"
 
 
 def test_backstop_tears_down_a_hung_child(
@@ -903,9 +995,13 @@ def spy_spawn(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[bytes]]:
     real_spawn = supervisor_module._spawn
 
     def spy(
-        launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path, limit: int
+        launcher: tuple[str, ...],
+        spec: Mapping[str, object],
+        cwd: Path,
+        limit: int,
+        open_files: int,
     ) -> subprocess.Popen[bytes]:
-        process = real_spawn(launcher, spec, cwd, limit)
+        process = real_spawn(launcher, spec, cwd, limit, open_files)
         spawned.append(process)
         return process
 

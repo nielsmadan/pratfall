@@ -189,7 +189,9 @@ adapter or the runner itself.
   child whose loaded local config has a different digest fails with `invalid_config` before
   validating native options. The spec is bounded by `workflow_spec_bytes` of the largest `max_prompt` among the workflow's
   steps, which the parent passes in `PRAT_STEP_SPEC_BYTES` and the child removes from its
-  environment before reading. The child moves the spec off fd 0, points
+  environment before reading. The parent raises its own soft `RLIMIT_NOFILE` for the run and
+  passes the soft limit it started with in `PRAT_STEP_OPEN_FILES`; the child removes it and
+  restores that limit first, so the agent inherits it. The child moves the spec off fd 0, points
   fd 0 and `sys.stdin` at nothing, runs the ordinary run path with the step's input as its base
   prompt, and writes its usual `--json` result to stdout. Arguments start with the selector,
   then `--json` and `--no-notify`, then the parent's `--config`, `--cwd`, `--timeout`, `--progress`

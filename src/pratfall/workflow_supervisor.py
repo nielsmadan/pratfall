@@ -1,7 +1,9 @@
+import ctypes
 import errno
 import json
 import math
 import os
+import resource
 import selectors
 import signal
 import subprocess
@@ -57,6 +59,7 @@ from pratfall.workflow_plan import (
 WORKFLOW_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 BACKSTOP_SLACK = 10.0
 SPEC_BYTES_VARIABLE = "PRAT_STEP_SPEC_BYTES"
+OPEN_FILES_VARIABLE = "PRAT_STEP_OPEN_FILES"
 RELAY_LINE_BYTES = 64 * 1024
 _TICK = 0.05
 _READ_SIZE = 64 * 1024
@@ -120,6 +123,7 @@ class _Supervision:
     launcher: tuple[str, ...]
     cwd: Path
     selector: selectors.BaseSelector
+    open_files: int
     signals: list[int] = field(default_factory=list)
     outcomes: list[StepOutcome] = field(default_factory=list)
     outputs: dict[str, str] = field(default_factory=dict)
@@ -137,18 +141,60 @@ class _Supervision:
 
 
 def supervise(prepared: PreparedWorkflow, launcher: tuple[str, ...], cwd: Path) -> Supervised:
-    with selectors.DefaultSelector() as selector:
-        state = _Supervision(prepared, launcher, cwd, selector)
-        handled = _handled_signals(signal.getsignal(signal.SIGHUP))
-        with handling(_recorder(state), handled):
-            try:
-                _launch_ready(state)
-                while state.running:
-                    _tick(state)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    target = _raised_open_files(soft, hard, _max_files_per_process())
+    if target is not None:
+        _set_open_files(target, hard)
+    try:
+        with selectors.DefaultSelector() as selector:
+            state = _Supervision(prepared, launcher, cwd, selector, soft)
+            handled = _handled_signals(signal.getsignal(signal.SIGHUP))
+            with handling(_recorder(state), handled):
+                try:
                     _launch_ready(state)
-            finally:
-                _teardown(state, list(state.running.values()))
+                    while state.running:
+                        _tick(state)
+                        _launch_ready(state)
+                finally:
+                    _teardown(state, list(state.running.values()))
+    finally:
+        if target is not None:
+            _set_open_files(soft, hard)
     return Supervised(tuple(state.outcomes), _first_signal(state), _listed(state))
+
+
+def _raised_open_files(soft: int, hard: int, per_process: int | None) -> int | None:
+    ceilings = [
+        limit
+        for limit in (hard, per_process)
+        if limit is not None and limit != resource.RLIM_INFINITY
+    ]
+    target = min(ceilings, default=None)
+    return target if target is not None and target > soft else None
+
+
+def restore_open_files(value: str) -> None:
+    if value.isdigit():
+        _set_open_files(int(value), resource.getrlimit(resource.RLIMIT_NOFILE)[1])
+
+
+def _set_open_files(soft: int, hard: int) -> None:
+    with suppress(OSError, ValueError):
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def _max_files_per_process() -> int | None:
+    if sys.platform != "darwin":
+        return None
+    value = ctypes.c_int()
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    try:
+        status = ctypes.CDLL(None).sysctlbyname(
+            b"kern.maxfilesperproc", ctypes.byref(value), ctypes.byref(size), None, 0
+        )
+    except (AttributeError, OSError):
+        return None
+    return value.value if status == 0 else None
 
 
 def _handled_signals(hangup: object) -> tuple[signal.Signals, ...]:
@@ -228,9 +274,10 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
         "status_lines": prepared.status_lines,
     }
     try:
-        process = _spawn(state.launcher, spec, state.cwd, prepared.prompt_limit)
+        process = _spawn(state.launcher, spec, state.cwd, prepared.prompt_limit, state.open_files)
     except OSError as error:
-        _record(state, step, item, _spawn_failure(error, state.launcher[0]))
+        open_files = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+        _record(state, step, item, _spawn_failure(error, state.launcher[0], open_files))
         return
     timeout = prepared.timeouts[step.name]
     deadline = time.monotonic() + timeout + 2 * TERMINATE_GRACE if timeout else math.inf
@@ -250,7 +297,11 @@ def _listed(state: _Supervision) -> dict[str, EachItems]:
 
 
 def _spawn(
-    launcher: tuple[str, ...], spec: Mapping[str, object], cwd: Path, prompt_limit: int
+    launcher: tuple[str, ...],
+    spec: Mapping[str, object],
+    cwd: Path,
+    prompt_limit: int,
+    open_files: int,
 ) -> subprocess.Popen[bytes]:
     with tempfile.TemporaryFile() as spec_file:
         spec_file.write(json.dumps(spec, ensure_ascii=False).encode("utf-8"))
@@ -262,11 +313,15 @@ def _spawn(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
-            env={**os.environ, SPEC_BYTES_VARIABLE: str(workflow_spec_bytes(prompt_limit))},
+            env={
+                **os.environ,
+                SPEC_BYTES_VARIABLE: str(workflow_spec_bytes(prompt_limit)),
+                OPEN_FILES_VARIABLE: str(open_files),
+            },
         )
 
 
-def _spawn_failure(error: OSError, executable: str) -> StepResult:
+def _spawn_failure(error: OSError, executable: str, open_files: int) -> StepResult:
     if isinstance(error, FileNotFoundError) or error.errno == errno.ENOENT:
         return synthesized_result(
             "error", EXECUTABLE_NOT_FOUND, f"executable {executable!r} was not found"
@@ -274,6 +329,12 @@ def _spawn_failure(error: OSError, executable: str) -> StepResult:
     if isinstance(error, PermissionError) or error.errno in {errno.EACCES, errno.ENOEXEC}:
         message = f"executable {executable!r} cannot be executed"
         return synthesized_result("error", EXECUTABLE_NOT_EXECUTABLE, message)
+    if error.errno in {errno.EMFILE, errno.ENFILE}:
+        message = (
+            f"too many open files (limit {open_files}); lower max_parallel or raise the limit "
+            "with ulimit -n"
+        )
+        return synthesized_result("error", PROCESS_IO_ERROR, message)
     message = f"cannot start workflow step {executable!r}: {error}"
     return synthesized_result("error", PROCESS_IO_ERROR, message)
 

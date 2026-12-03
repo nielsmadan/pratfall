@@ -34,7 +34,11 @@ from pratfall.cli.presentation import (
 from pratfall.cli.shell_completion import _complete_command
 from pratfall.errors import PratError
 from pratfall.limits import DEFAULT_MAX_PROMPT, WORKFLOW_WATCHDOG_INTERVAL, workflow_spec_bytes
-from pratfall.workflow_supervisor import SPEC_BYTES_VARIABLE
+from pratfall.workflow_supervisor import (
+    OPEN_FILES_VARIABLE,
+    SPEC_BYTES_VARIABLE,
+    restore_open_files,
+)
 
 
 def _watch_parent(
@@ -71,6 +75,7 @@ def _detach_stdin() -> BinaryIO:
 
 def _step_entry() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    restore_open_files(os.environ.pop(OPEN_FILES_VARIABLE, ""))
     if _stdin_is_tty():
         error = PratError("'__step' is internal; workflows run it", code="invalid_arguments")
         _print_diagnostic(error)

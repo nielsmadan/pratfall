@@ -224,6 +224,12 @@ ordinary steps run alongside each other as for other steps. With `parallel = fal
 or step runs at a time, whatever `max_parallel` says: the workflow runs the next ready step in
 declared order, and within an `each` step the next item.
 
+Each running step holds two pipes in the workflow process, so wide fan-outs need open files. While
+a workflow runs, Prat raises its own soft open-file limit to the hard limit (on macOS, at most
+`kern.maxfilesperproc`); `--dry-run` leaves it alone. Each step process and its agent run with the
+limit Prat started with. If the hard limit is too low, the step that cannot start fails with `too
+many open files (limit N); lower max_parallel or raise the limit with ulimit -n`.
+
 ### Failed and interrupted items
 
 The first failed instance stops new launches across the workflow, as for a failed step. Instances
