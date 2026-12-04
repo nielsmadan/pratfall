@@ -42,7 +42,9 @@ just release 0.2.0
 `--dry-run` performs read-only Git and remote inspection. It skips the tool check and every policy
 command, including the checks, and prints the proposed version and the changelog entry the release
 would add. A real release runs the [configured checks](../scripts/release.json)
-before interactive confirmation or explicit `--yes`, then verifies HEAD, checkout and remote state
+(`just check-static`, `just coverage` and `just build`), skipping any the pre-push hook already passed
+on the same tree in the last four hours (the hook runs them through `curtains run`), before
+interactive confirmation or explicit `--yes`, then verifies HEAD, checkout and remote state
 still match the reviewed state.
 
 Curtains runs the configured stages in [release.json](../scripts/release.json): they update

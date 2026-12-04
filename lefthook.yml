@@ -9,12 +9,14 @@ pre-commit:
       run: uv run ruff check {staged_files}
 
 pre-push:
+  piped: true
   commands:
-    check:
-      run: just check-static
+    check-static:
+      run: curtains run -- just check-static
       priority: 1
     coverage:
-      # The only suite run; --cov enforces fail_under (see [tool.coverage.report]).
-      run: uv run pytest tests/ scripts/ -q --cov
+      run: curtains run -- just coverage
       priority: 2
-
+    build:
+      run: curtains run -- just build
+      priority: 3

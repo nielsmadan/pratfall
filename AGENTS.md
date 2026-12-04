@@ -27,9 +27,11 @@ layering contract in `tests/test_layering.py`. That test machine-enforces the mo
 contract: layer order, per-module import allowances, absolute internal imports, and a stdlib-only
 runtime. `just check` does not measure coverage; `just coverage` is the gate for that. `just
 check-static` is the same lint, cycle and type pass without the suite, so automation that also runs
-`just coverage` executes the tests once rather than twice. `just setup`
-installs project dependencies and repository hooks; it does not install `prat` globally. Local tool
-installation is an explicit `just install` action.
+`just coverage` executes the tests once rather than twice. `just setup` installs project
+dependencies and repository hooks; it does not install `prat` globally. The pre-push hook runs `just
+check-static`, `just coverage` and `just build` through `curtains run`, so pushing needs `curtains`
+on `PATH` and lets `just release` skip checks the push already passed. Local tool installation is an
+explicit `just install` action.
 
 ## Architecture
 
