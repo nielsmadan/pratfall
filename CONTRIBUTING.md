@@ -24,8 +24,9 @@ only unless a dependency has a demonstrated need.
 Update the [README](README.md) and linked [Markdown guides](docs/overview.md) when changing public
 behavior. Keep relative links valid when moving documentation.
 
-Use one of `feat:`, `fix:`, or `chore:` without scopes. `feat` and `fix` entries appear in the
-generated changelog. Mark breaking changes with `feat!:` / `fix!:` or a `BREAKING CHANGE:` footer.
+Use one of `feat:`, `fix:`, or `chore:` without scopes. `feat` and `fix` commits appear in the
+changelog entry `just release` adds. Mark breaking changes with `feat!:` / `fix!:` or a
+`BREAKING CHANGE:` footer.
 
 Report bugs through [GitHub issues](https://github.com/nielsmadan/pratfall/issues). Report security
 issues privately as described in [SECURITY.md](SECURITY.md).

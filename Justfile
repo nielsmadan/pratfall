@@ -1,7 +1,5 @@
 # Pratfall one-shot coding-agent runner.
 
-git_cliff := "git-cliff@2.13.1"
-
 [private]
 default:
     @just --list
@@ -80,9 +78,6 @@ uninstall:
 
 clean:
     @rm -rf dist build .pytest_cache htmlcov .coverage coverage.xml
-
-changelog:
-    @uvx {{git_cliff}} -o CHANGELOG.md
 
 # Run the demo's commands with real agents and save their output to docs/demo/takes
 demo-record:

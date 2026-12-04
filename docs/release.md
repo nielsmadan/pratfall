@@ -1,7 +1,7 @@
 # Release and distribution
 
-Releases use [curtains](https://github.com/nielsmadan/curtaincall); install it first with
-`brew install nielsmadan/tap/curtaincall`. `just release` runs it with the
+Releases use [curtains](https://github.com/nielsmadan/curtaincall) 2.4 or later; install it first
+with `brew install nielsmadan/tap/curtaincall`. `just release` runs it with the
 [release policy](../scripts/release.json): it prepares an annotated tag, atomically pushes `main`
 and that tag, then prints workflow and release links and finishes. Publication runs
 asynchronously; local success confirms the Git push. The
@@ -40,22 +40,22 @@ just release 0.2.0
 ```
 
 `--dry-run` performs read-only Git and remote inspection. It skips the tool check and every policy
-command, including the checks and the git-cliff version suggestion, so its proposal is a labelled
-conventional-commit estimate. A real release runs the [configured checks](../scripts/release.json)
+command, including the checks, and prints the proposed version and the changelog entry the release
+would add. A real release runs the [configured checks](../scripts/release.json)
 before interactive confirmation or explicit `--yes`, then verifies HEAD, checkout and remote state
 still match the reviewed state.
 
 Curtains runs the configured stages in [release.json](../scripts/release.json): they update
-`pyproject.toml`, run `uv lock`, and generate `CHANGELOG.md` with the pinned git-cliff version.
-Only those three files may change. It creates a `chore: release VERSION` commit, tags it with the
-annotated `vVERSION` tag and pushes `main` and the tag atomically. Failures preserve local state
+`pyproject.toml` and run `uv lock`, and curtains adds the release's entry to the top of
+`CHANGELOG.md`. Only those three files may change. It creates a `chore: release VERSION` commit,
+tags it with the annotated `vVERSION` tag and pushes `main` and the tag atomically. Failures preserve local state
 for inspection; never replace a published tag. Check the linked workflow for publication success or failure. A failed
 workflow leaves the remote tag in place for a retry after fixing its cause.
 
 Every publication is a regular GitHub release carrying the wheel, sdist and Homebrew formula.
 
-`CHANGELOG.md` is generated output. `just changelog` refreshes its unreleased view; do not edit a
-generated release section by hand. Release, tagging, publication, tap changes and global command
+The changelog entry lists the release's breaking changes, `feat` commits and `fix`/`perf` commits;
+earlier entries are never rewritten. Release, tagging, publication, tap changes and global command
 installation each require explicit user authorization.
 
 ## Verify artifacts before publication
@@ -69,7 +69,8 @@ project version, and enforces Ruff, formatting, import-cycle, strict mypy and br
 
 It builds the sdist and then the wheel from that sdist, installs both in isolated environments,
 and runs [offline installed-package scenarios](../scripts/qa_installed.py). The QA report,
-distributions, source checksum and generated notes are saved as one workflow artifact.
+distributions, source checksum and release notes are saved as one workflow artifact. The notes
+are the version's `CHANGELOG.md` entry as tagged (`curtains ci notes`) plus a compare link.
 
 ## Check installed packages locally
 
