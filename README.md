@@ -110,7 +110,7 @@ the page as one object ([help pages](docs/user/json.md#help-pages)).
 | `--progress` | Show live activity on stderr. |
 | `--trace` | Copy captured native stdout to stderr. |
 | `--notify` / `--no-notify` | Show or suppress the completion notification for this run. |
-| `--dry-run` | Preview the resolved invocation without launching the agent; OpenCode still runs `opencode --version`. |
+| `--dry-run` | Preview the resolved invocation without launching the agent; OpenCode still runs `opencode --version`. Fails like the launch when the agent's executable is missing (127) or cannot be executed (126). |
 
 Budgets are available through `--max-budget-usd` and `--max-turns` where the agent supports
 them. Support for each setting varies by agent, and unsupported settings are

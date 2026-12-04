@@ -4,6 +4,10 @@
 
 **Recorded:** 2026-10-13
 
+**Amended:** 2026-12-04 (S-61): before the first launch, the parent now prepares every step through
+the single-run path (profile, adapter, schema, prompt, executable) and may run `opencode --version`;
+it still never runs an agent.
+
 ## Context
 
 A workflow runs several profiles in sequence or in parallel and passes outputs between them. The
