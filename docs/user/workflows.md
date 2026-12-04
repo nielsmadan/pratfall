@@ -334,10 +334,24 @@ when the step runs.
 ## Allowed flags
 
 A workflow accepts `--param`, `-f`/`--file`, `--prompt`, `--config`, `--cwd`, `--timeout`,
-`--json`, `--dry-run`, `--progress`, `--trace`, `--notify` and `--no-notify`. Every other flag, and
-native arguments after `--`, fails with "FLAG is not supported for workflows." Set model, effort,
-native arguments and other options in the step profiles. `--config`, `--cwd`, `--timeout`, `--progress` and
-`--trace` are passed to every step.
+`--json`, `--dry-run`, `--progress`, `--trace`, `--notify` and `--no-notify`. `--config`, `--cwd`,
+`--timeout`, `--progress` and `--trace` are passed to every step.
+
+Every other flag, and native arguments after `--`, fails with exit 2 before any step runs. The
+message says where the setting belongs:
+
+- An agent control (`--model`, `--effort`, `--fast`/`--no-fast`, `--provider`, `--session-id`,
+  `--max-budget-usd`, `--max-turns`, `--schema`, `--instructions`, `--instructions-file`,
+  `--add-dir`, `--attachment`, `-t`/`--template`, or `--`) belongs in the step profiles: `--model
+  is not supported for workflows; set model in the step profiles (prat help NAME lists them)`. The
+  key is the profile key: `add_dirs` for `--add-dir`, `prompt` for `-t`, `native_args` for `--`. When
+  the workflow came from `--config PATH`, the help command includes it.
+- `--context` reads `pass the material as the workflow's input with -f`. To add material to the
+  input, concatenate it and read stdin: `cat notes.md - | prat review -f -`.
+- `-e`/`--edit` reads `write the input to a file and pass it with -f`.
+- `-x`/`--extract` is refused without a hint.
+
+`--json` carries the same message in its error.
 
 A malformed flag value fails in the argument parser before Prat knows the selector is a workflow,
 so its JSON error has the [plain run shape](json.md#run-results) rather than the workflow shape.

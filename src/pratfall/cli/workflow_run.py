@@ -1,13 +1,24 @@
 import json
 import os
+import shlex
 import sys
 import time
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
+from types import MappingProxyType
 from typing import cast
 
-from pratfall.cli.parsing import _WORKFLOW_FLAGS, RunArguments, _run_cwd, _scan_run, option_flags
+from pratfall.cli.parsing import (
+    _OPTION_SETTINGS,
+    _RUN_VALUE_FLAGS,
+    _TRI_STATE_FLAGS,
+    _WORKFLOW_FLAGS,
+    RunArguments,
+    _run_cwd,
+    _scan_run,
+    option_flags,
+)
 from pratfall.cli.presentation import (
     _emit_result,
     _emit_stdout,
@@ -102,7 +113,7 @@ def _prepare(
 ) -> PreparedWorkflow:
     name = parsed.selector
     workflow = config.workflows[name]
-    _reject_flags(arguments)
+    _reject_flags(arguments, _help_command(name, parsed.config))
     prompts = workflow_prompts(config, workflow)
     names = workflow_parameters(workflow, prompts)
     label = f"workflow '{name}'"
@@ -141,7 +152,18 @@ def _prepare(
     )
 
 
-def _reject_flags(arguments: list[str]) -> None:
+_PROFILE_KEYS: Mapping[str, str] = MappingProxyType(
+    {
+        **{flag: key for flag, key in _RUN_VALUE_FLAGS.items() if key in _OPTION_SETTINGS},
+        **{flag: key for flag, (key, _) in _TRI_STATE_FLAGS.items()},
+        "-t": "prompt",
+        "--template": "prompt",
+        "--": "native_args",
+    }
+)
+
+
+def _reject_flags(arguments: list[str], help_command: str) -> None:
     scan = _scan_run(arguments)
     flags = (
         token.name
@@ -152,7 +174,23 @@ def _reject_flags(arguments: list[str]) -> None:
     if rejected is None and scan.native_arguments is not None:
         rejected = "--"
     if rejected is not None:
-        raise PratError(f"{rejected} is not supported for workflows", code=INVALID_ARGUMENTS)
+        raise PratError(_rejection(rejected, help_command), code=INVALID_ARGUMENTS)
+
+
+def _help_command(name: str, config: str | None) -> str:
+    return shlex.join(["prat", "help", name, *(["--config", config] if config else [])])
+
+
+def _rejection(flag: str, help_command: str) -> str:
+    refused = f"{flag} is not supported for workflows"
+    if flag == "--context":
+        return f"{refused}; pass the material as the workflow's input with -f"
+    if flag in {"-e", "--edit"}:
+        return f"{refused}; write the input to a file and pass it with -f"
+    key = _PROFILE_KEYS.get(flag)
+    if key is None:
+        return refused
+    return f"{refused}; set {key} in the step profiles ({help_command} lists them)"
 
 
 def _step_profile(

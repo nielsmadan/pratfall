@@ -5,6 +5,7 @@ import json
 import os
 import re
 import resource
+import shlex
 import signal
 import subprocess
 import sys
@@ -361,26 +362,76 @@ def test_missing_parameter_fails_before_any_step_starts(
     assert not log.exists()
 
 
+PROFILE_HINT = "in the step profiles (HELP lists them)"
+
+
 @pytest.mark.parametrize(
-    ("extra", "flag"),
+    ("extra", "message"),
     [
-        (["--model", "m"], "--model"),
-        (["--model=m"], "--model"),
-        (["-t", "tpl"], "-t"),
-        (["-x"], "-x"),
-        (["--fast"], "--fast"),
-        (["--context", "-"], "--context"),
-        (["--", "--native"], "--"),
+        (["--model", "m"], f"--model is not supported for workflows; set model {PROFILE_HINT}"),
+        (["--model=m"], f"--model is not supported for workflows; set model {PROFILE_HINT}"),
+        (
+            ["--add-dir", "x"],
+            f"--add-dir is not supported for workflows; set add_dirs {PROFILE_HINT}",
+        ),
+        (["--fast"], f"--fast is not supported for workflows; set fast {PROFILE_HINT}"),
+        (["--no-fast"], f"--no-fast is not supported for workflows; set fast {PROFILE_HINT}"),
+        (["-t", "tpl"], f"-t is not supported for workflows; set prompt {PROFILE_HINT}"),
+        (
+            ["--template=tpl"],
+            f"--template is not supported for workflows; set prompt {PROFILE_HINT}",
+        ),
+        (
+            ["--max-budget-usd", "1"],
+            f"--max-budget-usd is not supported for workflows; set max_budget_usd {PROFILE_HINT}",
+        ),
+        (
+            ["--instructions-file", "i.md"],
+            f"--instructions-file is not supported for workflows; set instructions_file {PROFILE_HINT}",
+        ),
+        (["--", "--native"], f"-- is not supported for workflows; set native_args {PROFILE_HINT}"),
+        (
+            ["--context", "-"],
+            "--context is not supported for workflows; pass the material as the workflow's input with -f",
+        ),
+        (
+            ["-e"],
+            "-e is not supported for workflows; write the input to a file and pass it with -f",
+        ),
+        (
+            ["--edit"],
+            "--edit is not supported for workflows; write the input to a file and pass it with -f",
+        ),
+        (["-x"], "-x is not supported for workflows"),
+        (["--extract"], "--extract is not supported for workflows"),
     ],
 )
-def test_unsupported_flags_are_rejected_in_the_users_spelling(
-    extra: list[str], flag: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_unsupported_flags_are_rejected_with_where_the_setting_belongs(
+    extra: list[str], message: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = chain_config(tmp_path)
+    message = message.replace(
+        "HELP", shlex.join(["prat", "help", "chain", "--config", str(config)])
+    )
     assert main(["chain", "--prompt=x", "--config", str(config), *extra]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == f"prat: {flag} is not supported for workflows\n"
+    assert captured.err == f"prat: {message}\n"
+    assert main(["chain", "--prompt=x", "--json", "--config", str(config), *extra]) == 2
+    assert json_result(capsys)["error"] == {"code": "invalid_arguments", "message": message}
+
+
+def test_the_refusal_hint_names_a_help_command_that_lists_the_step_profiles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = chain_config(tmp_path)
+    global_config = tmp_path / "config-home" / "pratfall" / "config.toml"
+    global_config.parent.mkdir(parents=True)
+    global_config.write_text(config.read_text(), encoding="utf-8")
+    assert main(["chain", "--prompt=x", "--model", "m"]) == 2
+    assert capsys.readouterr().err.endswith("(prat help chain lists them)\n")
+    assert main(["help", "chain", "--config", str(config)]) == 0
+    assert "STEP" in capsys.readouterr().out
 
 
 def test_workflow_takes_prompt_text_in_the_space_form(
