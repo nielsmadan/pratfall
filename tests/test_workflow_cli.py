@@ -2879,3 +2879,50 @@ def test_a_blocked_step_without_input_reports_its_own_problem(
         f"prat: workflow 'w' cannot start: step 'plan': {config}: profiles.planner.extends: "
         "unknown profile 'gone'\n"
     )
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        '{name="t", profile="tiny"}',
+        '{name="t", profile="tiny_named", input="none", bind={x="list_of_modules"}}',
+        '{name="t", profile="tiny_named", each="list_of_modules", as="x"}',
+        '{name="t", profile="tiny_named", each="list_of_modules", as="x", input="none"}',
+    ],
+)
+def test_a_step_prompt_filled_with_markers_is_not_size_checked_before_launch(
+    step: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"short": "x"},
+        '[profiles.tiny]\nagent="claude"\nmax_prompt=16\nprompt="$input"\n'
+        '[profiles.tiny_named]\nagent="claude"\nmax_prompt=16\nprompt="$x"\n'
+        f'[workflows.small]\nsteps = [{{name="list_of_modules", profile="short"}}, {step}]\n',
+    )
+    assert main(["small", "--json", "--config", str(config)]) == 0
+    assert json_result(capsys)["status"] == "success"
+    assert main(["small", "--dry-run", "--config", str(config)]) == 0
+    block = capsys.readouterr().out.split("\n\nt: ")[1]
+    assert "  max_prompt: 16 bytes (profiles.tiny" in block
+    assert "of list_of_modules>" in block
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_root_step_prompt_over_its_own_limit_cannot_start(
+    extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "launched"
+    config = workflow_config(
+        tmp_path,
+        {"later": f"@touch {marker}\n$input"},
+        '[profiles.tiny]\nagent="claude"\nmax_prompt=16\nprompt="$input"\n'
+        '[workflows.w]\nsteps = [{name="a", profile="tiny"}, {name="b", profile="later"}]\n',
+    )
+    text = "x" * 100
+    assert main(["w", "--prompt", text, "--config", str(config), *extra]) == 2
+    assert capsys.readouterr().err == (
+        "prat: workflow 'w' cannot start: step 'a': prompt is 100 bytes; the limit is 16 "
+        "(16 bytes); raise max_prompt to send more\n"
+    )
+    assert marker.exists() is False

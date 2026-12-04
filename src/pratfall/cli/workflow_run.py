@@ -67,7 +67,7 @@ LAUNCHER: tuple[str, ...] = (sys.executable, "-P", "-m", "pratfall", "__step")
 class WorkflowSetup(NamedTuple):
     config: Config
     invocation_cwd: Path
-    prepare_step: Callable[[tuple[str, ...], str | None], PreviewParts]
+    prepare_step: Callable[[tuple[str, ...], str | None, bool], PreviewParts]
 
 
 def run_workflow(
@@ -268,7 +268,7 @@ def _emit_early(payload: dict[str, object], latch: _StdoutLatch, *, json_mode: b
 def _prepared_steps(
     prepared: PreparedWorkflow,
     config: Config,
-    prepare_step: Callable[[tuple[str, ...], str | None], PreviewParts],
+    prepare_step: Callable[[tuple[str, ...], str | None, bool], PreviewParts],
 ) -> tuple[dict[str, PreviewParts], list[tuple[WorkflowStep, PratError]]]:
     previews: dict[str, PreviewParts] = {}
     problems: list[tuple[WorkflowStep, PratError]] = []
@@ -284,7 +284,7 @@ def _prepared_steps(
 def _prepare_step(
     prepared: PreparedWorkflow,
     step: WorkflowStep,
-    prepare_step: Callable[[tuple[str, ...], str | None], PreviewParts],
+    prepare_step: Callable[[tuple[str, ...], str | None, bool], PreviewParts],
 ) -> PreviewParts:
     outputs = {entry.name: f"<output of {entry.name}>" for entry in prepared.workflow.steps}
     prompt = prepared.prompts[step.selector]
@@ -300,7 +300,8 @@ def _prepare_step(
     problem = input_problem(step, prompt, text, outputs, item, limit=prepared.prompt_limit)
     if problem is not None:
         raise PratError(problem, code=INVALID_ARGUMENTS)
-    return prepare_step(arguments, text)
+    marked = item is not None or bool(step.bind) or (step.input == "upstream" and bool(step.after))
+    return prepare_step(arguments, text, not marked)
 
 
 def _emit_cannot_start(

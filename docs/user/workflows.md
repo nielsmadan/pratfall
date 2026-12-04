@@ -282,9 +282,10 @@ prat: workflow 'audit' cannot start: step 'summarize': executable 'gemini' was n
 The exit code is the first problem's: 127 for a missing executable, 126 for one that cannot be
 executed, 2 for a usage or config problem. With `--json`, every step is `skipped` and `problems`
 lists each failing step as `{"step", "code", "message"}`; see [workflow
-results](json.md#workflow-results). A prompt whose size depends on upstream output is not
-checked in advance, and neither is agent login. A step
-whose executable disappears after the check still fails when it launches.
+results](json.md#workflow-results). A step whose prompt holds a marker (upstream output, a
+`bind` value or an `each` item) is not size-checked in advance, since the real text is not known
+yet; its own run checks the real prompt at launch. Agent login is not checked in advance either.
+A step whose executable disappears after the check still fails when it launches.
 
 The first failed step stops new launches. Steps already running finish normally, and steps that
 never started are reported as `skipped`. The workflow reports the first failed step's status and

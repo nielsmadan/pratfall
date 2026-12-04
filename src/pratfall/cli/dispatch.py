@@ -879,22 +879,29 @@ def _build_run(
 
 def _step_preparer(
     config: Config, invocation_cwd: Path, environ: Mapping[str, str]
-) -> Callable[[tuple[str, ...], str | None], PreviewParts]:
-    def prepare(arguments: tuple[str, ...], text: str | None) -> PreviewParts:
+) -> Callable[[tuple[str, ...], str | None, bool], PreviewParts]:
+    def prepare(arguments: tuple[str, ...], text: str | None, sized: bool) -> PreviewParts:
         step = _StepRun(text, config.local_digest)
         parsed = _resolve_run_paths(_with_step(_parse_run(list(arguments)), step), invocation_cwd)
         _validate_selected_native_arguments(config, parsed.selector)
         resolved = resolve_profile(
             config, parsed.selector, parsed.options, option_flags(parsed.options)
         )
+        unlimited = replace(resolved, options=replace(resolved.options, max_prompt=sys.maxsize))
         with _without_stdin(), ExitStack() as resources:
-            built = _build_run(parsed, config, resolved, invocation_cwd, environ, resources)
+            built = _build_run(
+                parsed, config, resolved if sized else unlimited, invocation_cwd, environ, resources
+            )
             invocation = built.invocation
             _check_executable(
                 invocation.argv[0], built.prepared.cwd, _agent_environ(environ, invocation.env)
             )
+            limit = _prompt_limit(built.prepared.adapter, resolved)
             return preview_parts(
-                built.prepared.resolved, invocation, built.prepared.cwd, built.prompt
+                built.prepared.resolved,
+                invocation,
+                built.prepared.cwd,
+                built.prompt._replace(limit=limit),
             )
 
     return prepare
