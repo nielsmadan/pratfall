@@ -131,6 +131,7 @@ def test_attachments_four_layer_path_origins_and_clearing(tmp_path: Path) -> Non
 @pytest.mark.parametrize("agent", PREFIXES)
 @pytest.mark.parametrize("from_config", [False, True])
 @pytest.mark.usefixtures("opencode_one_on_path")
+@pytest.mark.usefixtures("installed_agents")
 def test_selected_attachment_preserves_symlink_parent_target_and_origin(
     agent: str,
     from_config: bool,
@@ -259,6 +260,7 @@ def test_invalid_attachment_fails_before_input(
     ],
 )
 @pytest.mark.usefixtures("opencode_one_on_path")
+@pytest.mark.usefixtures("installed_agents")
 def test_attachment_collision_and_native_only_compatibility(
     agent: str,
     native: list[str],
@@ -312,6 +314,7 @@ def test_attachment_listing_does_not_read_files_and_defaults_fail_the_profile_th
     assert f"{config}: defaults.attachments (selector 'unused')" in error["message"]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_attachment_requires_prompt_and_preserves_stdin_and_template(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -382,6 +385,7 @@ def test_attachment_editor_task_and_later_native_file_read(
     assert json.loads(log.read_text()) == ["edited task", list(b"\xff\x00after")]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_attachment_cli_list_replaces_missing_config_resources(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -423,6 +427,7 @@ def test_missing_config_attachment_retains_source_diagnostic(
     assert f"{config}: profiles.work.attachments" in error["message"]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_attachment_dash_is_a_file_and_does_not_consume_stdin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -437,6 +442,7 @@ def test_attachment_dash_is_a_file_and_does_not_consume_stdin(
     ]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_attachment_empty_config_preserves_native_only_image(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

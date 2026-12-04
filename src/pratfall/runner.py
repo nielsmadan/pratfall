@@ -6,7 +6,7 @@ import signal
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -442,17 +442,36 @@ def _signal_group(process_group: int, chosen: signal.Signals) -> None:
 
 
 def _spawn_failure(started: float, error: OSError, executable: str) -> ProcessResult:
-    code: Code
     if isinstance(error, FileNotFoundError) or error.errno == errno.ENOENT:
-        code = EXECUTABLE_NOT_FOUND
-        message = f"executable {executable!r} was not found"
-    elif isinstance(error, PermissionError) or error.errno in {errno.EACCES, errno.ENOEXEC}:
-        code = EXECUTABLE_NOT_EXECUTABLE
-        message = f"executable {executable!r} cannot be executed"
-    else:
-        code = PROCESS_IO_ERROR
-        message = f"cannot start executable {executable!r}: {error}"
-    return _startup_failure(started, code, message)
+        return _startup_failure(started, EXECUTABLE_NOT_FOUND, _not_found(executable))
+    if isinstance(error, PermissionError) or error.errno in {errno.EACCES, errno.ENOEXEC}:
+        return _startup_failure(started, EXECUTABLE_NOT_EXECUTABLE, _not_executable(executable))
+    message = f"cannot start executable {executable!r}: {error}"
+    return _startup_failure(started, PROCESS_IO_ERROR, message)
+
+
+def executable_problem(
+    executable: str, cwd: Path, environ: Mapping[str, str]
+) -> ResultError | None:
+    directories = [""] if "/" in executable else os.get_exec_path(environ)
+    found = [
+        candidate
+        for directory in directories
+        if os.path.isfile(candidate := cwd / directory / executable)
+    ]
+    if not found:
+        return ResultError(EXECUTABLE_NOT_FOUND, _not_found(executable))
+    if not any(os.access(candidate, os.X_OK) for candidate in found):
+        return ResultError(EXECUTABLE_NOT_EXECUTABLE, _not_executable(executable))
+    return None
+
+
+def _not_found(executable: str) -> str:
+    return f"executable {executable!r} was not found"
+
+
+def _not_executable(executable: str) -> str:
+    return f"executable {executable!r} cannot be executed"
 
 
 def _startup_failure(started: float, code: Code, message: str) -> ProcessResult:

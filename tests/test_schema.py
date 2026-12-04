@@ -171,6 +171,7 @@ def test_schema_validation_precedes_prompt_and_editor(
     assert result["structured_output"] is None
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_schema_inheritance_listing_override_and_extract_rejection(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -217,6 +218,7 @@ def test_schema_config_layer_origins_and_priority(tmp_path: Path) -> None:
     assert resolve_profile(config, "work", Options(schema="cli")).options.schema == "cli"
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_schema_symlink_parent_and_independent_run_cwd(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -735,6 +737,7 @@ def test_schema_file_native_transport_and_cleanup(
 
 
 @pytest.mark.parametrize("agent", ["codex", "qwen"])
+@pytest.mark.usefixtures("installed_agents")
 def test_schema_file_preview_config_override_and_independent_cwd(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], agent: str
 ) -> None:
@@ -850,6 +853,7 @@ def test_schema_consumer_custom_numeric_budget(agent: str) -> None:
     ("selector", "token", "text"),
     [("cc", "inline", "inline JSON"), ("cx", "file", "temporary prepared file")],
 )
+@pytest.mark.usefixtures("installed_agents")
 def test_preview_names_schema_transport_as_token_and_text(
     selector: str, token: str, text: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

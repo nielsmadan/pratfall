@@ -246,6 +246,7 @@ def test_native_append_remains_supported_until_public_pair_is_active(agent: str)
             ADAPTERS[agent].validate(ResolvedProfile(BY_NAME[agent], None, ("fake",), options))
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_instruction_config_listing_never_reads_files_and_selected_override_wins(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -268,6 +269,7 @@ def test_instruction_config_listing_never_reads_files_and_selected_override_wins
     assert f"{config}: defaults.instructions_file" in error["message"]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_selected_instruction_file_resolves_symlink_parent_from_invocation_not_run_cwd(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -363,6 +365,7 @@ def test_instruction_defaults_fail_the_profile_that_cannot_take_them_without_rea
     assert "does not support appended instructions" in error["message"]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_selected_config_instruction_file_uses_its_defining_directory_and_keeps_config(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

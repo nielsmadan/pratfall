@@ -1359,6 +1359,7 @@ def test_dry_run_is_a_single_versioned_preview_and_does_not_launch(
 REVIEW_TEMPLATE = 'version=1\n[templates.review]\nprompt="Review this change:\\n\\n$input"\n'
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_dry_run_ends_with_the_prompt_a_stdin_agent_receives(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1377,6 +1378,7 @@ def test_dry_run_ends_with_the_prompt_a_stdin_agent_receives(
             assert output.endswith(f"stdin: 40 bytes\nprompt:\n{rendered}\n")
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_dry_run_gives_an_argument_agent_prompt_only_in_json(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1595,6 +1597,7 @@ CODEX_OPENROUTER = [
         ),
     ],
 )
+@pytest.mark.usefixtures("installed_agents")
 def test_openrouter_provider_maps_to_each_agent(
     agent: str,
     argv: list[str],
@@ -1609,6 +1612,7 @@ def test_openrouter_provider_maps_to_each_agent(
     assert "sk-or-test" not in preview
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_openrouter_on_claude_sets_three_variables_shown_by_name_only(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1741,6 +1745,7 @@ def test_openrouter_with_an_empty_profile_key_fails_before_launch(
     )
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_openrouter_on_an_unsupported_agent_fails_on_use(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1773,6 +1778,7 @@ def test_openrouter_without_a_model_fails_where_the_model_selects_the_provider(
     )
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_openrouter_keeps_an_already_prefixed_model(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1797,6 +1803,7 @@ def test_openrouter_keeps_an_already_prefixed_model(
         ),
     ],
 )
+@pytest.mark.usefixtures("installed_agents")
 def test_openrouter_reserves_the_native_provider_controls(
     agent: str,
     native: list[str],
@@ -2938,6 +2945,7 @@ def test_number_errors_name_the_rejected_value(
     assert capsys.readouterr().err == f"prat: {message}\n"
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_json_token_consumed_as_an_option_value_is_not_an_output_flag(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -2971,6 +2979,7 @@ def test_separate_value_starting_with_a_dash_is_refused_before_launch(
     assert not launched.exists()
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_equals_value_may_start_with_a_dash(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["cc", "--model=--dry-run", "--dry-run", "--json", "hi"]) == 0
     assert json.loads(capsys.readouterr().out)["model"] == "--dry-run"
@@ -3043,6 +3052,7 @@ def test_a_smaller_max_prompt_applies_to_an_argument_agent_and_stops_stdin(
         ("gm", "max_prompt: 1 MiB (Gemini takes the prompt as an argument)", 1048576),
     ],
 )
+@pytest.mark.usefixtures("installed_agents")
 def test_dry_run_shows_max_prompt_and_where_it_was_set(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], selector: str, line: str, size: int
 ) -> None:
@@ -3129,6 +3139,7 @@ def test_argument_agent_limit_covers_contexts(
         assert len(result["argv"][-1].removeprefix("--prompt=")) == ARGUMENT_PROMPT_LIMIT
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_prompt_byte_limit_and_invalid_stdin_utf8(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3978,6 +3989,7 @@ def test_edit_rejects_preview_before_reading_input(
 
 
 @pytest.mark.parametrize("flag", ["-e", "--edit"])
+@pytest.mark.usefixtures("installed_agents")
 def test_edit_after_native_boundary_stays_native(
     flag: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -4090,6 +4102,7 @@ def test_extra_directories_reach_fake_agent_in_order(
 
 @pytest.mark.parametrize("agent", ["claude", "codex", "gemini", "qwen", "copilot"])
 @pytest.mark.parametrize("inline", [False, True])
+@pytest.mark.usefixtures("installed_agents")
 def test_extra_directories_collide_only_when_public_setting_is_active(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], agent: str, inline: bool
 ) -> None:
@@ -4154,6 +4167,7 @@ def test_extra_directories_reject_native_path_rewriting_before_input(
 
 @pytest.mark.parametrize("agent", ["gemini", "qwen"])
 @pytest.mark.parametrize("suffix", ["\u001c", "\u001d", "\u001e", "\u001f", "\u0085"])
+@pytest.mark.usefixtures("installed_agents")
 def test_extra_directories_preserve_whitespace_that_native_parsers_keep(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], agent: str, suffix: str
 ) -> None:
@@ -4178,6 +4192,7 @@ def test_directory_config_rejects_native_byte_order_mark_trimming(
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex", "copilot"])
+@pytest.mark.usefixtures("installed_agents")
 def test_extra_directories_preserve_commas(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], agent: str
 ) -> None:
@@ -4220,6 +4235,7 @@ def test_extra_directories_fail_before_prompt_files_stdin_or_editor(
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex", "gemini", "qwen", "copilot"])
+@pytest.mark.usefixtures("installed_agents")
 def test_extra_directories_preserve_symlink_parent_traversal(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], agent: str
 ) -> None:
@@ -4255,6 +4271,7 @@ def test_directory_config_management_does_not_stat_auxiliary_paths(
     assert f"{path}: profiles.extra.add_dirs: not a directory" in error["message"]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_config_directory_traversal_and_cli_override_preserve_origins(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -4289,6 +4306,7 @@ def test_config_directory_traversal_and_cli_override_preserve_origins(
     assert argv[-2:] == ["--add-dir", str(override)]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_cleared_directory_setting_preserves_native_only_flags(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

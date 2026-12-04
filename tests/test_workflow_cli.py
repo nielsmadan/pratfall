@@ -506,7 +506,7 @@ def test_unknown_step_selector_is_reported_before_launch(
     assert capsys.readouterr().err == "prat: workflow 'chain' step 'a': unknown.\n"
 
 
-def _unknown_selector(*_args: object) -> object:
+def _unknown_selector(*_args: object, **_kwargs: object) -> object:
     raise PratError("unknown.", code="invalid_arguments")
 
 
@@ -1088,17 +1088,23 @@ def test_teardown_kills_a_child_that_ignores_terminate(
     assert [process.returncode for process in spawned] == [-signal.SIGKILL]
 
 
-def test_runtime_check_rejects_prompt_less_step_without_input(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_prompt_less_step_without_input_cannot_start(
+    extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = workflow_config(
         tmp_path, {}, '[workflows.bare]\nsteps = [{name="a", profile="claude"}]\n'
     )
-    assert main(["bare", "--json", "--config", str(config)]) == 2
+    assert main(["bare", "--json", "--config", str(config), *extra]) == 2
     result = json_result(capsys)
-    assert steps_of(result) == [
-        failed_step("a", "error", 2, "invalid_arguments", "has no prompt and received no input")
+    assert result["problems"] == [
+        {
+            "step": "a",
+            "code": "invalid_arguments",
+            "message": "has no prompt and received no input",
+        }
     ]
+    assert steps_of(result) == [{"step": "a", "status": "skipped"}]
 
 
 def test_runtime_check_rejects_bind_to_empty_output(
@@ -2439,7 +2445,7 @@ def test_a_step_using_a_shadowed_profile_fails_naming_the_collision(
     )
     assert capsys.readouterr().err.splitlines() == [
         f"prat: warning: {message}",
-        f"prat: workflow 'ship' step 'fix': {message}",
+        f"prat: workflow 'ship' cannot start: step 'fix': {message}",
     ]
 
 
@@ -2456,7 +2462,7 @@ def test_a_workflow_with_an_unset_env_variable_fails_before_any_step_launches(
     )
     assert main(["chain", "--prompt=hello", "--config", str(config)]) == 2
     assert capsys.readouterr().err == (
-        f"prat: workflow 'chain' step 'b': {config}: profiles.needs.env.TOKEN: "
+        f"prat: workflow 'chain' cannot start: step 'b': {config}: profiles.needs.env.TOKEN: "
         "${PRAT_TEST_UNSET} is not set in prat's environment\n"
     )
     assert marker.exists() is False
@@ -2475,7 +2481,8 @@ def test_a_workflow_step_routed_without_a_key_fails_before_any_step_launches(
     )
     assert main(["chain", "--prompt=hello", "--config", str(config)]) == 2
     assert capsys.readouterr().err == (
-        f"prat: workflow 'chain' step 'b': {config}: profiles.routed.provider 'openrouter': "
+        f"prat: workflow 'chain' cannot start: step 'b': {config}: "
+        "profiles.routed.provider 'openrouter': "
         "Claude Code needs OPENROUTER_API_KEY set to your OpenRouter key in prat's environment "
         "or the profile's env\n"
     )
@@ -2548,3 +2555,213 @@ def test_workflow_timeout_none_drops_the_step_backstop(
         assert "--timeout=0.0" in json.loads(cast(str, step["output"]))["arguments"]
     else:
         assert step["status"] == "timeout"
+
+
+def audit_config(tmp_path: Path, marker: Path, steps: str, profiles: str = "") -> Path:
+    return workflow_config(
+        tmp_path,
+        {"first": f"@touch {marker}\n$input"},
+        '[profiles.summ]\nagent="gemini"\nprompt="$input"\n'
+        f"{profiles}[workflows.audit]\nsteps = [\n{steps}]\n",
+    )
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_missing_agent_in_a_later_step_stops_the_workflow_before_the_first_launch(
+    extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "launched"
+    config = audit_config(
+        tmp_path,
+        marker,
+        '  {name="list", profile="first"},\n  {name="summarize", profile="summ"},\n',
+    )
+    assert main(["audit", "--prompt=x", "--config", str(config), *extra]) == 127
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (
+        "",
+        (
+            "prat: workflow 'audit' cannot start: step 'summarize': "
+            "executable 'gemini' was not found\n"
+        ),
+    )
+    assert marker.exists() is False
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_every_failing_step_is_reported_in_step_order_with_the_first_exit_code(
+    extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "launched"
+    config = audit_config(
+        tmp_path,
+        marker,
+        '  {name="list", profile="first"},\n'
+        '  {name="summarize", profile="summ"},\n'
+        '  {name="typed", profile="typed"},\n',
+        '[profiles.typed]\nagent="claude"\nschema="nope.json"\n',
+    )
+    assert main(["audit", "--prompt=x", "--config", str(config), *extra]) == 127
+    lines = capsys.readouterr().err.splitlines()
+    assert [line.split(": ", 3)[:3] for line in lines] == [
+        ["prat", "workflow 'audit' cannot start", "step 'summarize'"],
+        ["prat", "workflow 'audit' cannot start", "step 'typed'"],
+    ]
+    assert lines[0].endswith("executable 'gemini' was not found")
+    assert "profiles.typed.schema" in lines[1]
+    assert main(["audit", "--prompt=x", "--json", "--config", str(config), *extra]) == 127
+    result = json_result(capsys)
+    problems = cast(list[dict[str, str]], result["problems"])
+    assert [problem["step"] for problem in problems] == ["summarize", "typed"]
+    assert problems[0] == {
+        "step": "summarize",
+        "code": "executable_not_found",
+        "message": "executable 'gemini' was not found",
+    }
+    assert result["status"] == "error"
+    assert result["exit_code"] == 127
+    assert result["error"] == {
+        "code": "executable_not_found",
+        "message": "step 'summarize': executable 'gemini' was not found",
+    }
+    assert result["steps"] == [
+        {"step": "list", "status": "skipped"},
+        {"step": "summarize", "status": "skipped"},
+        {"step": "typed", "status": "skipped"},
+    ]
+    assert marker.exists() is False
+
+
+@pytest.mark.parametrize(
+    ("setting", "problem"),
+    [
+        ('add_dirs=["missing-dir"]', "missing-dir"),
+        (
+            f'agent="codex"\nattachments=["missing.png"]\n[agents.codex]\ncommand=["{sys.executable}"]',
+            "missing.png",
+        ),
+        ('instructions_file="missing.md"', "missing.md"),
+        ('effort="bogus"', "profiles.later.effort"),
+        ('native_args=["--help"]', "profiles.later.native_args"),
+    ],
+)
+def test_a_later_steps_profile_problem_stops_the_workflow_before_the_first_launch(
+    setting: str, problem: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "launched"
+    config = audit_config(
+        tmp_path,
+        marker,
+        '  {name="list", profile="first"},\n  {name="later", profile="later"},\n',
+        f'[profiles.later]\nprompt="$input"\n{setting}\n'
+        if setting.startswith("agent=")
+        else f'[profiles.later]\nagent="claude"\nprompt="$input"\n{setting}\n',
+    )
+    assert main(["audit", "--prompt=x", "--config", str(config)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("prat: workflow 'audit' cannot start: step 'later': ")
+    assert problem in err
+    assert marker.exists() is False
+
+
+def test_a_profile_env_that_clashes_with_the_agents_own_variables_stops_the_workflow(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    marker = tmp_path / "launched"
+    config = audit_config(
+        tmp_path,
+        marker,
+        '  {name="list", profile="first"},\n  {name="routed", profile="routed"},\n',
+        '[profiles.routed]\nagent="claude"\nprompt="$input"\nprovider="openrouter"\n'
+        'env = { ANTHROPIC_API_KEY = "other" }\n',
+    )
+    assert main(["audit", "--prompt=x", "--config", str(config)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("prat: workflow 'audit' cannot start: step 'routed': ")
+    assert err.endswith("prat sets ANTHROPIC_API_KEY for Claude Code; remove it from env\n")
+    assert marker.exists() is False
+
+
+def test_an_interrupt_while_preparing_the_steps_reports_an_interrupted_workflow(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupted(*_args: object) -> None:
+        raise InputInterrupted(signal.SIGINT)
+
+    monkeypatch.setattr(dispatch_module, "_check_executable", interrupted)
+    config = chain_config(tmp_path)
+    assert main(["chain", "--prompt=x", "--json", "--config", str(config)]) == 130
+    result = json_result(capsys)
+    assert (result["status"], result["error"]) == (
+        "interrupted",
+        {"code": "interrupted", "message": "interrupted by signal 2"},
+    )
+
+
+def test_an_each_step_with_a_missing_agent_fails_before_its_source_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "launched"
+    config = audit_config(
+        tmp_path,
+        marker,
+        '  {name="list", profile="first"},\n'
+        '  {name="review", profile="review", each="list", as="module"},\n',
+        '[profiles.review]\nagent="gemini"\nprompt="Review $module."\n',
+    )
+    assert main(["audit", "--prompt=x", "--json", "--config", str(config)]) == 127
+    result = json_result(capsys)
+    assert result["problems"] == [
+        {
+            "step": "review",
+            "code": "executable_not_found",
+            "message": "executable 'gemini' was not found",
+        }
+    ]
+    assert result["steps"] == [
+        {"step": "list", "status": "skipped"},
+        {"step": "review", "status": "skipped", "items": []},
+    ]
+    assert marker.exists() is False
+
+
+@pytest.mark.parametrize(("mode", "exit_code"), [(0o755, 0), (0o644, 126)])
+def test_the_executable_resolves_on_the_path_the_step_profile_sets(
+    mode: int, exit_code: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bin_dir = tmp_path / "agent-bin"
+    bin_dir.mkdir()
+    (bin_dir / "gemini").write_text("#!/bin/sh\nexit 97\n")
+    (bin_dir / "gemini").chmod(mode)
+    marker = tmp_path / "launched"
+    config = audit_config(
+        tmp_path,
+        marker,
+        '  {name="list", profile="first"},\n  {name="summarize", profile="local"},\n',
+        f'[profiles.local]\nagent="gemini"\nprompt="$input"\nenv = {{ PATH = "{bin_dir}" }}\n',
+    )
+    assert main(["audit", "--prompt=x", "--dry-run", "--config", str(config)]) == exit_code
+    err = capsys.readouterr().err
+    assert err == (
+        ""
+        if exit_code == 0
+        else "prat: workflow 'audit' cannot start: step 'summarize': "
+        "executable 'gemini' cannot be executed\n"
+    )
+
+
+def test_a_blocked_step_without_input_reports_its_own_problem(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {},
+        '[profiles.planner]\nextends="gone"\nprompt="Plan $x"\n'
+        '[workflows.w]\nsteps = [{name="plan", profile="planner", input="none"}]\n',
+    )
+    assert main(["w", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: workflow 'w' cannot start: step 'plan': {config}: profiles.planner.extends: "
+        "unknown profile 'gone'\n"
+    )

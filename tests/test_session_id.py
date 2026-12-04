@@ -325,6 +325,7 @@ def test_every_reporting_agent_surfaces_its_session(agent: str) -> None:
         ),
     ],
 )
+@pytest.mark.usefixtures("installed_agents")
 def test_every_requesting_agent_forwards_its_native_flag(
     agent: str, expected: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -3,11 +3,11 @@ import os
 import shlex
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from types import MappingProxyType
-from typing import cast
+from typing import NamedTuple, cast
 
 from pratfall.cli.parsing import (
     _OPTION_SETTINGS,
@@ -38,14 +38,21 @@ from pratfall.codes import (
     SIGNAL_EXIT_BASE,
     exit_code_for,
 )
-from pratfall.config import merge_options, resolve_profile
+from pratfall.config import merge_options, reject_blocked, resolve_profile
 from pratfall.errors import PratError
-from pratfall.models import Config, ResolvedProfile, WorkflowStep
+from pratfall.limits import DEFAULT_MAX_PROMPT
+from pratfall.models import Config, ResolvedProfile, Workflow, WorkflowStep
 from pratfall.notify import encode, notification_for, send, should_notify
 from pratfall.prompt_input import InputInterrupted, PromptLimit, PromptSource, acquire_prompt
 from pratfall.prompt_templates import bind_input
 from pratfall.workflow_plan import (
+    _skipped_entry,
     early_result,
+    input_problem,
+    instance_arguments,
+    instance_input,
+    step_arguments,
+    step_input,
     step_parameters,
     workflow_parameters,
     workflow_prompts,
@@ -56,17 +63,22 @@ from pratfall.workflow_supervisor import PreparedWorkflow, supervise
 LAUNCHER: tuple[str, ...] = (sys.executable, "-P", "-m", "pratfall", "__step")
 
 
+class WorkflowSetup(NamedTuple):
+    config: Config
+    invocation_cwd: Path
+    prepare_step: Callable[[tuple[str, ...], str | None], None]
+
+
 def run_workflow(
     arguments: list[str],
     parsed: RunArguments,
-    config: Config,
-    invocation_cwd: Path,
+    setup: WorkflowSetup,
     latch: _StdoutLatch,
     *,
     launcher: tuple[str, ...] = LAUNCHER,
 ) -> int:
     return _guard(
-        lambda: _run_workflow(arguments, parsed, config, invocation_cwd, latch, launcher),
+        lambda: _run_workflow(arguments, parsed, setup, latch, launcher),
         lambda error: _internal_failure(parsed, latch, error),
     )
 
@@ -74,14 +86,15 @@ def run_workflow(
 def _run_workflow(
     arguments: list[str],
     parsed: RunArguments,
-    config: Config,
-    invocation_cwd: Path,
+    setup: WorkflowSetup,
     latch: _StdoutLatch,
     launcher: tuple[str, ...],
 ) -> int:
+    config, invocation_cwd = setup.config, setup.invocation_cwd
     name = parsed.selector
     try:
         prepared = _prepare(arguments, parsed, config, invocation_cwd)
+        problems = _step_problems(prepared, config, setup.prepare_step)
     except InputInterrupted as error:
         exit_code = SIGNAL_EXIT_BASE + error.signum
         payload = early_result(name, "interrupted", INTERRUPTED, exit_code, str(error))
@@ -89,6 +102,8 @@ def _run_workflow(
     except PratError as error:
         payload = early_result(name, "error", error.code, error.exit_code, str(error))
         return _emit_early(payload, latch, json_mode=parsed.json)
+    if problems:
+        return _emit_cannot_start(name, prepared.workflow, problems, latch, json_mode=parsed.json)
     if parsed.dry_run:
         _emit_dry_run(prepared, latch, json_mode=parsed.json)
         return 0
@@ -128,13 +143,21 @@ def _prepare(
     consumes = any(not step.after and step.input == "upstream" for step in workflow.steps)
     if not consumes and bound.source is not None:
         raise PratError(f"{label} takes no input", code=INVALID_ARGUMENTS)
-    resolved = {step.name: _step_profile(config, name, step, parsed) for step in workflow.steps}
+    resolved = {
+        step.name: _step_profile(config, name, step, parsed)
+        for step in workflow.steps
+        if step.selector not in config.blocked
+    }
     timeouts = {
         step: _resolved_value(profile.options.timeout, "timeout")
         for step, profile in resolved.items()
     }
     limit = max(
-        _resolved_value(profile.options.max_prompt, "max_prompt") for profile in resolved.values()
+        (
+            _resolved_value(profile.options.max_prompt, "max_prompt")
+            for profile in resolved.values()
+        ),
+        default=DEFAULT_MAX_PROMPT,
     )
     _run_cwd(parsed.cwd, invocation_cwd)
     base = _base_input(bound.source, invocation_cwd, limit) if consumes else None
@@ -197,7 +220,9 @@ def _step_profile(
     config: Config, name: str, step: WorkflowStep, parsed: RunArguments
 ) -> ResolvedProfile:
     try:
-        return resolve_profile(config, step.selector, parsed.options, option_flags(parsed.options))
+        return resolve_profile(
+            config, step.selector, parsed.options, option_flags(parsed.options), check=False
+        )
     except PratError as error:
         raise PratError(
             f"workflow '{name}' step '{step.name}': {error}", code=error.code
@@ -237,6 +262,70 @@ def _emit_early(payload: dict[str, object], latch: _StdoutLatch, *, json_mode: b
     else:
         _print_diagnostic(cast(dict[str, str], payload["error"])["message"])
     return cast(int, payload["exit_code"])
+
+
+def _step_problems(
+    prepared: PreparedWorkflow,
+    config: Config,
+    prepare_step: Callable[[tuple[str, ...], str | None], None],
+) -> list[tuple[WorkflowStep, PratError]]:
+    problems: list[tuple[WorkflowStep, PratError]] = []
+    for step in prepared.workflow.steps:
+        try:
+            reject_blocked(config, step.selector)
+            _prepare_step(prepared, step, prepare_step)
+        except PratError as error:
+            problems.append((step, error))
+    return problems
+
+
+def _prepare_step(
+    prepared: PreparedWorkflow,
+    step: WorkflowStep,
+    prepare_step: Callable[[tuple[str, ...], str | None], None],
+) -> None:
+    outputs = {entry.name: f"<output of {entry.name}>" for entry in prepared.workflow.steps}
+    prompt = prepared.prompts[step.selector]
+    item = None if step.each is None else f"<item of {step.each}>"
+    if item is None:
+        text = step_input(step, outputs, prepared.base)
+        arguments = step_arguments(step, prompt, prepared.values, outputs, prepared.passthrough)
+    else:
+        text = instance_input(step, item, outputs, prepared.base)
+        arguments = instance_arguments(
+            step, prompt, item, prepared.values, outputs, prepared.passthrough
+        )
+    problem = input_problem(step, prompt, text, outputs, item, limit=prepared.prompt_limit)
+    if problem is not None:
+        raise PratError(problem, code=INVALID_ARGUMENTS)
+    prepare_step(arguments, text)
+
+
+def _emit_cannot_start(
+    name: str,
+    workflow: Workflow,
+    problems: list[tuple[WorkflowStep, PratError]],
+    latch: _StdoutLatch,
+    *,
+    json_mode: bool,
+) -> int:
+    step, first = problems[0]
+    if json_mode:
+        payload = early_result(
+            name, "error", first.code, first.exit_code, f"step '{step.name}': {first}"
+        )
+        records = [
+            {"step": failing.name, "code": problem.code, "message": str(problem)}
+            for failing, problem in problems
+        ]
+        steps = [_skipped_entry(entry) for entry in workflow.steps]
+        _emit_stdout(
+            json.dumps(payload | {"steps": steps, "problems": records}, ensure_ascii=False), latch
+        )
+    else:
+        for failing, problem in problems:
+            _print_diagnostic(f"workflow '{name}' cannot start: step '{failing.name}': {problem}")
+    return first.exit_code
 
 
 def _internal_failure(parsed: RunArguments, latch: _StdoutLatch, error: Exception) -> int:

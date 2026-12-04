@@ -162,11 +162,16 @@ shared modules.
 [workflow_supervisor.py](../src/pratfall/workflow_supervisor.py) owns child processes: spawning, the selector loop, signal forwarding, teardown, stderr relay and result validation.
 [workflow_run.py](../src/pratfall/cli/workflow_run.py) is the edge: flag rejection, preparation,
 dry run, emission and notification. Dispatch hands a selector that names a workflow to
-`run_workflow` after configuration loads, before profile resolution, so a workflow never reaches an
-adapter or the runner itself.
+`run_workflow` after configuration loads, with a `WorkflowSetup` carrying a step preparer: a
+closure over dispatch's own run preparation, passed in so that workflow_run never imports dispatch.
 
 - **Parent and child.** The parent validates flags, binds parameters, resolves each step's
-  timeout and the working directory, and reads the base input before launching anything. It then
+  timeout and the working directory, and reads the base input. It then hands every step's
+  arguments and input, with `<output of STEP>` and `<item of STEP>` markers for what does not exist
+  yet, to the step preparer, which runs the child's own path up to the built invocation and checks
+  the executable. That resolves the profile, builds the adapter (running OpenCode's version probe),
+  prepares schema and instructions and renders the prompt, but launches no agent. Problems from
+  every step are reported together and nothing launches. It then
   supervises children from one selector loop: it starts every ready step (one at a time when
   `parallel` is false), reads their pipes without blocking, and records each result as steps
   finish. After the first failure it starts nothing new and lets running steps finish. A child is

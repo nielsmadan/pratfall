@@ -265,6 +265,27 @@ profile's own settings.
 
 ## Failure and interruption
 
+Before the first launch, Prat prepares every step the way the step's own run will, with a
+marker such as `<output of STEP>` in place of output that does not exist yet: the profile resolves,
+the agent supports its controls and native arguments, the schema, instruction, attachment and
+`add_dirs` paths can be read, the profile's `env` variables are set and do not clash with the ones
+Prat sets for the agent, an OpenRouter key is present for `provider = "openrouter"`, a step without
+a prompt receives input, and the agent's executable is found on the `PATH` the step will run with,
+the profile's `env` included. For OpenCode this runs its `opencode --version` probe, as a single
+run does. An `each` step is checked once, not per item. Every failing step prints one line, in step
+order, and nothing launches:
+
+```text
+prat: workflow 'audit' cannot start: step 'summarize': executable 'gemini' was not found
+```
+
+The exit code is the first problem's: 127 for a missing executable, 126 for one that cannot be
+executed, 2 for a usage or config problem. With `--json`, every step is `skipped` and `problems`
+lists each failing step as `{"step", "code", "message"}`; see [workflow
+results](json.md#workflow-results). A prompt whose size depends on upstream output is not
+checked in advance, and neither is agent login. A step
+whose executable disappears after the check still fails when it launches.
+
 The first failed step stops new launches. Steps already running finish normally, and steps that
 never started are reported as `skipped`. The workflow reports the first failed step's status and
 exit code, and its error is `step 'NAME': MESSAGE`. There is no retry and no fallback, as for a
@@ -326,10 +347,10 @@ merge: profile=merge after=critique,polish input=upstream
 ```
 
 Before a real run, and for `--dry-run`, Prat checks the flags, the parameters, each step's
-timeout, the working directory and the base input. It does not check that an agent command exists
-or is authenticated, that a step's native arguments are accepted, that a profile's schema,
-instruction or path settings can be read, or that outputs will fit the prompt limit; those fail
-when the step runs.
+timeout, the working directory and the base input, then runs the [checks before the first
+launch](#failure-and-interruption) on every step. A dry run that passes means the real run would
+launch its first step. It does not check that an agent is authenticated or that outputs will fit
+the prompt limit; those fail when the step runs.
 
 ## Allowed flags
 

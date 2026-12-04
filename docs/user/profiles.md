@@ -602,6 +602,16 @@ bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more`. Set `max_pr
 table instead of `prompt_limit` in its first line, which now names `argument_prompt_limit=1 MiB`
 for agents that take the prompt as an argument.
 
+`--dry-run` now checks that the agent's executable is found, on the `PATH` the run would use, and
+fails as the run would: `executable 'gemini' was not found`, exit 127 (126 for a file that cannot be
+executed). A script that dry-runs an agent that is not installed to see its command now needs a
+stand-in executable on `PATH`, or a `command` set in `[agents.NAME]`. A workflow checks every step
+the same way, for real runs and `--dry-run`, and fails before its first launch with one `workflow
+'NAME' cannot start: step 'STEP': MESSAGE` line per failing step. Problems that stopped a workflow
+before any step launched, such as a step whose profile `env` names an unset variable, now return the
+workflow JSON result with every step `skipped` and a `problems` list, not the plain run shape, and
+are reported for every failing step instead of the first.
+
 A collision reports `FILE: profiles.NAME is shadowed by the built-in agent 'NAME'; rename it`,
 naming `the alias 'NAME' of the built-in agent 'AGENT'` or `the command 'NAME'` instead where that
 applies, and `workflows.NAME` for a workflow. Templates have their own names and never collide.

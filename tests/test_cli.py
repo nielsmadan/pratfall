@@ -443,6 +443,7 @@ def test_config_init_local_with_config_is_a_usage_error(
     assert not (tmp_path / "x.toml").exists()
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_prat_init_names_both_config_init_commands_and_init_stays_a_profile_name(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -496,6 +497,7 @@ def test_management_commands_refuse_untrusted_local_config(
 
 
 @pytest.mark.usefixtures("real_trust")
+@pytest.mark.usefixtures("installed_agents")
 def test_trusted_repo_root_runs_from_subdirectories_and_ignores_cwd_flag(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -604,6 +606,7 @@ def test_renamed_run_flags_reject_their_old_spellings(
     }
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_renamed_run_flags_render_native_arguments(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1167,6 +1170,7 @@ def test_doctor_version_timeout_is_diagnostic(
     assert "0.05 second timeout" in codex["version_error"]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_run_fast_flags_are_tri_state(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     config = tmp_path / "fast.toml"
     config.write_text("version=1\n[defaults]\nfast=false\n", encoding="utf-8")
@@ -1181,6 +1185,7 @@ def test_run_fast_flags_are_tri_state(tmp_path: Path, capsys: pytest.CaptureFixt
 @pytest.mark.parametrize(
     ("flags", "fast"), [(["--fast", "--no-fast"], False), (["--no-fast", "--fast"], True)]
 )
+@pytest.mark.usefixtures("installed_agents")
 def test_run_last_fast_flag_wins(
     flags: list[str], fast: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2049,6 +2054,7 @@ def test_removed_agent_selectors_say_when_they_were_removed(
     }
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_removed_agent_name_configured_as_a_profile_still_runs(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -2660,6 +2666,7 @@ def shadow_config(tmp_path: Path) -> tuple[Path, list[str]]:
     ]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_other_profiles_run_with_one_warning_per_shadowed_entry(
     shadow_config: tuple[Path, list[str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2783,6 +2790,7 @@ def replaced_config(tmp_path: Path) -> list[str]:
         (["cc", "-t", "t", "--dry-run", "x"], [1]),
     ],
 )
+@pytest.mark.usefixtures("installed_agents")
 def test_a_replace_warning_prints_only_on_runs_that_use_the_replaced_name(
     replaced_config: list[str],
     capsys: pytest.CaptureFixture[str],
@@ -2819,6 +2827,8 @@ agent="gemini"
 fast=true
 [workflows.uses-bad]
 steps=[{name="a", profile="good"}, {name="b", profile="bad"}]
+[workflows.uses-orphan]
+steps=[{name="a", profile="good"}, {name="b", profile="orphan"}]
 [workflows.ghost]
 steps=[{name="a", profile="nope"}]
 """
@@ -2832,6 +2842,7 @@ def broken_config(tmp_path: Path) -> Path:
     return config
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_a_broken_profile_leaves_other_commands_running(
     broken_config: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2872,12 +2883,20 @@ def test_a_broken_profile_leaves_other_commands_running(
         (
             "uses-bad",
             (
-                "workflow 'uses-bad' step 'b': "
+                "workflow 'uses-bad' cannot start: step 'b': "
                 "{config}: profiles.bad.max_turns: Codex does not support a turn limit"
+            ),
+        ),
+        (
+            "uses-orphan",
+            (
+                "workflow 'uses-orphan' cannot start: step 'b': "
+                "{config}: profiles.orphan.extends: unknown profile 'missing'"
             ),
         ),
     ],
 )
+@pytest.mark.usefixtures("installed_agents")
 def test_a_broken_profile_fails_the_run_that_uses_it(
     broken_config: Path, capsys: pytest.CaptureFixture[str], selector: str, message: str
 ) -> None:
@@ -2968,6 +2987,7 @@ def test_removed_listing_commands_name_their_replacement(
     )
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_profile_named_after_a_removed_command_runs(capsys: pytest.CaptureFixture[str]) -> None:
     path = init_config(cwd=Path.cwd(), env=os.environ)
     path.write_text('version=1\n[profiles.agents]\nagent="codex"\n', encoding="utf-8")
@@ -3026,3 +3046,45 @@ def test_list_overflows_rather_than_cut_sets_below_twenty_cells(
         assert capsys.readouterr().out.splitlines()[1] == (
             f"{long_name}  claude  -        model=claude-opus-5…  global"
         )
+
+
+def test_dry_run_fails_like_the_launch_when_the_agent_is_not_installed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["gemini", "--dry-run", "hi"]) == 127
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "prat: executable 'gemini' was not found\n")
+    assert main(["gemini", "--dry-run", "--json", "hi"]) == 127
+    assert json.loads(capsys.readouterr().out)["error"] == {
+        "code": "executable_not_found",
+        "message": "executable 'gemini' was not found",
+    }
+
+
+@pytest.mark.usefixtures("installed_agents")
+def test_dry_run_prints_the_command_when_the_agent_is_installed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["gemini", "--dry-run", "hi"]) == 0
+    assert capsys.readouterr().out.startswith("command: gemini --output-format json --prompt=hi\n")
+
+
+@pytest.mark.parametrize(("mode", "exit_code"), [(0o755, 0), (0o644, 126)])
+def test_dry_run_finds_the_agent_on_the_path_its_profile_sets(
+    mode: int, exit_code: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bin_dir = tmp_path / "agent-bin"
+    bin_dir.mkdir()
+    (bin_dir / "gemini").write_text("#!/bin/sh\nexit 97\n")
+    (bin_dir / "gemini").chmod(mode)
+    config = tmp_path / "local.toml"
+    config.write_text(
+        f'version=1\n[profiles.local]\nagent="gemini"\nenv = {{ PATH = "{bin_dir}" }}\n',
+        encoding="utf-8",
+    )
+    assert main(["local", "--dry-run", "--config", str(config), "hi"]) == exit_code
+    captured = capsys.readouterr()
+    if exit_code == 0:
+        assert captured.out.startswith("command: gemini --output-format json --prompt=hi\n")
+    else:
+        assert captured.err == "prat: executable 'gemini' cannot be executed\n"

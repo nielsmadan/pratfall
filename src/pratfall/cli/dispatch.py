@@ -3,11 +3,11 @@ import json
 import shlex
 import shutil
 import sys
-from collections.abc import Callable, Mapping
-from contextlib import ExitStack, closing, suppress
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import ExitStack, closing, contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 
 from pratfall.adapters.providers import KEY_AGENTS, OPENROUTER_KEY, UNVERIFIED_COST_AGENTS
 from pratfall.adapters.registry import ADAPTERS, Adapter
@@ -48,7 +48,7 @@ from pratfall.cli.presentation import (
     _StreamDiagnostics,
 )
 from pratfall.cli.shell_completion import _completion_script
-from pratfall.cli.workflow_run import run_workflow
+from pratfall.cli.workflow_run import WorkflowSetup, run_workflow
 from pratfall.codes import INTERNAL_ERROR, SIGNAL_EXIT_BASE, exit_code_for
 from pratfall.config import (
     ConfigFile,
@@ -102,7 +102,13 @@ from pratfall.prompt_templates import (
     bind_run_input,
     render_template,
 )
-from pratfall.runner import ProcessResult, cleanup_process_group, raw_stdout, run
+from pratfall.runner import (
+    ProcessResult,
+    cleanup_process_group,
+    executable_problem,
+    raw_stdout,
+    run,
+)
 from pratfall.schema import prepare_schema
 
 
@@ -184,13 +190,6 @@ def _validate_selected_native_arguments(config: Config, selector: str) -> None:
             _validate_profile_native_arguments(config, selector)
         return
     reject_blocked(config, selector)
-    for step in workflow.steps:
-        try:
-            _validate_selected_native_arguments(config, step.selector)
-        except PratError as error:
-            raise PratError(
-                f"workflow {selector!r} step {step.name!r}: {error}", code=error.code
-            ) from error
 
 
 def _profile_problem(config: Config, name: str) -> PratError | None:
@@ -836,6 +835,76 @@ def _prepare_run(
     return _PreparedRun(resolved, adapter, template, bound, cwd)
 
 
+def _check_executable(executable: str, cwd: Path, environ: Mapping[str, str]) -> None:
+    problem = executable_problem(executable, cwd, environ)
+    if problem is not None:
+        raise PratError(problem.message, code=problem.code)
+
+
+class _BuiltRun(NamedTuple):
+    prepared: _PreparedRun
+    invocation: Invocation
+    prompt: PromptPreview
+
+
+def _build_run(
+    parsed: RunArguments,
+    config: Config,
+    resolved: ResolvedProfile,
+    invocation_cwd: Path,
+    environ: Mapping[str, str],
+    resources: ExitStack,
+) -> _BuiltRun:
+    prepared = _prepare_run(parsed, config, resolved, invocation_cwd, resources)
+    origins = option_origins(config, parsed.selector)
+    env = expand_env(prepared.resolved.options.env or (), origins, environ)
+    _check_provider_key(
+        prepared.resolved,
+        option_origins(config, parsed.selector, parsed.options, option_flags(parsed.options)),
+        _agent_environ(environ, env),
+    )
+    prompt = _run_prompt(parsed, prepared, invocation_cwd, environ)
+    invocation = _with_env(
+        prepared.adapter.build(prepared.resolved, prompt), env, origins, resolved.agent, environ
+    )
+    preview = PromptPreview(
+        prompt,
+        _prompt_limit(prepared.adapter, prepared.resolved),
+        _origin_text(config, resolved.agent.name, "max_prompt", origins.get("max_prompt")),
+    )
+    return _BuiltRun(prepared, invocation, preview)
+
+
+def _step_preparer(
+    config: Config, invocation_cwd: Path, environ: Mapping[str, str]
+) -> Callable[[tuple[str, ...], str | None], None]:
+    def prepare(arguments: tuple[str, ...], text: str | None) -> None:
+        step = _StepRun(text, config.local_digest)
+        parsed = _resolve_run_paths(_with_step(_parse_run(list(arguments)), step), invocation_cwd)
+        _validate_selected_native_arguments(config, parsed.selector)
+        resolved = resolve_profile(
+            config, parsed.selector, parsed.options, option_flags(parsed.options)
+        )
+        with _without_stdin(), ExitStack() as resources:
+            built = _build_run(parsed, config, resolved, invocation_cwd, environ, resources)
+            invocation = built.invocation
+            _check_executable(
+                invocation.argv[0], built.prepared.cwd, _agent_environ(environ, invocation.env)
+            )
+
+    return prepare
+
+
+@contextmanager
+def _without_stdin() -> Iterator[None]:
+    previous = sys.stdin
+    sys.stdin = None
+    try:
+        yield
+    finally:
+        sys.stdin = previous
+
+
 def _check_stdin_context(
     parsed: RunArguments, source: PromptSource | None, *, absent: bool
 ) -> None:
@@ -888,24 +957,6 @@ def _run_prompt(
         )
     prompt = prepend_contexts(parsed.contexts, prompt, invocation_cwd, sys.stdin, limit=limit)
     return edit_prompt(prompt, invocation_cwd, environ, limit) if parsed.edit else prompt
-
-
-def _check_step_environments(
-    config: Config, parsed: RunArguments, environ: Mapping[str, str]
-) -> None:
-    for step in config.workflows[parsed.selector].steps:
-        try:
-            resolved = resolve_profile(config, step.selector)
-        except PratError:
-            continue
-        try:
-            origins = option_origins(config, step.selector)
-            env = expand_env(resolved.options.env or (), origins, environ)
-            _check_provider_key(resolved, origins, _agent_environ(environ, env))
-        except PratError as error:
-            raise PratError(
-                f"workflow {parsed.selector!r} step {step.name!r}: {error}", code=error.code
-            ) from error
 
 
 def _with_env(
@@ -1014,45 +1065,27 @@ def _run_selected(
             if step is None:
                 _config_warnings(_run_warnings(config, parsed), diagnostics)
                 if parsed.selector in config.workflows:
-                    _check_step_environments(config, parsed, environ)
                     diagnostics.close()
-                    return run_workflow(arguments, parsed, config, invocation_cwd, state.stdout)
+                    prepare = _step_preparer(config, invocation_cwd, environ)
+                    setup = WorkflowSetup(config, invocation_cwd, prepare)
+                    return run_workflow(arguments, parsed, setup, state.stdout)
             resolved = resolve_profile(
                 config, parsed.selector, parsed.options, option_flags(parsed.options)
             )
             state.resolved = resolved
-            prepared = _prepare_run(parsed, config, resolved, invocation_cwd, resources)
-            origins = option_origins(config, parsed.selector)
-            env = expand_env(prepared.resolved.options.env or (), origins, environ)
-            _check_provider_key(
-                prepared.resolved,
-                option_origins(
-                    config, parsed.selector, parsed.options, option_flags(parsed.options)
-                ),
-                _agent_environ(environ, env),
-            )
-            prompt = _run_prompt(parsed, prepared, invocation_cwd, environ)
-            invocation = _with_env(
-                prepared.adapter.build(prepared.resolved, prompt),
-                env,
-                origins,
-                resolved.agent,
-                environ,
-            )
+            built = _build_run(parsed, config, resolved, invocation_cwd, environ, resources)
+            prepared, invocation = built.prepared, built.invocation
             if parsed.dry_run:
+                _check_executable(
+                    invocation.argv[0], prepared.cwd, _agent_environ(environ, invocation.env)
+                )
                 _preview(
                     prepared.resolved,
                     invocation,
                     prepared.cwd,
                     state.stdout,
                     json_mode=state.json_mode,
-                    prompt=PromptPreview(
-                        prompt,
-                        _prompt_limit(prepared.adapter, prepared.resolved),
-                        _origin_text(
-                            config, resolved.agent.name, "max_prompt", origins.get("max_prompt")
-                        ),
-                    ),
+                    prompt=built.prompt,
                 )
                 return 0
             status_lines = (
@@ -1176,9 +1209,5 @@ def _step_command(
     except PratError as error:
         return _step_failure(error)
     watch_parent(parent)
-    previous = sys.stdin
-    sys.stdin = None
-    try:
+    with _without_stdin():
         return _run_command(arguments, invocation_cwd, environ, step)
-    finally:
-        sys.stdin = previous

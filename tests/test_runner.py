@@ -25,7 +25,7 @@ from pratfall.models import (
     RawCapture,
     ResultError,
 )
-from pratfall.runner import ProcessResult, RunLimits, raw_stdout, run
+from pratfall.runner import ProcessResult, RunLimits, executable_problem, raw_stdout, run
 
 
 def consumed(result: ProcessResult) -> DecodedOutput:
@@ -601,3 +601,61 @@ def test_no_timeout_never_expires_however_far_the_clock_moves(
     if not timed_out:
         assert result.native_exit_code == 0
         assert raw_stdout(result.capture) == b"done\n"
+
+
+def _executable(path: Path, mode: int = 0o755) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\nexit 0\n")
+    path.chmod(mode)
+    return path
+
+
+def test_executable_problem_finds_an_executable_on_path(tmp_path: Path) -> None:
+    _executable(tmp_path / "bin" / "agent")
+    assert executable_problem("agent", tmp_path, {"PATH": str(tmp_path / "bin")}) is None
+
+
+def test_executable_problem_reports_a_missing_executable(tmp_path: Path) -> None:
+    problem = executable_problem("agent", tmp_path, {"PATH": str(tmp_path / "bin")})
+    assert problem == ResultError("executable_not_found", "executable 'agent' was not found")
+
+
+def test_executable_problem_skips_a_non_executable_match_for_a_later_executable_one(
+    tmp_path: Path,
+) -> None:
+    _executable(tmp_path / "first" / "agent", 0o644)
+    _executable(tmp_path / "second" / "agent")
+    path = f"{tmp_path / 'first'}{os.pathsep}{tmp_path / 'second'}"
+    assert executable_problem("agent", tmp_path, {"PATH": path}) is None
+
+
+def test_executable_problem_reports_a_match_that_cannot_be_executed(tmp_path: Path) -> None:
+    _executable(tmp_path / "bin" / "agent", 0o644)
+    problem = executable_problem("agent", tmp_path, {"PATH": str(tmp_path / "bin")})
+    assert problem == ResultError(
+        "executable_not_executable", "executable 'agent' cannot be executed"
+    )
+
+
+def test_executable_problem_resolves_relative_names_and_path_entries_against_cwd(
+    tmp_path: Path,
+) -> None:
+    run_dir = tmp_path / "run"
+    _executable(run_dir / "tools" / "agent")
+    assert executable_problem("./tools/agent", run_dir, {"PATH": ""}) is None
+    assert executable_problem("agent", run_dir, {"PATH": "tools"}) is None
+    assert executable_problem("./tools/agent", tmp_path, {"PATH": ""}) == ResultError(
+        "executable_not_found", "executable './tools/agent' was not found"
+    )
+
+
+def test_executable_problem_skips_a_path_directory_it_cannot_search(tmp_path: Path) -> None:
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    _executable(tmp_path / "bin" / "agent")
+    locked.chmod(0)
+    try:
+        path = f"{locked}{os.pathsep}{tmp_path / 'bin'}"
+        assert executable_problem("agent", tmp_path, {"PATH": path}) is None
+    finally:
+        locked.chmod(0o755)

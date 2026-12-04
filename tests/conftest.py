@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from pratfall import local_trust
+from pratfall.catalog import AGENTS
 
 
 @pytest.fixture(autouse=True)
@@ -41,9 +42,24 @@ def opencode_one_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return directory
 
 
+@pytest.fixture(scope="session")
+def agent_stubs_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    directory = tmp_path_factory.mktemp("agent-stubs")
+    for name in {agent.command[0] for agent in AGENTS}:
+        stub = directory / name
+        stub.write_text("#!/bin/sh\nexit 97\n")
+        stub.chmod(0o755)
+    return directory
+
+
+@pytest.fixture
+def installed_agents(agent_stubs_bin: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", f"{os.environ['PATH']}{os.pathsep}{agent_stubs_bin}")
+
+
 @pytest.fixture
 def opencode_one_on_path(opencode_one_bin: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PATH", f"{opencode_one_bin}{os.pathsep}{os.defpath}")
+    monkeypatch.setenv("PATH", f"{opencode_one_bin}{os.pathsep}{os.environ['PATH']}")
 
 
 @pytest.fixture

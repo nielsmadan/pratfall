@@ -123,6 +123,7 @@ def test_kilo_environment_override_is_child_only(
 
 
 @pytest.mark.parametrize("json_mode", [False, True])
+@pytest.mark.usefixtures("installed_agents")
 def test_kilo_preview_includes_child_environment(
     capsys: pytest.CaptureFixture[str], json_mode: bool
 ) -> None:

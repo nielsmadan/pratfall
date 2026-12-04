@@ -366,7 +366,10 @@ install agents, log in, or edit native configuration.
 prat cx "review this change" --dry-run
 ```
 
-`--dry-run` reads and validates the prompt, then prints the resolved command without launching it.
+`--dry-run` reads and validates the prompt, checks that the agent's executable is found on the
+`PATH` the run would use (the profile's `env` included), then prints the resolved command without
+launching it. A missing executable fails as the run would, `executable 'gemini' was not found`
+with exit 127, and one that cannot be executed with 126.
 For OpenCode the preview still runs `opencode --version`, because its command depends on the
 installed major version; a probe that fails stops the preview the same way it stops a run.
 For an agent that reads stdin, the text preview ends with a `prompt:` line followed by the stdin
