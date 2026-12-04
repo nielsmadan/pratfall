@@ -1,9 +1,8 @@
 import importlib.util
 import os
-import re
+import shutil
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -44,13 +43,9 @@ def test_project_metadata_rejects_invalid_or_mismatched_version(
         release_workflow.project_metadata(tag, project)
 
 
-def test_workflow_coverage_step_runs_from_a_fresh_directory(tmp_path: Path) -> None:
-    workflow = SCRIPT.parent.parent / ".github/workflows/release.yml"
-    match = re.search(
-        r"      - name: Test with branch coverage\n        run: \|\n((?:          .*\n)+)",
-        workflow.read_text(encoding="utf-8"),
-    )
-    assert match is not None
+@pytest.mark.skipif(shutil.which("just") is None, reason="just is not installed")
+def test_coverage_recipe_runs_from_a_fresh_directory(tmp_path: Path) -> None:
+    justfile = SCRIPT.parent.parent / "Justfile"
     (tmp_path / "tests").mkdir()
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests/test_temporary_directory.py").write_text(
@@ -71,10 +66,10 @@ def test_workflow_coverage_step_runs_from_a_fresh_directory(tmp_path: Path) -> N
         encoding="utf-8",
     )
     uv.chmod(0o755)
-    environment = dict(os.environ, PATH=f"{commands}{os.pathsep}{os.defpath}")
+    environment = dict(os.environ, PATH=f"{commands}{os.pathsep}{os.environ['PATH']}")
     environment.pop("PYTEST_ADDOPTS", None)
     completed = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", textwrap.dedent(match[1])],
+        ["just", "--justfile", str(justfile), "--working-directory", str(tmp_path), "coverage"],
         cwd=tmp_path,
         env=environment,
         text=True,
@@ -83,6 +78,7 @@ def test_workflow_coverage_step_runs_from_a_fresh_directory(tmp_path: Path) -> N
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "1 passed" in completed.stdout
-    results = list((tmp_path / ".cache/release/pytest").glob("*/result"))
+    assert (tmp_path / "coverage.xml").is_file()
+    results = list((tmp_path / ".cache/pytest").glob("*/result"))
     assert results
     assert all(path.read_text(encoding="utf-8") == "passed" for path in results)

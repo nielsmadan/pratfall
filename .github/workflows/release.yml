@@ -74,46 +74,21 @@ jobs:
             "$RELEASE_TAG" pyproject.toml >> "$GITHUB_OUTPUT"
           echo "VERSION=${RELEASE_TAG#v}" >> "$GITHUB_ENV"
 
+      - uses: extractions/setup-just@v4.0.0
+        with:
+          just-version: "1.58.0"
       - run: uv sync --all-groups --frozen
-      - run: uv run ruff check
-      - run: uv run ruff format --check
-      - run: uv run pylint src/pratfall
-      - run: uv run mypy
+      - name: Static checks
+        run: just --justfile ../Justfile --working-directory . check-static
       - name: Test with branch coverage
-        run: |
-          mkdir -p .cache/release
-          uv run pytest tests/ scripts/ -q --cov --cov-branch \
-            --cov-report=term-missing --cov-fail-under=80 \
-            --basetemp=.cache/release/pytest
-      - name: Build sdist then wheel from sdist
-        run: |
-          rm -rf dist build
-          uv build --sdist
-          uv build --wheel "dist/pratfall-${VERSION}.tar.gz"
-          test -f "dist/pratfall-${VERSION}.tar.gz"
-          test -f "dist/pratfall-${VERSION}-py3-none-any.whl"
-
-      - name: QA isolated wheel and sdist installs offline
+        run: just --justfile ../Justfile --working-directory . coverage
+      - name: Build and QA isolated wheel and sdist installs offline
+        run: just --justfile ../Justfile --working-directory . check-dist "$RELEASE_COMMIT"
+      - name: Stage distributions and installed-package QA report
         run: |
           mkdir -p .cache/release/bundle/dist
           cp dist/* .cache/release/bundle/dist/
-          uv venv --python 3.13 .cache/release/env-wheel
-          uv pip install --offline --no-deps \
-            --python .cache/release/env-wheel/bin/python \
-            "dist/pratfall-${VERSION}-py3-none-any.whl"
-          uv venv --python 3.13 .cache/release/env-sdist
-          uv pip install --offline --no-deps \
-            --python .cache/release/env-sdist/bin/python \
-            "dist/pratfall-${VERSION}.tar.gz"
-          uv run python scripts/qa_installed.py \
-            --prat .cache/release/env-wheel/bin/prat \
-            --sdist-prat .cache/release/env-sdist/bin/prat \
-            --wheel "dist/pratfall-${VERSION}-py3-none-any.whl" \
-            --sdist "dist/pratfall-${VERSION}.tar.gz" \
-            --expected-version "$VERSION" \
-            --base-revision "$RELEASE_COMMIT" \
-            --work-dir .cache/release/installed-qa \
-            --output .cache/release/bundle/qa-installed.json
+          cp .cache/release/qa-installed.json .cache/release/bundle/qa-installed.json
 
       - name: Compute source checksum and generate release notes
         run: |

@@ -30,8 +30,10 @@ check-static` is the same lint, cycle and type pass without the suite, so automa
 `just coverage` executes the tests once rather than twice. `just setup` installs project
 dependencies and repository hooks; it does not install `prat` globally. The pre-push hook runs `just
 check-static`, `just coverage` and `just build` through `curtains run`, so pushing needs `curtains`
-on `PATH` and lets `just release` skip checks the push already passed. Local tool installation is an
-explicit `just install` action.
+on `PATH` and lets `just release` skip checks the push already passed. `just check-dist` installs
+the built wheel and sdist offline and runs the installed-command QA; CI and the release workflow
+both run it. `just render-formula` renders and syntax-checks the Homebrew formula; only CI runs it.
+Local tool installation is an explicit `just install` action.
 
 ## Architecture
 

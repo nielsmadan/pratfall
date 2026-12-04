@@ -67,10 +67,14 @@ The workflow's verification job runs without write credentials. The
 puts `curtains` on `PATH`, and `curtains ci validate-tag` requires an annotated tag whose commit is
 contained in fetched `origin/main`; tag pushes must also match the push-event commit. It
 checks out the resolved commit into `release-source`, validates the semantic tag against that source's
-project version, and enforces Ruff, formatting, import-cycle, strict mypy and branch-coverage checks.
+project version, and enforces Ruff, formatting, import-cycle, strict mypy and branch-coverage checks
+through `just check-static` and `just coverage`.
 
-It builds the sdist and then the wheel from that sdist, installs both in isolated environments,
-and runs [offline installed-package scenarios](../scripts/qa_installed.py). The QA report,
+`just check-dist` builds the sdist and then the wheel from that sdist, installs both in isolated
+environments, and runs [offline installed-package scenarios](../scripts/qa_installed.py). Every
+push runs the same recipes in CI, along with `just render-formula`, which renders the Homebrew
+formula from `HEAD` into `dist/formula/pratfall.rb` and syntax-checks it; the release job calls the
+workflow checkout's recipes against `release-source`. The QA report,
 distributions, source checksum and release notes are saved as one workflow artifact. The notes
 are the version's `CHANGELOG.md` entry as tagged (`curtains ci notes`) plus a compare link.
 

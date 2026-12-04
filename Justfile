@@ -36,8 +36,10 @@ doctor:
 test:
     @uv run pytest tests/ scripts/ -q
 
+# Run the suite with branch coverage against pyproject's fail_under, writing coverage.xml.
 coverage:
-    @uv run pytest --cov --cov-report=term-missing --cov-report=html -q
+    @mkdir -p .cache
+    @uv run pytest tests/ scripts/ -q --cov --cov-report=term-missing --cov-report=html --cov-report=xml --basetemp=.cache/pytest
 
 lint:
     @uv run ruff check
@@ -64,6 +66,60 @@ build:
     @rm -rf dist build
     @uv build --sdist
     @uv build --wheel dist/pratfall-*.tar.gz
+
+# Build, install the wheel and sdist offline into fresh environments and run the installed-command QA.
+check-dist base_revision="": build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(uv version --short)
+    base_revision={{quote(base_revision)}}
+    base_revision=${base_revision:-$(git rev-parse HEAD)}
+    wheel="dist/pratfall-${version}-py3-none-any.whl"
+    sdist="dist/pratfall-${version}.tar.gz"
+    for archive in "$wheel" "$sdist"; do
+        if [ ! -f "$archive" ]; then
+            echo "check-dist: $archive was not built" >&2
+            exit 1
+        fi
+    done
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    mkdir -p .cache/release
+    uv venv --quiet --python 3.13 "$work/env-wheel"
+    uv pip install --quiet --offline --no-deps --python "$work/env-wheel/bin/python" "$wheel"
+    uv venv --quiet --python 3.13 "$work/env-sdist"
+    uv pip install --quiet --offline --no-deps --python "$work/env-sdist/bin/python" "$sdist"
+    uv run python {{quote(justfile_directory() / "scripts" / "qa_installed.py")}} \
+        --prat "$work/env-wheel/bin/prat" \
+        --sdist-prat "$work/env-sdist/bin/prat" \
+        --wheel "$wheel" \
+        --sdist "$sdist" \
+        --expected-version "$version" \
+        --base-revision "$base_revision" \
+        --work-dir "$work/installed-qa" \
+        --output .cache/release/qa-installed.json
+
+# Render dist/formula/pratfall.rb from HEAD's source archive and syntax-check it.
+render-formula:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name=pratfall
+    formula="dist/formula/$name.rb"
+    mkdir -p dist/formula
+    rm -f "$formula"
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    version=$(uv version --short)
+    archive="$PWD/dist/formula/$name-$version.tar.gz"
+    git archive --format=tar.gz --prefix="$name-$version/" -o "$archive" HEAD
+    sha256=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$archive")
+    python3 {{quote(justfile_directory() / "scripts" / "render_formula.py")}} "$version" "$sha256" "$work/$name.rb" > /dev/null
+    awk -v url="file://$archive" -v version="$version" '
+        /^  url / && !found { print "  url \"" url "\""; print "  version \"" version "\""; found = 1; next }
+        { print }
+        END { if (!found) { print "render-formula: no url line in the rendered formula" > "/dev/stderr"; exit 1 } }
+    ' "$work/$name.rb" > "$formula"
+    ruby -c "$formula"
 
 install:
     @uv tool install --reinstall --force .
