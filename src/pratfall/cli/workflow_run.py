@@ -20,6 +20,7 @@ from pratfall.cli.parsing import (
     option_flags,
 )
 from pratfall.cli.presentation import (
+    PreviewParts,
     _emit_result,
     _emit_stdout,
     _escape_controls,
@@ -66,7 +67,7 @@ LAUNCHER: tuple[str, ...] = (sys.executable, "-P", "-m", "pratfall", "__step")
 class WorkflowSetup(NamedTuple):
     config: Config
     invocation_cwd: Path
-    prepare_step: Callable[[tuple[str, ...], str | None], None]
+    prepare_step: Callable[[tuple[str, ...], str | None], PreviewParts]
 
 
 def run_workflow(
@@ -94,7 +95,7 @@ def _run_workflow(
     name = parsed.selector
     try:
         prepared = _prepare(arguments, parsed, config, invocation_cwd)
-        problems = _step_problems(prepared, config, setup.prepare_step)
+        previews, problems = _prepared_steps(prepared, config, setup.prepare_step)
     except InputInterrupted as error:
         exit_code = SIGNAL_EXIT_BASE + error.signum
         payload = early_result(name, "interrupted", INTERRUPTED, exit_code, str(error))
@@ -105,7 +106,7 @@ def _run_workflow(
     if problems:
         return _emit_cannot_start(name, prepared.workflow, problems, latch, json_mode=parsed.json)
     if parsed.dry_run:
-        _emit_dry_run(prepared, latch, json_mode=parsed.json)
+        _emit_dry_run(prepared, previews, latch, json_mode=parsed.json)
         return 0
     started = time.monotonic()
     supervised = supervise(prepared, launcher, invocation_cwd)
@@ -264,26 +265,27 @@ def _emit_early(payload: dict[str, object], latch: _StdoutLatch, *, json_mode: b
     return cast(int, payload["exit_code"])
 
 
-def _step_problems(
+def _prepared_steps(
     prepared: PreparedWorkflow,
     config: Config,
-    prepare_step: Callable[[tuple[str, ...], str | None], None],
-) -> list[tuple[WorkflowStep, PratError]]:
+    prepare_step: Callable[[tuple[str, ...], str | None], PreviewParts],
+) -> tuple[dict[str, PreviewParts], list[tuple[WorkflowStep, PratError]]]:
+    previews: dict[str, PreviewParts] = {}
     problems: list[tuple[WorkflowStep, PratError]] = []
     for step in prepared.workflow.steps:
         try:
             reject_blocked(config, step.selector)
-            _prepare_step(prepared, step, prepare_step)
+            previews[step.name] = _prepare_step(prepared, step, prepare_step)
         except PratError as error:
             problems.append((step, error))
-    return problems
+    return previews, problems
 
 
 def _prepare_step(
     prepared: PreparedWorkflow,
     step: WorkflowStep,
-    prepare_step: Callable[[tuple[str, ...], str | None], None],
-) -> None:
+    prepare_step: Callable[[tuple[str, ...], str | None], PreviewParts],
+) -> PreviewParts:
     outputs = {entry.name: f"<output of {entry.name}>" for entry in prepared.workflow.steps}
     prompt = prepared.prompts[step.selector]
     item = None if step.each is None else f"<item of {step.each}>"
@@ -298,7 +300,7 @@ def _prepare_step(
     problem = input_problem(step, prompt, text, outputs, item, limit=prepared.prompt_limit)
     if problem is not None:
         raise PratError(problem, code=INVALID_ARGUMENTS)
-    prepare_step(arguments, text)
+    return prepare_step(arguments, text)
 
 
 def _emit_cannot_start(
@@ -344,15 +346,35 @@ def _step_parameters(prepared: PreparedWorkflow, step: WorkflowStep) -> dict[str
     return step_parameters(step, prepared.prompts[step.selector], prepared.values)
 
 
-def _emit_dry_run(prepared: PreparedWorkflow, latch: _StdoutLatch, *, json_mode: bool) -> None:
+def _emit_dry_run(
+    prepared: PreparedWorkflow,
+    previews: Mapping[str, PreviewParts],
+    latch: _StdoutLatch,
+    *,
+    json_mode: bool,
+) -> None:
     if json_mode:
-        _emit_stdout(json.dumps(_dry_run_payload(prepared), ensure_ascii=False), latch)
+        _emit_stdout(json.dumps(_dry_run_payload(prepared, previews), ensure_ascii=False), latch)
         return
-    lines = (_dry_run_line(prepared, step) for step in prepared.workflow.steps)
-    _emit_stdout("\n".join(lines), latch)
+    blocks = (
+        _dry_run_block(_dry_run_line(prepared, step), previews[step.name])
+        for step in prepared.workflow.steps
+    )
+    _emit_stdout("\n\n".join(blocks), latch)
 
 
-def _dry_run_payload(prepared: PreparedWorkflow) -> dict[str, object]:
+def _dry_run_block(line: str, preview: PreviewParts) -> str:
+    stdin = [_indented("prompt:", 2), _indented(preview.stdin, 4)] if preview.stdin else []
+    return "\n".join([line, *(_indented(text, 2) for text in preview.lines), *stdin])
+
+
+def _indented(text: str, width: int) -> str:
+    return "\n".join(" " * width + line if line else "" for line in text.split("\n"))
+
+
+def _dry_run_payload(
+    prepared: PreparedWorkflow, previews: Mapping[str, PreviewParts]
+) -> dict[str, object]:
     return {
         "schema_version": 1,
         "workflow": prepared.name,
@@ -372,6 +394,7 @@ def _dry_run_payload(prepared: PreparedWorkflow) -> dict[str, object]:
                 "max_items": None if step.each is None else step.max_items,
                 "overflow": None if step.each is None else step.overflow,
                 "parameters": _step_parameters(prepared, step),
+                "invocation": previews[step.name].payload,
             }
             for step in prepared.workflow.steps
         ],

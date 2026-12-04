@@ -330,10 +330,20 @@ for the fields. Usage and cost are the sums of the steps that report them.
 
 ## Preview a workflow
 
-`--dry-run` resolves parameters and prints each step's profile, `after`, input mode, bindings and
-the parameters it receives, without launching an agent. An `each` step also shows `each=`,
-`split=` and `max_parallel=` always, `as=` when set, and `max_items=` and `overflow=truncate` when
-they differ from the defaults. The items do not exist yet, so nothing is split:
+`--dry-run` resolves parameters and prints, for each step, a line with its profile, `after`, input
+mode, bindings and the parameters it receives, followed by the block that `prat PROFILE --dry-run`
+would print for that step: `command:`, `cwd:`, `timeout:`, `max_prompt:`, `fast:`, `stdin:` and,
+for an agent that reads stdin, `prompt:` with the prompt text. The block is indented two spaces
+and the prompt four, with a blank line between steps. No agent is launched; an OpenCode
+step still runs `opencode --version`, as a single dry run does.
+
+Output that does not exist yet appears as a marker: `<output of STEP>` for an upstream step's
+output, including a `bind` value, and `<item of STEP>` for an `each` item. A step that comes after
+several steps shows the real join, with a `## STEP` heading and a marker for each one, as if every
+upstream output were non-empty. Parameters are filled with their values, a first step gets the
+real input, and a step with `input = "none"` gets none. An `each` step is shown once, with the item
+marker, and its line also shows `each=`, `split=` and `max_parallel=` always, `as=` when set, and
+`max_items=` and `overflow=truncate` when they differ from the defaults:
 
 ```sh
 prat write "tide pools" --dry-run
@@ -341,16 +351,62 @@ prat write "tide pools" --dry-run
 
 ```text
 draft: profile=draft after=none input=upstream parameters=topic="tide pools"
+  command: claude -p --output-format json
+  cwd: /home/u/repo
+  timeout: 3600s
+  max_prompt: 4 MiB (built-in default)
+  fast: native
+  stdin: 36 bytes
+  prompt:
+    Write a short summary of tide pools.
+
 critique: profile=critique after=draft input=upstream
+  command: codex exec --json -
+  cwd: /home/u/repo
+  timeout: 3600s
+  max_prompt: 4 MiB (built-in default)
+  fast: native
+  stdin: 57 bytes
+  prompt:
+    List factual errors in the text above.
+
+    <output of draft>
+
 polish: profile=polish after=draft input=upstream
+  command: gemini --output-format json '--prompt=Rewrite the text above for clarity.
+
+  <output of draft>'
+  cwd: /home/u/repo
+  timeout: 3600s
+  max_prompt: 1 MiB (Gemini takes the prompt as an argument)
+  fast: native
+  stdin: 0 bytes
+
 merge: profile=merge after=critique,polish input=upstream
+  command: claude -p --output-format json
+  cwd: /home/u/repo
+  timeout: 3600s
+  max_prompt: 4 MiB (built-in default)
+  fast: native
+  stdin: 123 bytes
+  prompt:
+    Combine the critique and the rewrite into one final text.
+
+    ## critique
+
+    <output of critique>
+
+    ## polish
+
+    <output of polish>
 ```
 
 Before a real run, and for `--dry-run`, Prat checks the flags, the parameters, each step's
 timeout, the working directory and the base input, then runs the [checks before the first
-launch](#failure-and-interruption) on every step. A dry run that passes means the real run would
-launch its first step. It does not check that an agent is authenticated or that outputs will fit
-the prompt limit; those fail when the step runs.
+launch](#failure-and-interruption) on every step; the preview prints only when they pass. A dry
+run that passes means the real run would launch its first step. It does not check that an agent is
+authenticated or that real outputs will fit a step's prompt limit, since the markers stand in for
+them; those fail when the step runs.
 
 ## Allowed flags
 

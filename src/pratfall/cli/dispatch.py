@@ -29,6 +29,7 @@ from pratfall.cli.parsing import (
     unrecognized_argument,
 )
 from pratfall.cli.presentation import (
+    PreviewParts,
     PromptPreview,
     _config_warnings,
     _Diagnostics,
@@ -46,6 +47,7 @@ from pratfall.cli.presentation import (
     _stdout_is_tty,
     _StdoutLatch,
     _StreamDiagnostics,
+    preview_parts,
 )
 from pratfall.cli.shell_completion import _completion_script
 from pratfall.cli.workflow_run import WorkflowSetup, run_workflow
@@ -877,8 +879,8 @@ def _build_run(
 
 def _step_preparer(
     config: Config, invocation_cwd: Path, environ: Mapping[str, str]
-) -> Callable[[tuple[str, ...], str | None], None]:
-    def prepare(arguments: tuple[str, ...], text: str | None) -> None:
+) -> Callable[[tuple[str, ...], str | None], PreviewParts]:
+    def prepare(arguments: tuple[str, ...], text: str | None) -> PreviewParts:
         step = _StepRun(text, config.local_digest)
         parsed = _resolve_run_paths(_with_step(_parse_run(list(arguments)), step), invocation_cwd)
         _validate_selected_native_arguments(config, parsed.selector)
@@ -890,6 +892,9 @@ def _step_preparer(
             invocation = built.invocation
             _check_executable(
                 invocation.argv[0], built.prepared.cwd, _agent_environ(environ, invocation.env)
+            )
+            return preview_parts(
+                built.prepared.resolved, invocation, built.prepared.cwd, built.prompt
             )
 
     return prepare

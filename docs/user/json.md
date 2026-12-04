@@ -209,11 +209,29 @@ With `--dry-run --json` the preview is:
       "max_parallel": null,
       "max_items": null,
       "overflow": null,
-      "parameters": {"topic": "tide pools"}
+      "parameters": {"topic": "tide pools"},
+      "invocation": {
+        "schema_version": 1,
+        "dry_run": true,
+        "agent": "claude",
+        "profile": "draft",
+        "model": null,
+        "fast": null,
+        "argv": ["claude", "-p", "--output-format", "json"],
+        "cwd": "/home/u/repo",
+        "timeout": 3600.0,
+        "max_prompt": 4194304,
+        "stdin_bytes": 36,
+        "prompt": "Write a short summary of tide pools."
+      }
     }
   ]
 }
 ```
+
+Each step's `invocation` is the object `prat PROFILE --dry-run --json` prints for that step, with
+the same keys, `prompt` included. Output that does not exist yet appears as `<output of STEP>` and
+`<item of STEP>` markers, as in the [text preview](workflows.md#preview-a-workflow).
 
 A flag value that fails to parse, such as `--timeout abc`, is rejected before the selector is
 known to be a workflow, so that error uses the plain run shape.
@@ -223,7 +241,7 @@ each with `name`, `profile`, `after`, `input`, `bind`, `each`, `split`, `as`, `m
 `max_items` and `overflow`. `each` and `as` are null when unset, and `split`, `max_parallel`,
 `max_items` and `overflow` are null without `each`; with `each` they hold the effective values
 (`max_parallel` 64 for `"all"`, `max_items` 4096 and `overflow` `"error"` by default). The dry-run
-steps carry the same keys.
+steps carry the same keys, plus `invocation`.
 
 ## Errors and partial results
 

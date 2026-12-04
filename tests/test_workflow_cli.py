@@ -701,14 +701,53 @@ def test_long_stderr_lines_are_split_at_the_relay_cap(
     assert "[a] 01234567\n[a] 89abcdef\n[a] XY\n" in err
 
 
-def test_dry_run_text_lists_each_step(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def claude_block(tmp_path: Path, prompt: str) -> str:
+    command = shlex.join(
+        [sys.executable, str(tmp_path / "claude_fake.py"), "-p", "--output-format", "json"]
+    )
+    body = "\n".join(f"    {line}" if line else "" for line in prompt.split("\n"))
+    return (
+        f"  command: {command}\n  cwd: {tmp_path}\n  timeout: 3600s\n"
+        "  max_prompt: 4 MiB (built-in default)\n  fast: native\n"
+        f"  stdin: {len(prompt.encode())} bytes\n  prompt:\n{body}\n"
+    )
+
+
+def step_lines(output: str) -> list[str]:
+    return [line for line in output.splitlines() if line and not line.startswith(" ")]
+
+
+def test_dry_run_text_shows_each_step_with_its_invocation_and_prompt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     config = dry_run_config(tmp_path)
     assert main(["tidy", "src", "--dry-run", "--config", str(config)]) == 0
+    log = tmp_path / "calls.log"
     assert capsys.readouterr().out == (
         'clean: profile=remove-empty after=none input=upstream parameters=folder="src"\n'
-        "pack: profile=compress after=clean input=upstream\n"
-        "check: profile=verify after=clean,pack input=none bind=report:pack\n"
+        + claude_block(tmp_path, f"@log {log}\nRemove empty files in src")
+        + "\npack: profile=compress after=clean input=upstream\n"
+        + claude_block(tmp_path, "Compress <output of clean>")
+        + "\ncheck: profile=verify after=clean,pack input=none bind=report:pack\n"
+        + claude_block(tmp_path, "Verify <output of pack>")
     )
+    assert not log.exists()
+
+
+def test_dry_run_shows_a_join_of_several_upstream_steps_with_markers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"left": "L $input", "right": "R $input", "merge": "Merge:\n\n$input"},
+        "[workflows.join]\nsteps = [\n"
+        '  {name="a", profile="left"},\n'
+        '  {name="b", profile="right", after=[]},\n'
+        '  {name="both", profile="merge", after=["a", "b"]},\n]\n',
+    )
+    assert main(["join", "topic", "--dry-run", "--json", "--config", str(config)]) == 0
+    invocation = cast(dict[str, object], steps_of(json_result(capsys))[2]["invocation"])
+    assert invocation["prompt"] == "Merge:\n\n## a\n\n<output of a>\n\n## b\n\n<output of b>"
 
 
 def test_dry_run_json_matches_contract(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -716,7 +755,21 @@ def test_dry_run_json_matches_contract(tmp_path: Path, capsys: pytest.CaptureFix
     assert (
         main(["tidy", "--param", "folder=src", "--dry-run", "--json", "--config", str(config)]) == 0
     )
-    assert json_result(capsys) == {
+    result = json_result(capsys)
+    invocations = [cast(dict[str, object], step.pop("invocation")) for step in steps_of(result)]
+    assert [(entry["agent"], entry["prompt"]) for entry in invocations] == [
+        ("claude", f"@log {tmp_path / 'calls.log'}\nRemove empty files in src"),
+        ("claude", "Compress <output of clean>"),
+        ("claude", "Verify <output of pack>"),
+    ]
+    assert invocations[1]["argv"] == [
+        sys.executable,
+        str(tmp_path / "claude_fake.py"),
+        "-p",
+        "--output-format",
+        "json",
+    ]
+    assert result == {
         "schema_version": 1,
         "workflow": "tidy",
         "dry_run": True,
@@ -2151,9 +2204,12 @@ def test_dry_run_text_shows_each_keys(tmp_path: Path, capsys: pytest.CaptureFixt
     assert main(["fan", "src", "--dry-run", "--config", str(config)]) == 0
     assert capsys.readouterr().out == (
         "l: profile=items after=none input=upstream\n"
-        "w: profile=work after=l input=upstream each=l split=json as=name max_parallel=2"
+        + claude_block(tmp_path, "List")
+        + "\nw: profile=work after=l input=upstream each=l split=json as=name max_parallel=2"
         ' parameters=folder="src"\n'
-        "e: profile=echo after=l input=upstream each=l split=lines max_parallel=4\n"
+        + claude_block(tmp_path, "Do <item of l> for src")
+        + "\ne: profile=echo after=l input=upstream each=l split=lines max_parallel=4\n"
+        + claude_block(tmp_path, "E: <item of l>")
     )
 
 
@@ -2182,6 +2238,7 @@ def test_dry_run_json_shows_each_keys(tmp_path: Path, capsys: pytest.CaptureFixt
         "max_items",
         "overflow",
         "parameters",
+        "invocation",
     ]
     assert steps[1]["parameters"] == {"folder": "src"}
     assert [(step["max_items"], step["overflow"]) for step in steps] == [
@@ -2204,12 +2261,14 @@ def test_dry_run_shows_item_limits_in_text_and_json(
         '  {name="e", profile="work", after=["l"], each="l", max_items=9},\n]\n',
     )
     assert main(["fan", "--dry-run", "--config", str(config)]) == 0
-    assert capsys.readouterr().out == (
-        "l: profile=items after=none input=upstream\n"
-        "w: profile=work after=l input=upstream each=l split=lines max_parallel=64"
-        " max_items=7 overflow=truncate\n"
-        "e: profile=work after=l input=upstream each=l split=lines max_parallel=4 max_items=9\n"
-    )
+    assert step_lines(capsys.readouterr().out) == [
+        "l: profile=items after=none input=upstream",
+        (
+            "w: profile=work after=l input=upstream each=l split=lines max_parallel=64"
+            " max_items=7 overflow=truncate"
+        ),
+        "e: profile=work after=l input=upstream each=l split=lines max_parallel=4 max_items=9",
+    ]
     assert main(["fan", "--dry-run", "--json", "--config", str(config)]) == 0
     steps = steps_of(json_result(capsys))
     assert [(step["max_parallel"], step["max_items"], step["overflow"]) for step in steps] == [
@@ -2749,6 +2808,61 @@ def test_the_executable_resolves_on_the_path_the_step_profile_sets(
         else "prat: workflow 'audit' cannot start: step 'summarize': "
         "executable 'gemini' cannot be executed\n"
     )
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_first_step_prompt_over_its_agents_limit_cannot_start(
+    extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {},
+        '[profiles.wide]\nagent="gemini"\nprompt="$input"\n'
+        f'[agents.gemini]\ncommand=["{sys.executable}"]\n'
+        '[workflows.big]\nsteps = [{name="g", profile="wide"}]\n',
+    )
+    text = "x" * 2_000_000
+    assert main(["big", "--prompt", text, "--config", str(config), *extra]) == 2
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (
+        "",
+        (
+            "prat: workflow 'big' cannot start: step 'g': prompt is 2000000 bytes; the limit "
+            "for Gemini is 1048576 (1 MiB); Gemini takes the prompt as an argument\n"
+        ),
+    )
+
+
+def test_dry_run_indents_a_multi_line_argument_prompt_under_its_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"first": "First $input"},
+        '[profiles.polish]\nagent="gemini"\nprompt="Polish:\\n\\n$input"\n'
+        f'[agents.gemini]\ncommand=["{sys.executable}"]\n'
+        '[workflows.two]\nsteps = [{name="a", profile="first"}, {name="b", profile="polish"}]\n',
+    )
+    assert main(["two", "x", "--dry-run", "--config", str(config)]) == 0
+    output = capsys.readouterr().out
+    assert step_lines(output) == [
+        "a: profile=first after=none input=upstream",
+        "b: profile=polish after=a input=upstream",
+    ]
+    assert (
+        f"  command: {shlex.quote(sys.executable)} --output-format json '--prompt=Polish:\n\n  <output of a>'\n"
+        in output
+    )
+
+
+def test_dry_run_shows_extra_material_and_stdin_together_in_the_first_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = chain_config(tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"NOTES\ndiff\n")))
+    assert main(["chain", "-f", "-", "--dry-run", "--json", "--config", str(config)]) == 0
+    invocation = cast(dict[str, object], steps_of(json_result(capsys))[0]["invocation"])
+    assert invocation["prompt"] == "first: NOTES\ndiff\n"
 
 
 def test_a_blocked_step_without_input_reports_its_own_problem(

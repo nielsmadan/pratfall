@@ -315,15 +315,15 @@ class PromptPreview(NamedTuple):
     limit_origin: str
 
 
-def _preview(
-    resolved: ResolvedProfile,
-    invocation: Invocation,
-    cwd: Path,
-    latch: _StdoutLatch,
-    *,
-    json_mode: bool,
-    prompt: PromptPreview,
-) -> None:
+class PreviewParts(NamedTuple):
+    payload: dict[str, object]
+    lines: list[str]
+    stdin: str
+
+
+def preview_parts(
+    resolved: ResolvedProfile, invocation: Invocation, cwd: Path, prompt: PromptPreview
+) -> PreviewParts:
     argv = list(invocation.argv)
     schema = resolved.prepared_schema
     if schema is not None and schema.path is not None:
@@ -351,33 +351,42 @@ def _preview(
     if transport is not None:
         payload["schema"] = resolved.options.schema
         payload["schema_transport"] = transport
-    if json_mode:
-        _emit_stdout(json.dumps(payload, ensure_ascii=False), latch)
-        return
     fast = "native" if resolved.options.fast is None else str(resolved.options.fast).lower()
     command = (
         ["env", *(f"{key}={value}" for key, value in public_env), *argv] if public_env else argv
     )
-    _emit_stdout(
-        "\n".join(
-            (
-                f"command: {shlex.join(command)}",
-                *([f"env: {', '.join(invocation.private_env)}"] if invocation.private_env else []),
-                *(
-                    [f"schema: {resolved.options.schema} ({_SCHEMA_TRANSPORT_TEXT[transport]})"]
-                    if transport is not None
-                    else []
-                ),
-                f"cwd: {cwd}",
-                f"timeout: {_timeout_text(resolved.options.timeout)}",
-                f"max_prompt: {_max_prompt_text(prompt.limit, prompt.limit_origin)}",
-                f"fast: {fast}",
-                f"stdin: {len(invocation.stdin)} bytes",
-                *(["prompt:", invocation.stdin.decode("utf-8")] if invocation.stdin else []),
-            )
+    lines = [
+        f"command: {shlex.join(command)}",
+        *([f"env: {', '.join(invocation.private_env)}"] if invocation.private_env else []),
+        *(
+            [f"schema: {resolved.options.schema} ({_SCHEMA_TRANSPORT_TEXT[transport]})"]
+            if transport is not None
+            else []
         ),
-        latch,
-    )
+        f"cwd: {cwd}",
+        f"timeout: {_timeout_text(resolved.options.timeout)}",
+        f"max_prompt: {_max_prompt_text(prompt.limit, prompt.limit_origin)}",
+        f"fast: {fast}",
+        f"stdin: {len(invocation.stdin)} bytes",
+    ]
+    return PreviewParts(payload, lines, invocation.stdin.decode("utf-8"))
+
+
+def _preview(
+    resolved: ResolvedProfile,
+    invocation: Invocation,
+    cwd: Path,
+    latch: _StdoutLatch,
+    *,
+    json_mode: bool,
+    prompt: PromptPreview,
+) -> None:
+    parts = preview_parts(resolved, invocation, cwd, prompt)
+    if json_mode:
+        _emit_stdout(json.dumps(parts.payload, ensure_ascii=False), latch)
+        return
+    stdin = ["prompt:", parts.stdin] if parts.stdin else []
+    _emit_stdout("\n".join([*parts.lines, *stdin]), latch)
 
 
 def _emit_stdout(text: str, latch: _StdoutLatch) -> None:

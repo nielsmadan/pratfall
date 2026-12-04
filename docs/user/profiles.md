@@ -612,6 +612,11 @@ before any step launched, such as a step whose profile `env` names an unset vari
 workflow JSON result with every step `skipped` and a `problems` list, not the plain run shape, and
 are reported for every failing step instead of the first.
 
+A workflow's `--dry-run` text now follows each step line with that step's own dry-run block
+(`command:`, `cwd:`, `prompt:` and the rest), indented, with a blank line between steps; a script
+that reads the step lines should take only the lines that are not indented. Its JSON steps gain
+`invocation`, the step's single-run dry-run object.
+
 A collision reports `FILE: profiles.NAME is shadowed by the built-in agent 'NAME'; rename it`,
 naming `the alias 'NAME' of the built-in agent 'AGENT'` or `the command 'NAME'` instead where that
 applies, and `workflows.NAME` for a workflow. Templates have their own names and never collide.
