@@ -15,7 +15,7 @@ just demo          # replays the saved take into assets/demo.gif, free and repea
 `just demo-record` runs `record.sh`. It extracts the commands typed in `demo.tape` (the
 `` Type `...` `` lines between `# commands:begin` and `# commands:end`) and runs them verbatim in
 `zsh` inside `$TMPDIR/pratfall-demo/scene/crime-scene`, a fresh clone of `HEAD`, which the
-tape's prompt names. The clone's sparse checkout hides `docs/demo/` and the GIF, so agents cannot
+tape's prompt names. The clone's sparse checkout hides `demo/` and the GIF, so agents cannot
 read the plot or earlier answers, and its git identity is `claude`, so the planted commit names its
 author. An untracked, git-excluded `.pratfile` there raises the timeout to 900 seconds and sets
 every stage's effort to `low`, so the tape shows `--effort` only once. Each `prat` stage's output

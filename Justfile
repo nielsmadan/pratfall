@@ -135,9 +135,9 @@ uninstall:
 clean:
     @rm -rf dist build .pytest_cache htmlcov .coverage coverage.xml
 
-# Run the demo's commands with real agents and save their output to docs/demo/takes
+# Run the demo's commands with real agents and save their output to demo/takes
 demo-record:
-    docs/demo/record.sh
+    demo/record.sh
 
 # Render assets/demo.gif by replaying the take saved by demo-record
 demo:
@@ -145,17 +145,17 @@ demo:
     set -euo pipefail
     command -v vhs >/dev/null || { echo "install vhs first"; exit 1; }
     [ -x /usr/bin/jq ] || { echo "the replay needs /usr/bin/jq (macOS 15 or later)"; exit 1; }
-    [ -f docs/demo/takes/script.sha256 ] || { echo "no take recorded; run just demo-record first"; exit 1; }
-    script=$(sed -n '/^# commands:begin$/,/^# commands:end$/p' docs/demo/demo.tape |
+    [ -f demo/takes/script.sha256 ] || { echo "no take recorded; run just demo-record first"; exit 1; }
+    script=$(sed -n '/^# commands:begin$/,/^# commands:end$/p' demo/demo.tape |
         sed -n 's/^Type `\(.*\)`$/\1/p')
-    [ "$(printf '%s' "$script" | shasum -a 256 | cut -c1-64)" = "$(cat docs/demo/takes/script.sha256)" ] ||
+    [ "$(printf '%s' "$script" | shasum -a 256 | cut -c1-64)" = "$(cat demo/takes/script.sha256)" ] ||
         { echo "demo.tape changed since the take was recorded; run just demo-record"; exit 1; }
     case "$(vhs --version)" in
         *0.12.0*) echo "vhs 0.12.0 writes no output; upgrade to 0.12.1 or later"; exit 1 ;;
     esac
-    export PRAT_DEMO_DIR="$PWD/docs/demo" PRAT_DEMO_MARKER="$PWD/.cache/demo-replayed"
+    export PRAT_DEMO_DIR="$PWD/demo" PRAT_DEMO_MARKER="$PWD/.cache/demo-replayed"
     rm -f .cache/demo.mp4 "$PRAT_DEMO_MARKER" "$PRAT_DEMO_MARKER.missing"
-    vhs docs/demo/demo.tape
+    vhs demo/demo.tape
     if [ -f "$PRAT_DEMO_MARKER.missing" ]; then
         echo "no recorded take for:"; cat "$PRAT_DEMO_MARKER.missing"; echo "run just demo-record first"; exit 1
     fi

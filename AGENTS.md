@@ -71,4 +71,4 @@ Release details live in [docs/release.md](docs/release.md). Never run `just rele
 publish a release, change the Homebrew tap, or install a global command unless the user explicitly
 requests that action. `just release` adds each release's `CHANGELOG.md` entry from its commits.
 `just demo-record` runs real agents and spends inference credits; run it only when asked. `just
-demo` replays the saved take for free; see the [README demo](docs/demo/README.md) guide.
+demo` replays the saved take for free; see the [README demo](demo/README.md) guide.

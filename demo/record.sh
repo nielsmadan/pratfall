@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs the demo tape's typed commands with real agents in a throwaway clone and saves each prat
-# stage's output under docs/demo/takes/, keyed by a hash of its arguments, for the replay shim.
+# stage's output under demo/takes/, keyed by a hash of its arguments, for the replay shim.
 set -euo pipefail
 
 repo=$(git rev-parse --show-toplevel)
-demo=$repo/docs/demo
+demo=$repo/demo
 base=${TMPDIR:-/tmp}/pratfall-demo
 work=$base/scene
 takes=$base/takes
@@ -25,7 +25,7 @@ script=$(sed -n 's/^Type `\(.*\)`$/\1/p' <<<"$block")
 rm -rf "$work" "$takes" "$log" "$base/final.out"
 mkdir -p "$work" "$takes"
 git clone -q --no-checkout "$repo" "$work/crime-scene"
-git -C "$work/crime-scene" sparse-checkout set --no-cone '/*' '!/docs/demo/' '!/assets/demo.gif'
+git -C "$work/crime-scene" sparse-checkout set --no-cone '/*' '!/demo/' '!/assets/demo.gif'
 git -C "$work/crime-scene" checkout -q
 git -C "$work/crime-scene" remote remove origin
 git -C "$work/crime-scene" config user.name claude
@@ -85,5 +85,5 @@ rm -rf "$demo/takes"
 mkdir -p "$demo/takes"
 cp "$takes"/*.out "$takes"/*.ms "$demo/takes/"
 printf '%s' "$script" | shasum -a 256 | cut -c1-64 >"$demo/takes/script.sha256"
-echo "Saved $stages stages to docs/demo/takes. Final output:" >&2
+echo "Saved $stages stages to demo/takes. Final output:" >&2
 cat "$base/final.out" >&2

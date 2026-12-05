@@ -10,13 +10,14 @@ profile: a few builder guides, plus separate user guides, external references, a
 | Change workflow orchestration or the `__step` protocol | [Workflow orchestration](execution.md#workflow-orchestration) |
 | Check a native agent's protocol, version baseline, or source evidence | [Native agent interfaces](reference/overview.md) |
 | Prepare a release or maintain Homebrew distribution | [Release and distribution](release.md) |
-| Re-record or re-render the README demo GIF | [README demo](demo/README.md) |
+| Re-record or re-render the README demo GIF (tooling, not docs) | [README demo](../demo/README.md) |
 | Repeat installed-package checks | [Local package verification](release.md#check-installed-packages-locally) |
 | Understand an accepted documentation or architecture choice | [Decisions](decisions/) |
 | Decide whether a native control gets a public flag | [ADR 0007](decisions/0007-add-a-public-flag-only-for-a-shared-value.md) |
 
 ## Maintenance
 
+- Open work is tracked in the `pratfall` cadet project (`cadet project ls`), not in these docs.
 - User and builder guides describe current behavior and follow code changes.
 - `reference/` tracks external interfaces. Preserve evidence dates and versions; update them only
   after rechecking the corresponding source or probe.
