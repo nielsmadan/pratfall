@@ -132,10 +132,10 @@ _NO_MODEL = frozenset({"amp", "vibe"})
 _FAST = frozenset({"claude", "codex", "amp"})
 _ADD_DIRS = frozenset({"claude", "codex", "gemini", "qwen", "copilot"})
 _ATTACHMENT_TYPES = {
-    "pi": ["image", "text file"],
+    "pi": ["image", "text"],
     "codex": ["image"],
     "hermes": ["image"],
-    "copilot": ["image", "native document"],
+    "copilot": ["image", "document"],
     "opencode": ["file"],
     "kilo": ["file"],
 }

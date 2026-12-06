@@ -346,13 +346,18 @@ def test_attachment_inventory(capsys: pytest.CaptureFixture[str]) -> None:
     } == {
         "codex": (["image"], None),
         "hermes": (["image"], 1),
-        "copilot": (["image", "native document"], None),
+        "copilot": (["image", "document"], None),
         "opencode": (["file"], None),
         "kilo": (["file"], None),
-        "pi": (["image", "text file"], None),
+        "pi": (["image", "text"], None),
     }
     assert main(["help", "hermes"]) == 0
     assert "attachment_types=image, attachment_max_count=1" in capsys.readouterr().out
+    assert main(["help", "pi"]) == 0
+    assert "attachment_types=image/text" in capsys.readouterr().out
+    assert main(["help", "copilot", "--json"]) == 0
+    entry = json.loads(capsys.readouterr().out)["entry"]
+    assert entry["capabilities"]["attachment_types"] == ["image", "document"]
 
 
 def test_attachment_editor_task_and_later_native_file_read(

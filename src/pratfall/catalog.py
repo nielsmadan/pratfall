@@ -57,7 +57,7 @@ AGENTS = (
             effort=True,
             effort_values=("low", "medium", "high", "xhigh", "max"),
             attachments=True,
-            attachment_types=("image", "native document"),
+            attachment_types=("image", "document"),
             add_dirs=True,
         ),
     ),
@@ -212,7 +212,7 @@ AGENTS = (
             effort=True,
             effort_values=("off", "minimal", "low", "medium", "high", "xhigh", "max"),
             attachments=True,
-            attachment_types=("image", "text file"),
+            attachment_types=("image", "text"),
         ),
     ),
 )

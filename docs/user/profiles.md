@@ -595,6 +595,11 @@ lines with a note for a file that is not loaded, instead of printing the global 
 JSON replaces the `path` key with `files`, an array of records; read `.files[0].path` for the
 global path.
 
+`attachment_types` values are now tokens shared across agents: Copilot reports `document` instead
+of `native document`, and Pi reports `text` instead of `text file`, in `prat list agents --json`,
+`prat help AGENT --json` and the `prat help` supported line. Compare against `image`, `document`,
+`text` and `file`.
+
 The default prompt limit for agents that read the prompt from stdin falls from 8 MiB to 4 MiB, and
 template definitions lose their separate 1 MiB limit. A larger prompt now fails with `prompt is N
 bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more`. Set `max_prompt = "8m"` in

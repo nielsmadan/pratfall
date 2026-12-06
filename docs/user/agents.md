@@ -438,6 +438,10 @@ to its default agent for an unknown or subagent-only name. See
 
 Other agents reject nonempty `attachments`. `prat list agents --json` exposes `attachments`,
 `attachment_types` and `attachment_max_count` (one for Hermes; null means no Prat count cap).
+`attachment_types` lists tokens: `image` is an image file, `document` a native document type the
+agent reads itself, such as PDF, `text` a UTF-8 text file, and `file` any file the agent accepts.
+Codex and Hermes report `image`, Copilot `image` and `document`, OpenCode and Kilo `file`, and Pi
+`image` and `text`.
 Native formats, model support and limits still apply. Prat only checks regular-file readability;
 it does not decode images or turn attachments into prompt text. Native agents read the canonical
 file paths after validation, without a snapshot. See [attachment input](running.md#native-attachments).
