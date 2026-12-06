@@ -302,11 +302,32 @@ reads a temporary prepared copy. The text preview says `inline JSON` or `tempora
 Prepared temporary paths are labeled placeholders, not reusable filenames. Prompts passed through argv appear in the preview.
 
 Management commands return separate versioned inventory or config objects. Their errors still
-contain `status`, `exit_code`, and `error`. A failed `prat config validate --json` also lists
-every problem in `problems`, an array of `{"code", "message"}` records in the order the text output
-prints them; `error` carries the first record's code and all messages joined with `; `. Both the
-passing and the failing result carry `notes`, the local profiles, templates and workflows that
-replace global ones, as text (empty when there are none).
+contain `status`, `exit_code`, and `error`.
+
+`prat config validate --json` prints one shape whether it passes or fails. `valid` is a boolean.
+`files` holds the `{"scope", "path", "exists", "loaded", "trusted"}` records that `prat config
+path --json` prints for the same invocation, including `--config`. `problems` is an array of
+`{"code", "message"}` records in the order the text output prints them, empty when the config is
+valid; a malformed value or an untrusted `.pratfile` is one record. `notes` lists, as text, the
+local profiles, templates and workflows that replace global ones (empty when there are none). A
+failure adds `status`, `exit_code` and `error`, which carries the first record's code and all
+messages joined with `; `. When the config files themselves cannot be located, such as an invalid
+trust store when a `.pratfile` is found or a `--config` path that cannot be expanded, the result
+is the standard error object only, as from `prat config path --json`.
+
+```json
+{"schema_version": 1, "status": "error", "exit_code": 2,
+ "error": {"code": "invalid_config", "message": "/home/u/repo/.pratfile: profiles.review.extends: unknown profile 'base'"},
+ "valid": false,
+ "files": [
+   {"scope": "global", "path": "/home/u/.config/pratfall/config.toml", "exists": true, "loaded": true, "trusted": null},
+   {"scope": "local", "path": "/home/u/repo/.pratfile", "exists": true, "loaded": true, "trusted": true}
+ ],
+ "problems": [{"code": "invalid_config", "message": "/home/u/repo/.pratfile: profiles.review.extends: unknown profile 'base'"}],
+ "notes": []}
+```
+
+A passing result has `"valid": true`, `"problems": []` and no `status`, `exit_code` or `error`.
 
 `prat list --json` returns `{"schema_version": 1, "profiles": [...], "workflows": [...],
 "templates": [...], "agents": [...]}`; `prat list SECTION --json` returns only that section's key.

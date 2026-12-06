@@ -114,14 +114,9 @@ from pratfall.runner import (
 from pratfall.schema import prepare_schema
 
 
-def _config_view(config: Config) -> View:
+def _config_view(config: Config, files: tuple[ConfigFile, ...], notes: tuple[str, ...]) -> View:
     return (
-        {
-            "path": str(config.path),
-            "sources": [str(path) for path in config.sources],
-            "exists": config.exists,
-            "valid": True,
-        },
+        _validation(files, (), notes),
         [
             f"Valid config: {', '.join(str(path) for path in config.sources)}"
             if config.exists
@@ -242,25 +237,37 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
         _emit({"version": prat_version()}, [f"prat {prat_version()}"], json_mode=args.json)
     elif args.command == "help":
         _help_command(args.topic, HelpRequest(None, args.config, args.json), cwd, environ)
+    elif args.command == "config":
+        return _validate_config(args, cwd, environ)
     else:
         if args.command == "list":
             check_list_section(args.section)
         config = load_config(args.config, cwd=cwd, env=environ)
-        notes = replacement_warnings(config) if args.command == "config" else ()
-        problems = _config_problems(config) if args.command == "config" else ()
-        if problems:
-            return _report_problems(config, problems, notes, json_mode=args.json)
         _config_warnings(config, _StreamDiagnostics())
-        _print_notes(notes, json_mode=args.json)
         if args.command == "doctor":
             return _doctor(config, args.json, versions=args.versions, cwd=cwd, which=shutil.which)
-        if args.command == "list":
-            width = shutil.get_terminal_size().columns if _stdout_is_tty() else None
-            payload, lines = list_view(config, args.section, width=width, which=shutil.which)
-        else:
-            payload, lines = _config_view(config)
-            payload = {**payload, "notes": list(notes)}
+        width = shutil.get_terminal_size().columns if _stdout_is_tty() else None
+        payload, lines = list_view(config, args.section, width=width, which=shutil.which)
         _emit(payload, lines, json_mode=args.json)
+    return 0
+
+
+def _validate_config(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> int:
+    files = config_files(args.config, cwd=cwd, env=environ) if args.json else ()
+    try:
+        config = load_config(args.config, cwd=cwd, env=environ)
+    except PratError as error:
+        if not args.json:
+            raise
+        return _emit_problems(files, (error,), ())
+    notes = replacement_warnings(config)
+    problems = _config_problems(config)
+    if problems:
+        return _report_problems(config, files, problems, notes, json_mode=args.json)
+    _config_warnings(config, _StreamDiagnostics())
+    _print_notes(notes, json_mode=args.json)
+    payload, lines = _config_view(config, files, notes)
+    _emit(payload, lines, json_mode=args.json)
     return 0
 
 
@@ -543,22 +550,41 @@ def _print_notes(notes: tuple[str, ...], *, json_mode: bool) -> None:
 
 
 def _report_problems(
-    config: Config, problems: tuple[PratError, ...], notes: tuple[str, ...], *, json_mode: bool
+    config: Config,
+    files: tuple[ConfigFile, ...],
+    problems: tuple[PratError, ...],
+    notes: tuple[str, ...],
+    *,
+    json_mode: bool,
 ) -> int:
     collisions = tuple(config.shadowed.values())
     others = tuple(warning for warning in config.warnings if warning not in collisions)
     _config_warnings(replace(config, warnings=others), _StreamDiagnostics())
-    error = PratError("; ".join(map(str, problems)), code=problems[0].code)
     if json_mode:
-        records = [{"code": problem.code, "message": str(problem)} for problem in problems]
-        _emit(
-            {**_error_payload(error), "problems": records, "notes": list(notes)}, [], json_mode=True
-        )
-    else:
-        for problem in problems:
-            _print_diagnostic(problem)
-        _print_notes(notes, json_mode=False)
+        return _emit_problems(files, problems, notes)
+    for problem in problems:
+        _print_diagnostic(problem)
+    _print_notes(notes, json_mode=False)
+    return problems[0].exit_code
+
+
+def _emit_problems(
+    files: tuple[ConfigFile, ...], problems: tuple[PratError, ...], notes: tuple[str, ...]
+) -> int:
+    error = PratError("; ".join(map(str, problems)), code=problems[0].code)
+    _emit({**_error_payload(error), **_validation(files, problems, notes)}, [], json_mode=True)
     return error.exit_code
+
+
+def _validation(
+    files: tuple[ConfigFile, ...], problems: tuple[PratError, ...], notes: tuple[str, ...]
+) -> dict[str, object]:
+    return {
+        "valid": not problems,
+        "files": [_file_record(file) for file in files],
+        "problems": [{"code": problem.code, "message": str(problem)} for problem in problems],
+        "notes": list(notes),
+    }
 
 
 @dataclass(frozen=True)

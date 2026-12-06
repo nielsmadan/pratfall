@@ -466,8 +466,9 @@ a profile that extends a broken parent fails like the parent.
 problem (name collisions first, then profiles and workflows in file order) and exits 2 if there
 are any. Errors name the source file and field, including inherited settings.
 
-In JSON results, `sources` lists loaded files in global-to-local order. `path` is the
-highest-priority loaded file, or the global path if neither file exists.
+With `--json`, `config validate` prints the same object whether it passes or fails: `valid`, the
+`files` records `config path --json` prints, `problems` and `notes`. See
+[management commands](json.md#previews-and-management-commands).
 
 ## Extra directories
 
@@ -599,6 +600,12 @@ global path.
 of `native document`, and Pi reports `text` instead of `text file`, in `prat list agents --json`,
 `prat help AGENT --json` and the `prat help` supported line. Compare against `image`, `document`,
 `text` and `file`.
+
+`prat config validate --json` now prints one shape whether it passes or fails: `valid`, `files`,
+`problems` and `notes`, with `status`, `exit_code` and `error` added on failure. `files` holds the
+`config path --json` records and replaces the removed `path`, `sources` and `exists` keys: read
+`[.files[] | select(.loaded) | .path]` for the loaded files. A malformed value or an untrusted
+`.pratfile` is now one record in `problems` instead of a bare error object.
 
 The default prompt limit for agents that read the prompt from stdin falls from 8 MiB to 4 MiB, and
 template definitions lose their separate 1 MiB limit. A larger prompt now fails with `prompt is N

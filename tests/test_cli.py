@@ -269,10 +269,18 @@ def test_init_and_validate_management(tmp_path: Path, capsys: pytest.CaptureFixt
     assert main(["config", "validate", "--config", str(path), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "schema_version": 1,
-        "path": str(path),
-        "exists": True,
-        "sources": [str(path)],
         "valid": True,
+        "files": [
+            {
+                "scope": "global",
+                "path": str(tmp_path / "config-home/pratfall/config.toml"),
+                "exists": False,
+                "loaded": False,
+                "trusted": None,
+            },
+            {"scope": "local", "path": str(path), "exists": True, "loaded": True, "trusted": None},
+        ],
+        "problems": [],
         "notes": [],
     }
     assert main(["config", "validate", "--config", str(path)]) == 0
@@ -651,10 +659,24 @@ def test_management_merges_configs_and_notes_replacements_only_in_validate(
     elif command == ["config", "validate"]:
         assert result == {
             "schema_version": 1,
-            "path": str(local_path),
-            "sources": [str(global_path), str(local_path)],
-            "exists": True,
             "valid": True,
+            "files": [
+                {
+                    "scope": "global",
+                    "path": str(global_path),
+                    "exists": True,
+                    "loaded": True,
+                    "trusted": None,
+                },
+                {
+                    "scope": "local",
+                    "path": str(local_path),
+                    "exists": True,
+                    "loaded": True,
+                    "trusted": True,
+                },
+            ],
+            "problems": [],
             "notes": [note],
         }
     else:
@@ -816,7 +838,7 @@ def test_validation_reports_single_source_for_global_file_alias(
     assert main(["config", "validate", "--config", str(alias), "--json"]) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert json.loads(captured.out)["sources"] == [str(alias)]
+    assert [file["path"] for file in json.loads(captured.out)["files"]] == [str(path)]
 
 
 def test_local_profile_replaces_global_native_arguments_before_validation(
@@ -2752,9 +2774,76 @@ def test_config_validate_reports_every_collision_and_dependent_as_an_error(
         "status": "error",
         "exit_code": 2,
         "error": {"code": "invalid_config", "message": "; ".join(problems)},
+        "valid": False,
+        "files": [
+            {
+                "scope": "global",
+                "path": str(config),
+                "exists": True,
+                "loaded": True,
+                "trusted": None,
+            }
+        ],
         "problems": [{"code": "invalid_config", "message": text} for text in problems],
         "notes": [],
     }
+
+
+@pytest.mark.parametrize(
+    ("case", "fragment", "trusted"),
+    [
+        ("malformed", "agnt", [None]),
+        ("untrusted", "is not trusted", [None, False]),
+        ("unreadable", "not a regular file", [None, None]),
+    ],
+)
+@pytest.mark.usefixtures("real_trust")
+def test_config_validate_json_reports_a_load_failure_as_one_problem_with_the_files(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    fragment: str,
+    trusted: list[bool | None],
+) -> None:
+    init_config(cwd=Path.cwd(), env=os.environ).write_text(
+        'version=1\n[profiles.x]\nagnt="claude"\n' if case == "malformed" else "version=1\n"
+    )
+    if case == "untrusted":
+        (tmp_path / ".pratfile").write_text("version=1\n")
+    flags = ["--config", str(tmp_path)] if case == "unreadable" else []
+    assert main(["config", "validate", *flags]) == 2
+    message = capsys.readouterr().err.removeprefix("prat: ").removesuffix("\n")
+    assert main(["config", "path", *flags, "--json"]) == 0
+    files = json.loads(capsys.readouterr().out)["files"]
+    assert main(["config", "validate", *flags, "--json"]) == 2
+    assert json.loads(capsys.readouterr().out) == {
+        "schema_version": 1,
+        "status": "error",
+        "exit_code": 2,
+        "error": {"code": "invalid_config", "message": message},
+        "valid": False,
+        "files": files,
+        "problems": [{"code": "invalid_config", "message": message}],
+        "notes": [],
+    }
+    assert fragment in message
+    assert [file["trusted"] for file in files] == trusted
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_config_validate_json_gives_the_plain_error_when_the_config_files_cannot_be_located(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = tmp_path / "state-home/pratfall/trusted.json"
+    store.parent.mkdir(parents=True)
+    store.write_text("{bad")
+    (tmp_path / ".pratfile").write_text("version=1\n")
+    assert main(["config", "path", "--json"]) == 2
+    located = capsys.readouterr().out
+    assert main(["config", "validate", "--json"]) == 2
+    output = capsys.readouterr().out
+    assert output == located
+    assert json.loads(output)["error"]["message"].startswith(f"{store}: invalid trust store")
 
 
 @pytest.fixture
