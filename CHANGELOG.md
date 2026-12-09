@@ -3,6 +3,35 @@
 All notable user-facing changes to Pratfall. While the project is on `0.x`, breaking changes may
 land in a minor release and are called out explicitly.
 
+## 1.4.0 - 2026-12-09
+
+### Features
+
+- Fail a broken profile only when it is used
+- List every config file in effect in prat config path
+- Set agent environment variables from a profile env table
+- Route supported agents through OpenRouter with provider and --provider
+- Write a commented starter config from prat config init
+- Create a local .pratfile with prat config init --local
+- Set the prompt limit with max_prompt, 4 MiB by default
+- Show the prompt in --dry-run output
+- Show each step's invocation and prompt in a workflow dry run
+
+### Fixes
+
+- Include uv.lock in the sdist
+- Warn about a replaced profile only on runs that use it
+- Describe config init --config as the file to create
+- Name the malformed placeholder text and line in a template error
+- Read the OpenRouter key from the profile env as well as prat's environment
+- Refuse a local config in the home directory and stop suggesting trusting it
+- Raise the open-file limit for workflows and explain running out of open files
+- Say where a refused workflow flag belongs
+- Check every workflow step and the agent executable before launching or dry-running
+- Skip the prompt-size check for a workflow step whose prompt holds a marker
+- Report attachment types as shared tokens
+- Give config validate --json one shape for pass and fail
+
 ## [1.3.0] - 2026-11-21
 
 ### Features
