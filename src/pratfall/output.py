@@ -1,3 +1,4 @@
+import signal
 from dataclasses import asdict
 
 from pratfall.codes import (
@@ -45,13 +46,15 @@ def normalize(
     native_exit = process.native_exit_code
     if native_exit is not None and native_exit < 0:
         signum = -native_exit
+        name = _signal_name(signum)
+        cause = f"signal {signum}" if name is None else f"{name} (signal {signum})"
         return _result(
             resolved,
             process,
             decoded,
-            "interrupted",
+            "error",
             SIGNAL_EXIT_BASE + signum,
-            ResultError("native_signal", f"{resolved.agent.label} died from signal {signum}"),
+            ResultError("native_signal", f"{resolved.agent.label} died from {cause}"),
         )
     if native_exit not in {None, 0}:
         provider = (
@@ -81,6 +84,19 @@ def normalize(
     return _result(resolved, process, decoded, "success", 0, None)
 
 
+def _signal_name(signum: int) -> str | None:
+    try:
+        return signal.Signals(signum).name
+    except ValueError:
+        return None
+
+
+def _native_outcome(native_exit: int | None) -> tuple[int | None, str | None]:
+    if native_exit is None or native_exit >= 0:
+        return native_exit, None
+    return None, _signal_name(-native_exit)
+
+
 def _result(
     resolved: ResolvedProfile,
     process: ProcessResult,
@@ -89,6 +105,7 @@ def _result(
     exit_code: int,
     error: ResultError | None,
 ) -> NormalizedResult:
+    native_exit_code, native_signal = _native_outcome(process.native_exit_code)
     return NormalizedResult(
         agent=resolved.agent.name,
         profile=resolved.profile,
@@ -100,7 +117,8 @@ def _result(
         structured_output=decoded.structured_output,
         structured_output_present=decoded.structured_output_present,
         exit_code=exit_code,
-        native_exit_code=process.native_exit_code,
+        native_exit_code=native_exit_code,
+        native_signal=native_signal,
         native_session_id=(
             decoded.session_id if decoded.session_id is not None else resolved.options.session_id
         ),
@@ -139,6 +157,7 @@ def validation_error(
             output="",
             exit_code=exit_code,
             native_exit_code=None,
+            native_signal=None,
             duration_ms=0,
             usage=None,
             error=ResultError(code, str(error)),

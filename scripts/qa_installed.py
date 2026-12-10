@@ -2040,6 +2040,7 @@ def _compact_result(completed: subprocess.CompletedProcess[bytes]) -> dict[str, 
         "returncode": completed.returncode,
         "status": result["status"],
         "native_exit_code": result["native_exit_code"],
+        "native_signal": result["native_signal"],
         "error": result["error"],
     }
 
@@ -3782,22 +3783,23 @@ def _exercise_q15(context: _ExerciseContext) -> dict[str, object]:
     )
     assert timeout_pending and interrupt_pending
     assert timeout_released and interrupt_released
-    _assert_result(
+    timeout_result = _assert_result(
         timeout_case,
         returncode=124,
         status="timeout",
-        native_exit_code=-signal.SIGTERM,
+        native_exit_code=None,
         error_code="timeout",
         error_message="agent exceeded the 1 second timeout",
     )
-    _assert_result(
+    interrupt_result = _assert_result(
         interrupt_case,
         returncode=130,
         status="interrupted",
-        native_exit_code=-signal.SIGTERM,
+        native_exit_code=None,
         error_code="interrupted",
         error_message="interrupted by signal 2",
     )
+    assert timeout_result["native_signal"] == interrupt_result["native_signal"] == "SIGTERM"
     retry = _run(prat, root, ["cx", "after interruption", "--json"], config=config)
     retry_result = _assert_result(
         retry, returncode=0, status="success", native_exit_code=0, error_code=None
@@ -3852,7 +3854,7 @@ def _exercise_q17(context: _ExerciseContext) -> dict[str, object]:
         limit_case,
         returncode=1,
         status="error",
-        native_exit_code=-signal.SIGTERM,
+        native_exit_code=None,
         error_code="stdout_limit_exceeded",
         error_message="agent output event exceeded 8388608 bytes",
     )
@@ -3862,10 +3864,11 @@ def _exercise_q17(context: _ExerciseContext) -> dict[str, object]:
         stderr_case,
         returncode=1,
         status="error",
-        native_exit_code=-signal.SIGTERM,
+        native_exit_code=None,
         error_code="stderr_limit_exceeded",
         error_message="agent stderr exceeded 2097152 bytes",
     )
+    assert limit_result["native_signal"] == stderr_result["native_signal"] == "SIGTERM"
     invalid_utf8 = _run(prat, root, ["kiro", "QA_BAD_UTF8", "--json"], config=config)
     oversized = _run(
         prat,
@@ -4187,6 +4190,7 @@ def _exercise_w_extraction(prat: Path, root: Path) -> dict[str, object]:
             "status",
             "exit_code",
             "native_exit_code",
+            "native_signal",
             "error",
             "usage",
             "reported_models",

@@ -202,6 +202,7 @@ def test_codex_dispatch_normalizes_output_and_supports_flags_around_selector(
         "output": result["output"],
         "exit_code": 0,
         "native_exit_code": 0,
+        "native_signal": None,
         "native_session_id": "fixture",
         "duration_ms": result["duration_ms"],
         "usage": {
@@ -1954,6 +1955,64 @@ def test_a_failed_agent_closing_line_appends_the_failure_it_reported_in_its_outp
     }
 
 
+def test_an_agent_killed_by_a_signal_is_an_error_naming_the_signal(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(
+        tmp_path, "codex", "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n"
+    )
+    assert main(["cx", "prompt", "--config", str(config)]) == 137
+    assert capfd.readouterr().err == "prat: Codex died from SIGKILL (signal 9)\n"
+    assert main(["cx", "prompt", "--config", str(config), "--json"]) == 137
+    result = json.loads(capfd.readouterr().out)
+    assert (result["status"], result["exit_code"]) == ("error", 137)
+    assert (result["native_exit_code"], result["native_signal"]) == (None, "SIGKILL")
+    assert result["error"] == {
+        "code": "native_signal",
+        "message": "Codex died from SIGKILL (signal 9)",
+    }
+
+
+def test_an_interrupted_run_reports_the_signal_its_agent_died_from(tmp_path: Path) -> None:
+    ready = tmp_path / "agent-ready"
+    config = write_agent(
+        tmp_path,
+        "codex",
+        f"import time\nfrom pathlib import Path\nPath({str(ready)!r}).touch()\ntime.sleep(30)\n",
+    )
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+        "XDG_CONFIG_HOME": str(tmp_path / "xdg"),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+    }
+    bootstrap = "import sys\nfrom pratfall.cli import main\nraise SystemExit(main(sys.argv[1:]))"
+    process = subprocess.Popen(
+        [sys.executable, "-c", bootstrap, "cx", "prompt", "--config", str(config), "--json"],
+        cwd=tmp_path,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert ready.exists(), "agent did not start"
+        process.send_signal(signal.SIGTERM)
+        stdout, stderr = process.communicate(timeout=10)
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate()
+    assert process.returncode == 143, stderr
+    result = json.loads(stdout)
+    assert (result["status"], result["exit_code"]) == ("interrupted", 143)
+    assert (result["native_exit_code"], result["native_signal"]) == (None, "SIGTERM")
+    assert result["error"]["code"] == "interrupted"
+
+
 def test_notify_fires_after_a_successful_run_with_expected_osc9_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2958,6 +3017,7 @@ def test_run_argument_errors_use_full_json_contract_when_requested(
         "structured_output",
         "exit_code",
         "native_exit_code",
+        "native_signal",
         "native_session_id",
         "duration_ms",
         "usage",
@@ -3947,6 +4007,7 @@ def test_extract_cli_preserves_metadata_trace_and_exit(
             "structured_output": None,
             "exit_code": expected_exit,
             "native_exit_code": native_exit,
+            "native_signal": None,
             "native_session_id": "cli-session",
             "duration_ms": result["duration_ms"],
             "usage": {

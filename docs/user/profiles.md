@@ -534,6 +534,18 @@ workflow step whose `profile` is NAME, and a profile that `extends` it. A manage
 name runs as usual. `prat config validate` reports every collision and exits 2. Rename the entry
 and update commands that use it.
 
+### Upgrading to 1.5.0
+
+An agent that dies from a signal while Prat was not interrupted, such as one the kernel kills for
+running out of memory, now reports `status: "error"` instead of `"interrupted"`; the error code
+stays `native_signal` and the exit code stays `128 + signal`. `interrupted` now always means Prat
+itself was stopped, and such a run now sends the completion notification as a failure. Every run
+result, and the result of every workflow step that ran, gains `native_signal`, the signal's name
+(`"SIGKILL"`) or null, and `native_exit_code` is null instead of a negative number when a signal
+ended the agent, including one Prat stopped on a timeout or interruption. The message reads
+`Claude Code died from SIGKILL (signal 9)`. Scripts that read a negative `native_exit_code` or
+`interrupted` as an agent crash should read `native_signal`, or `error.code` `native_signal`.
+
 ### Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`

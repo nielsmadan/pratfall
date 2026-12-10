@@ -165,10 +165,40 @@ def test_cancellation_outranks_timeout() -> None:
     assert result.exit_code == 128 + signal.SIGTERM
 
 
+@pytest.mark.parametrize(
+    ("native", "interrupted", "status", "exit_code", "native_signal", "message"),
+    [
+        (-signal.SIGSEGV, None, "error", 139, "SIGSEGV", "Codex died from SIGSEGV (signal 11)"),
+        (-200, None, "error", 328, None, "Codex died from signal 200"),
+        (-signal.SIGTERM, signal.SIGINT, "interrupted", 130, "SIGTERM", "interrupted"),
+        (3, None, "error", 3, None, "Codex exited with status 3"),
+    ],
+)
+def test_native_signal_names_the_signal_and_leaves_no_negative_exit_code(
+    native: int,
+    interrupted: int | None,
+    status: str,
+    exit_code: int,
+    native_signal: str | None,
+    message: str,
+) -> None:
+    error = None if interrupted is None else ResultError("interrupted", "interrupted")
+    result = normalize(RESOLVED, process(native, error, interrupted=interrupted), DecodedOutput())
+    payload = result_dict(result)
+    assert (payload["status"], payload["exit_code"]) == (status, exit_code)
+    assert (payload["native_exit_code"], payload["native_signal"]) == (
+        None if native < 0 else native,
+        native_signal,
+    )
+    assert result.error is not None
+    assert result.error.message == message
+
+
 def test_native_signal_and_success_json_shape() -> None:
-    interrupted = normalize(RESOLVED, process(-signal.SIGKILL), DecodedOutput())
-    assert interrupted.status == "interrupted"
-    assert interrupted.exit_code == 128 + signal.SIGKILL
+    killed = normalize(RESOLVED, process(-signal.SIGKILL), DecodedOutput())
+    assert (killed.status, killed.exit_code) == ("error", 128 + signal.SIGKILL)
+    assert (killed.native_exit_code, killed.native_signal) == (None, "SIGKILL")
+    assert killed.error == ResultError("native_signal", "Codex died from SIGKILL (signal 9)")
     success = normalize(
         RESOLVED,
         process(),
@@ -186,6 +216,7 @@ def test_native_signal_and_success_json_shape() -> None:
         "output": "answer",
         "exit_code": 0,
         "native_exit_code": 0,
+        "native_signal": None,
         "native_session_id": None,
         "duration_ms": 42,
         "usage": {

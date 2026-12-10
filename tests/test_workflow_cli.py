@@ -32,7 +32,7 @@ from pratfall.local_trust import digest, trust
 from pratfall.prompt_input import InputInterrupted
 from test_run_cli import UnreadInput, _lock_is_available, isolate_notify_env, write_agent
 
-FAKE = """import json, os, sys, time
+FAKE = """import json, os, signal, sys, time
 from pathlib import Path
 
 prompt = sys.stdin.buffer.read().decode()
@@ -52,6 +52,8 @@ for line in prompt.split("\\n"):
             time.sleep(0.02)
     elif command == "@hang":
         time.sleep(60)
+    elif command == "@kill":
+        os.kill(os.getpid(), getattr(signal, argument))
     elif command == "@exit":
         sys.exit(int(argument))
     elif command == "@stderr":
@@ -630,6 +632,29 @@ def test_a_failed_step_closing_line_appends_the_failure_its_agent_reported(
     assert steps_of(result)[0]["error"] == {
         "code": "native_exit",
         "message": "Claude Code exited with status 1\nNot logged in",
+    }
+
+
+def test_a_step_whose_agent_is_killed_fails_the_workflow_as_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"killed": "@kill SIGKILL"},
+        '[workflows.wfk]\nsteps = [{name="one", profile="killed"}]\n',
+    )
+    assert main(["wfk", "--prompt=x", "--config", str(config), "--json"]) == 137
+    result = json_result(capsys)
+    assert (result["status"], result["exit_code"]) == ("error", 137)
+    step = steps_of(result)[0]
+    assert (step["status"], step["native_exit_code"], step["native_signal"]) == (
+        "error",
+        None,
+        "SIGKILL",
+    )
+    assert result["error"] == {
+        "code": "native_signal",
+        "message": "step 'one': Claude Code died from SIGKILL (signal 9)",
     }
 
 

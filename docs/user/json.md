@@ -51,6 +51,7 @@ For example, `prat cx --model gpt-5.6-luna --json "review this change"` returns 
   "output": "Final answer",
   "exit_code": 0,
   "native_exit_code": 0,
+  "native_signal": null,
   "duration_ms": 1234,
   "usage": null,
   "error": null,
@@ -62,8 +63,33 @@ For example, `prat cx --model gpt-5.6-luna --json "review this change"` returns 
 ```
 
 `status` is `success`, `error`, `timeout`, or `interrupted`. Success has `exit_code: 0` and
-`error: null`. For text adapters, `output` contains complete native stdout with trailing CR/LF
-removed, which may include banners and progress text.
+`error: null`. `interrupted` means Prat itself received the signal; an agent that dies from a
+signal on its own, such as one the kernel kills for running out of memory, is an `error` with
+code `native_signal`.
+
+`native_exit_code` is the agent's exit status, and null when it never exited normally.
+`native_signal` is the name of the signal the agent died from, such as `"SIGKILL"`, and null when
+no signal ended the agent or the signal has no name. When a signal ended the agent,
+`native_exit_code` is null, so `native_exit_code` is never negative; with error code
+`native_signal`, `exit_code` minus 128 is the signal's number, named or not. An agent killed by
+SIGKILL reports:
+
+```json
+{
+  "status": "error",
+  "exit_code": 137,
+  "native_exit_code": null,
+  "native_signal": "SIGKILL",
+  "error": {"code": "native_signal", "message": "Claude Code died from SIGKILL (signal 9)"}
+}
+```
+
+When Prat stops the agent itself, because Prat was interrupted, the run timed out or the agent
+exceeded an output limit, and the signal Prat sent ends the agent, `native_signal` names it, such
+as `"SIGTERM"`, while `status` and `error` report why Prat stopped it.
+
+For text adapters, `output` contains complete native stdout with trailing CR/LF removed, which may
+include banners and progress text.
 
 With `-x` or `--extract`, only `output` changes to the exact body of the first fenced code block,
 including its original indentation and line endings. An empty block yields `""`; a missing or
@@ -256,7 +282,7 @@ stable error codes and their exit codes:
 | `executable_not_executable` | 126 | Configured command exists but cannot be executed. |
 | `timeout` | 124 | Run deadline elapsed, or the native CLI reported its own timeout. |
 | `interrupted` | `128 + signal` | Prat received SIGINT or SIGTERM, or a SIGHUP it does not ignore while running a workflow. |
-| `native_signal` | `128 + signal` | The native CLI died from a signal. |
+| `native_signal` | `128 + signal` | The native CLI died from a signal Prat did not send; `native_signal` names it. |
 | `native_exit` | the native status, or 1 | The native CLI exited nonzero without another failure. |
 | `protocol_error` | 1 | Native output violated the agent's documented protocol. |
 | `provider_error` | 1 | The native CLI reported a provider or model failure. |

@@ -225,6 +225,7 @@ class NormalizedResult:
     output: str
     exit_code: int
     native_exit_code: int | None
+    native_signal: str | None
     duration_ms: int
     usage: Usage | None
     error: ResultError | None
