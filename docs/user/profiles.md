@@ -534,6 +534,46 @@ workflow step whose `profile` is NAME, and a profile that `extends` it. A manage
 name runs as usual. `prat config validate` reports every collision and exits 2. Rename the entry
 and update commands that use it.
 
+### Upgrading to 1.4.0
+
+`prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`
+lines with a note for a file that is not loaded, instead of printing the global path alone. Its
+JSON replaces the `path` key with `files`, an array of records; read `.files[0].path` for the
+global path.
+
+`attachment_types` values are now tokens shared across agents: Copilot reports `document` instead
+of `native document`, and Pi reports `text` instead of `text file`, in `prat list agents --json`,
+`prat help AGENT --json` and the `prat help` supported line. Compare against `image`, `document`,
+`text` and `file`.
+
+`prat config validate --json` now prints one shape whether it passes or fails: `valid`, `files`,
+`problems` and `notes`, with `status`, `exit_code` and `error` added on failure. `files` holds the
+`config path --json` records and replaces the removed `path`, `sources` and `exists` keys: read
+`[.files[] | select(.loaded) | .path]` for the loaded files. A malformed value or an untrusted
+`.pratfile` is now one record in `problems` instead of a bare error object.
+
+The default prompt limit for agents that read the prompt from stdin falls from 8 MiB to 4 MiB, and
+template definitions lose their separate 1 MiB limit. A larger prompt now fails with `prompt is N
+bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more`. Set `max_prompt = "8m"` in
+`[defaults]` or a profile to keep the old limit. `prat help AGENT` shows `max_prompt` in a settings
+table instead of `prompt_limit` in its first line, which now names `argument_prompt_limit=1 MiB`
+for agents that take the prompt as an argument.
+
+`--dry-run` now checks that the agent's executable is found, on the `PATH` the run would use, and
+fails as the run would: `executable 'gemini' was not found`, exit 127 (126 for a file that cannot be
+executed). A script that dry-runs an agent that is not installed to see its command now needs a
+stand-in executable on `PATH`, or a `command` set in `[agents.NAME]`. A workflow checks every step
+the same way, for real runs and `--dry-run`, and fails before its first launch with one `workflow
+'NAME' cannot start: step 'STEP': MESSAGE` line per failing step. Problems that stopped a workflow
+before any step launched, such as a step whose profile `env` names an unset variable, now return the
+workflow JSON result with every step `skipped` and a `problems` list, not the plain run shape, and
+are reported for every failing step instead of the first.
+
+A workflow's `--dry-run` text now follows each step line with that step's own dry-run block
+(`command:`, `cwd:`, `prompt:` and the rest), indented, with a blank line between steps; a script
+that reads the step lines should take only the lines that are not indented. Its JSON steps gain
+`invocation`, the step's single-run dry-run object.
+
 ### Upgrading to 1.3.0
 
 One `prat list` command replaces the four listing commands: `prat agents`, `prat profiles`,
@@ -590,44 +630,6 @@ A config that still sets `native_agent` fails as an unknown field naming the fil
 `--native-agent` fails as an unrecognized argument. Use `native_args = ["--agent=NAME"]` in the
 profile, or `prat cc "…" -- --agent=NAME`. Vibe's native `--agent` is no longer refused, and
 `prat list agents --json` no longer reports the `native_agent` capability.
-
-`prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`
-lines with a note for a file that is not loaded, instead of printing the global path alone. Its
-JSON replaces the `path` key with `files`, an array of records; read `.files[0].path` for the
-global path.
-
-`attachment_types` values are now tokens shared across agents: Copilot reports `document` instead
-of `native document`, and Pi reports `text` instead of `text file`, in `prat list agents --json`,
-`prat help AGENT --json` and the `prat help` supported line. Compare against `image`, `document`,
-`text` and `file`.
-
-`prat config validate --json` now prints one shape whether it passes or fails: `valid`, `files`,
-`problems` and `notes`, with `status`, `exit_code` and `error` added on failure. `files` holds the
-`config path --json` records and replaces the removed `path`, `sources` and `exists` keys: read
-`[.files[] | select(.loaded) | .path]` for the loaded files. A malformed value or an untrusted
-`.pratfile` is now one record in `problems` instead of a bare error object.
-
-The default prompt limit for agents that read the prompt from stdin falls from 8 MiB to 4 MiB, and
-template definitions lose their separate 1 MiB limit. A larger prompt now fails with `prompt is N
-bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more`. Set `max_prompt = "8m"` in
-`[defaults]` or a profile to keep the old limit. `prat help AGENT` shows `max_prompt` in a settings
-table instead of `prompt_limit` in its first line, which now names `argument_prompt_limit=1 MiB`
-for agents that take the prompt as an argument.
-
-`--dry-run` now checks that the agent's executable is found, on the `PATH` the run would use, and
-fails as the run would: `executable 'gemini' was not found`, exit 127 (126 for a file that cannot be
-executed). A script that dry-runs an agent that is not installed to see its command now needs a
-stand-in executable on `PATH`, or a `command` set in `[agents.NAME]`. A workflow checks every step
-the same way, for real runs and `--dry-run`, and fails before its first launch with one `workflow
-'NAME' cannot start: step 'STEP': MESSAGE` line per failing step. Problems that stopped a workflow
-before any step launched, such as a step whose profile `env` names an unset variable, now return the
-workflow JSON result with every step `skipped` and a `problems` list, not the plain run shape, and
-are reported for every failing step instead of the first.
-
-A workflow's `--dry-run` text now follows each step line with that step's own dry-run block
-(`command:`, `cwd:`, `prompt:` and the rest), indented, with a blank line between steps; a script
-that reads the step lines should take only the lines that are not indented. Its JSON steps gain
-`invocation`, the step's single-run dry-run object.
 
 A collision reports `FILE: profiles.NAME is shadowed by the built-in agent 'NAME'; rename it`,
 naming `the alias 'NAME' of the built-in agent 'AGENT'` or `the command 'NAME'` instead where that
