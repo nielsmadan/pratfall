@@ -600,6 +600,7 @@ def _is_error(value: object) -> bool:
         isinstance(value, dict)
         and isinstance(value.get("code"), str)
         and isinstance(value.get("message"), str)
+        and isinstance(value.get("summary", ""), str)
     )
 
 

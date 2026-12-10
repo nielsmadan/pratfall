@@ -50,6 +50,13 @@ class StepOutcome:
     item: int | None = None
 
 
+def public_payload(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    error = payload["error"]
+    if error is None or "summary" not in error:
+        return payload
+    return {**payload, "error": {key: value for key, value in error.items() if key != "summary"}}
+
+
 def step_result(payload: Mapping[str, Any]) -> StepResult:
     error = payload["error"]
     duration_ms = payload.get("duration_ms")
@@ -60,10 +67,12 @@ def step_result(payload: Mapping[str, Any]) -> StepResult:
         duration_ms=duration_ms if type(duration_ms) is int else 0,
         usage=payload["usage"],
         cost_usd=payload["cost_usd"],
-        error=None if error is None else ResultError(error["code"], error["message"]),
+        error=None
+        if error is None
+        else ResultError(error["code"], error["message"], error.get("summary")),
         structured_output_present=payload.get("structured_output") is not None,
         structured_output=payload.get("structured_output"),
-        payload=payload,
+        payload=public_payload(payload),
     )
 
 
@@ -249,8 +258,7 @@ def each_result(
     )
     if failure is not None:
         index, failed = failure
-        code, message = _error_fields(failed.error)
-        error = ResultError(code, f"item '{labels[index]}': {message}")
+        error = _prefixed(failed.error, f"item '{labels[index]}': ")
         summary = replace(aggregate, status=failed.status, exit_code=failed.exit_code, error=error)
     elif not complete:
         summary = replace(aggregate, status="skipped")
@@ -571,8 +579,10 @@ def _summary(
         return "interrupted", SIGNAL_EXIT_BASE + interrupted_by, "", error
     if failure is not None:
         result = failure.result
-        code, message = _error_fields(result.error)
-        error = {"code": code, "message": f"step '{failure.step}': {message}"}
+        prefixed = _prefixed(result.error, f"step '{failure.step}': ")
+        error = {"code": prefixed.code, "message": prefixed.message}
+        if prefixed.summary is not None:
+            error["summary"] = prefixed.summary
         return result.status, result.exit_code, "", error
     blocks = tuple(
         (step, results[step].output) for step in final_steps(workflow) if step in results
@@ -588,6 +598,12 @@ def _error_fields(error: ResultError | None) -> tuple[Code, str]:
     if error is None:
         return INTERNAL_ERROR, "failed without an error report"
     return error.code, error.message
+
+
+def _prefixed(error: ResultError | None, prefix: str) -> ResultError:
+    code, message = _error_fields(error)
+    summary = None if error is None or error.summary is None else prefix + error.summary
+    return ResultError(code, prefix + message, summary)
 
 
 def _summed_usage(results: tuple[StepResult, ...]) -> dict[str, int | None] | None:

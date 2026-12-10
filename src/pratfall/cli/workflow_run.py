@@ -52,6 +52,7 @@ from pratfall.workflow_plan import (
     input_problem,
     instance_arguments,
     instance_input,
+    public_payload,
     step_arguments,
     step_input,
     step_parameters,
@@ -428,7 +429,7 @@ def _each_text(step: WorkflowStep) -> str:
 
 
 def _emit_workflow(payload: dict[str, object], latch: _StdoutLatch, *, json_mode: bool) -> None:
-    _emit_result(payload, latch, json_mode=json_mode)
+    _emit_result(dict(public_payload(payload)), latch, json_mode=json_mode)
     if json_mode or payload["status"] == "success":
         return
     print(_escape_controls(_failure_line(payload)), file=sys.stderr)
@@ -436,7 +437,8 @@ def _emit_workflow(payload: dict[str, object], latch: _StdoutLatch, *, json_mode
 
 def _failure_line(payload: Mapping[str, object]) -> str:
     name = payload["workflow"]
-    message = cast(Mapping[str, str], payload["error"])["message"]
+    error = cast(Mapping[str, str], payload["error"])
+    message = error.get("summary", error["message"])
     if payload["status"] == "interrupted":
         return f"prat: workflow '{name}': {message}"
     return f"prat: workflow '{name}' failed at {message}"

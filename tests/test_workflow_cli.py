@@ -39,6 +39,7 @@ prompt = sys.stdin.buffer.read().decode()
 lines = []
 structured = None
 failure = None
+exit_after = None
 for line in prompt.split("\\n"):
     command, _, argument = line.partition(" ")
     if command == "@touch":
@@ -71,6 +72,8 @@ for line in prompt.split("\\n"):
         structured = json.loads(argument)
     elif command == "@fail":
         failure = argument
+    elif command == "@failexit":
+        exit_after = int(argument)
     elif command == "@enter":
         running, starts, name = argument.split(" ")
         lines.append(f"others={len(os.listdir(running))}")
@@ -101,6 +104,8 @@ if structured is not None:
 if failure is not None:
     result.update(is_error=True, result=failure)
 print(json.dumps(result))
+if exit_after is not None:
+    sys.exit(exit_after)
 """
 
 LAUNCHER = """import json, os, signal, sys, time
@@ -115,6 +120,9 @@ elif mode == "invalid":
     print("not json")
 elif mode == "wrong-type":
     result["exit_code"] = "0"
+    print(json.dumps(result))
+elif mode == "wrong-summary":
+    result.update(status="error", error={"code": "native_exit", "message": "m", "summary": 5})
     print(json.dumps(result))
 elif mode == "oversized":
     print(json.dumps(result) + " " * 4096)
@@ -557,6 +565,74 @@ def test_text_mode_failure_prints_one_stderr_line_and_no_stdout(
     )
 
 
+def test_a_failed_step_closing_line_names_the_status_after_the_relayed_stderr(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    trace = ["Error: request failed", "    at fetch (a.js:1)", "    at run (b.js:2)"]
+    config = workflow_config(
+        tmp_path,
+        {"failing": "".join(f"@stderr {line}\n" for line in trace) + "@exit 1"},
+        '[workflows.wfx]\nsteps = [{name="one", profile="failing"}]\n',
+    )
+    assert main(["wfx", "--prompt=x", "--config", str(config)]) == 1
+    assert capfd.readouterr().err == (
+        "".join(f"[one] {line}\n" for line in trace)
+        + "prat: workflow 'wfx' failed at step 'one': Claude Code exited with status 1\n"
+    )
+    assert main(["wfx", "--prompt=x", "--config", str(config), "--json"]) == 1
+    out = capfd.readouterr().out
+    message = "Claude Code exited with status 1\n" + "\n".join(trace)
+    result = json.loads(out)
+    assert result["error"] == {"code": "native_exit", "message": f"step 'one': {message}"}
+    assert steps_of(result)[0]["error"] == {"code": "native_exit", "message": message}
+    assert '"summary"' not in out
+
+
+def test_a_failed_each_item_closing_line_names_the_status_after_the_relayed_stderr(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"items": "a", "work": "@stderr boom-trace\n@exit 1\n$file"},
+        "[workflows.fan]\nsteps = [\n"
+        '  {name="l", profile="items"},\n'
+        '  {name="w", profile="work", each="l", as="file"},\n]\n',
+    )
+    assert main(["fan", "--config", str(config)]) == 1
+    assert capfd.readouterr().err == (
+        "[w[a]] boom-trace\n"
+        "prat: workflow 'fan' failed at step 'w': item 'a': Claude Code exited with status 1\n"
+    )
+    assert main(["fan", "--config", str(config), "--json"]) == 1
+    out = capfd.readouterr().out
+    message = "Claude Code exited with status 1\nboom-trace"
+    result = json.loads(out)
+    assert result["error"] == {"code": "native_exit", "message": f"step 'w': item 'a': {message}"}
+    assert items_of(steps_of(result)[1])[0]["error"] == {"code": "native_exit", "message": message}
+    assert '"summary"' not in out
+
+
+def test_a_failed_step_closing_line_appends_the_failure_its_agent_reported(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"denied": "@fail Not logged in\n@failexit 1"},
+        '[workflows.wfp]\nsteps = [{name="one", profile="denied"}]\n',
+    )
+    assert main(["wfp", "--prompt=x", "--config", str(config)]) == 1
+    assert capfd.readouterr().err.endswith(
+        "prat: workflow 'wfp' failed at step 'one': "
+        "Claude Code exited with status 1; Not logged in\n"
+    )
+    assert main(["wfp", "--prompt=x", "--config", str(config), "--json"]) == 1
+    result = json.loads(capfd.readouterr().out)
+    assert steps_of(result)[0]["error"] == {
+        "code": "native_exit",
+        "message": "Claude Code exited with status 1\nNot logged in",
+    }
+
+
 def test_step_whose_agent_exits_with_a_reserved_status_fails_the_workflow_with_one(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -880,6 +956,10 @@ def test_children_receive_spec_with_parent_and_passthrough(
         (
             "wrong-type",
             "exited with status 0 without a valid result: field 'exit_code' is missing or has the wrong type",
+        ),
+        (
+            "wrong-summary",
+            "exited with status 0 without a valid result: field 'error' is missing or has the wrong type",
         ),
         ("mismatch", "exited with status 3 but reported exit code 0"),
     ],

@@ -143,4 +143,4 @@ def test_goose_startup_error_reaches_cli(
         assert payload["output"] == ""
     else:
         escaped = diagnostic.replace("\n", "\\n")
-        assert captured.err.splitlines()[-1] == f"prat: Goose exited with status 1\\n{escaped}"
+        assert captured.err.splitlines()[-1] == f"prat: Goose exited with status 1; {escaped}"

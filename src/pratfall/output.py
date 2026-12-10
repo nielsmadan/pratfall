@@ -63,16 +63,18 @@ def normalize(
         detail = "\n".join(dict.fromkeys(text for text in (stderr, provider) if text))
         if len(detail) > _DIAGNOSTIC_CHARS:
             detail = detail[:_DIAGNOSTIC_CHARS] + "\n[diagnostic truncated]"
-        message = f"{resolved.agent.label} exited with status {native_exit}"
-        if detail:
-            message += f"\n{detail}"
+        status = f"{resolved.agent.label} exited with status {native_exit}"
+        message = f"{status}\n{detail}" if detail else status
+        if len(provider) > _DIAGNOSTIC_CHARS:
+            provider = provider[:_DIAGNOSTIC_CHARS] + " [diagnostic truncated]"
+        summary = f"{status}; {provider}" if provider else status
         return _result(
             resolved,
             process,
             decoded,
             "error",
             native_exit_code_for(native_exit),
-            ResultError("native_exit", message),
+            ResultError("native_exit", message, None if summary == message else summary),
         )
     if decoded.error is not None:
         return _result(resolved, process, decoded, "error", FAILURE_EXIT, decoded.error)
@@ -108,10 +110,13 @@ def _result(
     )
 
 
-def result_dict(result: NormalizedResult) -> dict[str, object]:
+def result_dict(result: NormalizedResult, *, summary: bool = False) -> dict[str, object]:
     validate_json(result.structured_output)
     payload = asdict(result)
     payload.pop("structured_output_present")
+    error = payload["error"]
+    if error is not None and (not summary or error["summary"] is None):
+        del error["summary"]
     return {"schema_version": 1, **payload}
 
 

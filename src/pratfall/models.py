@@ -187,6 +187,7 @@ class Usage:
 class ResultError:
     code: Code
     message: str
+    summary: str | None = None
 
 
 @dataclass(frozen=True)

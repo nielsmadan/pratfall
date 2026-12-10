@@ -273,6 +273,12 @@ status of 2, 124, 126, 127 or 128 and above would collide with Prat's own codes,
 `native_exit_code` keeps the original. Provider and protocol failures exit 1 unless a native
 nonzero exit takes precedence.
 
+A `native_exit` `error.message` starts with `LABEL exited with status N` and carries the agent's
+diagnostics on the following lines: its captured stderr, then any provider error it reported,
+limited to 4,096 characters. The text-mode closing line names only the status and that provider
+error, since the stderr is already on the terminal. A workflow step's `error.message` keeps the
+same detail.
+
 A rejected option reports `invalid_arguments` when set on the command line and `invalid_config`
 when set in defaults or a profile. Rejected native arguments always report `invalid_arguments`.
 

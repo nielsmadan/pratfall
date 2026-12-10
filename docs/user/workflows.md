@@ -318,7 +318,8 @@ workflow fails with `stdout_limit_exceeded` and the error `final output: joined 
 prat: workflow 'write' failed at step 'critique': Codex exited with status 3
 ```
 
-Each step's stderr is relayed to Prat's stderr one line at a time with a `[STEP] ` prefix.
+The line names the agent's status and any failure it reported in its output, not its stderr
+again: each step's stderr is relayed to Prat's stderr one line at a time with a `[STEP] ` prefix.
 When Prat's stderr is a terminal, or with `--progress`, this includes each step's launch and finish
 lines, such as `[draft] prat: launching Claude Code`; otherwise only the agents' own stderr and
 error messages are relayed.

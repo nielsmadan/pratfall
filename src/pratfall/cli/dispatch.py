@@ -505,7 +505,7 @@ def _present_run(
                 f"in {result.duration_ms}ms"
             )
         if not plan.json_mode and result.error is not None:
-            diagnostics.line(f"prat: {result.error.message}")
+            diagnostics.line(f"prat: {result.error.summary or result.error.message}")
         diagnostics.flush()
     except diagnostics.write_errors as error:
         process = _after_run_presentation_failure(process, error)
@@ -773,8 +773,10 @@ def _finish_run(
     result: NormalizedResult,
     state: _RunState,
     environ: Mapping[str, str],
+    *,
+    step: bool,
 ) -> None:
-    payload = result_dict(result)
+    payload = result_dict(result, summary=step)
     _emit_result(payload, state.stdout, json_mode=state.json_mode)
     _guard(lambda: _notify_after_run(resolved, result, environ), lambda _: None)
 
@@ -1144,7 +1146,7 @@ def _run_selected(
             result = replace(result, cost_usd=None)
         if parsed.extract:
             result = replace(result, output=extract_code(result.output))
-        _finish_run(plan.resolved, result, state, environ)
+        _finish_run(plan.resolved, result, state, environ, step=step is not None)
         return result.exit_code
     except InputInterrupted as error:
         exit_code = SIGNAL_EXIT_BASE + error.signum

@@ -213,7 +213,9 @@ def test_native_failure_retains_provider_diagnostic(native: int) -> None:
     )
     assert result.exit_code == native
     assert result.error == ResultError(
-        "native_exit", f"Codex exited with status {native}\nMissing API key."
+        "native_exit",
+        f"Codex exited with status {native}\nMissing API key.",
+        f"Codex exited with status {native}; Missing API key.",
     )
 
 
@@ -221,7 +223,9 @@ def test_native_failure_includes_bounded_stderr() -> None:
     native = ProcessResult(RawCapture(), b"x" * 5000, 1, 42)
     result = normalize(RESOLVED, native, DecodedOutput())
     assert result.error == ResultError(
-        "native_exit", "Codex exited with status 1\n" + "x" * 4096 + "\n[diagnostic truncated]"
+        "native_exit",
+        "Codex exited with status 1\n" + "x" * 4096 + "\n[diagnostic truncated]",
+        "Codex exited with status 1",
     )
 
 
@@ -239,7 +243,11 @@ def test_native_failure_retains_stderr_alongside_provider_error(
     result = normalize(
         RESOLVED, native, DecodedOutput(error=ResultError("provider_error", provider))
     )
-    assert result.error == ResultError("native_exit", "Codex exited with status 1\n" + expected)
+    assert result.error == ResultError(
+        "native_exit",
+        "Codex exited with status 1\n" + expected,
+        f"Codex exited with status 1; {provider}",
+    )
 
 
 def test_combined_native_diagnostics_are_bounded() -> None:
@@ -254,4 +262,16 @@ def test_combined_native_diagnostics_are_bounded() -> None:
         + "\n"
         + "y" * 1095
         + "\n[diagnostic truncated]",
+        "Codex exited with status 1; " + "y" * 3000,
+    )
+
+
+def test_the_closing_line_bounds_the_provider_failure_it_appends() -> None:
+    native = ProcessResult(RawCapture(), b"", 1, 42)
+    result = normalize(
+        RESOLVED, native, DecodedOutput(error=ResultError("provider_error", "y" * 5000))
+    )
+    assert result.error is not None
+    assert result.error.summary == (
+        "Codex exited with status 1; " + "y" * 4096 + " [diagnostic truncated]"
     )

@@ -1912,6 +1912,48 @@ def test_reserved_native_exit_statuses_exit_one_and_keep_the_native_status(
     }
 
 
+TRACE = "Error: request failed\n    at fetch (a.js:1)\n    at run (b.js:2)\n    at main (c.js:3)\n"
+
+
+def test_a_failed_agent_closing_line_names_the_status_after_its_own_stderr(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(
+        tmp_path, "codex", f"import sys\nsys.stderr.write({TRACE!r})\nsys.exit(1)\n"
+    )
+    assert main(["cx", "prompt", "--config", str(config)]) == 1
+    assert capfd.readouterr().err == TRACE + "prat: Codex exited with status 1\n"
+    assert main(["cx", "prompt", "--config", str(config), "--json"]) == 1
+    error = json.loads(capfd.readouterr().out)["error"]
+    assert error == {
+        "code": "native_exit",
+        "message": "Codex exited with status 1\n" + TRACE.strip(),
+    }
+
+
+def test_a_failed_agent_closing_line_appends_the_failure_it_reported_in_its_output(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    result = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": True,
+        "result": "Not logged in · Please run /login",
+    }
+    config = write_agent(
+        tmp_path, "claude", f"import json, sys\nprint(json.dumps({result!r}))\nsys.exit(1)\n"
+    )
+    assert main(["cc", "prompt", "--config", str(config)]) == 1
+    assert capfd.readouterr().err == (
+        "prat: Claude Code exited with status 1; Not logged in · Please run /login\n"
+    )
+    assert main(["cc", "prompt", "--config", str(config), "--json"]) == 1
+    assert json.loads(capfd.readouterr().out)["error"] == {
+        "code": "native_exit",
+        "message": "Claude Code exited with status 1\nNot logged in · Please run /login",
+    }
+
+
 def test_notify_fires_after_a_successful_run_with_expected_osc9_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

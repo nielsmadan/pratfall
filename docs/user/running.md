@@ -424,12 +424,24 @@ at least every five seconds. `--progress` applies to one run and cannot be saved
 A slow stderr reader can cause progress, trace, and diagnostic writes to be dropped in this mode,
 so they do not delay the agent deadline. Trace can show only what the native CLI emits.
 
-On a nonzero native exit, the result's error message includes captured stderr followed by the
-adapter's recognized provider error, with identical diagnostics included once. The combined
-diagnostic is limited to 4,096 characters plus a truncation marker. Prat exits with the native
-status, except that 2, 124, 126, 127 and 128 and above exit 1, so those codes keep their Prat
-meaning; `--json` reports the original in `native_exit_code`.
-These diagnostics can contain native payload text; inspect them before sharing.
+On a nonzero native exit, the agent's own stderr is already on the terminal, so the closing line
+names only the status and any failure the agent reported in its output, which appears nowhere
+else:
+
+```text
+prat: Codex exited with status 1
+prat: Claude Code exited with status 1; Not logged in · Please run /login
+```
+
+The reported failure on that line is limited to 4,096 characters plus a truncation marker.
+
+With `--json`, `error.message` includes captured stderr followed by the adapter's recognized
+provider error, with identical diagnostics included once. The combined diagnostic is limited to
+4,096 characters plus a truncation marker. These diagnostics can contain native payload text;
+inspect them before sharing.
+
+Prat exits with the native status, except that 2, 124, 126, 127 and 128 and above exit 1, so those
+codes keep their Prat meaning; `--json` reports the original in `native_exit_code`.
 
 For a failed Goose startup, for example, a missing credential reported as plain text on stdout
 appears in the error message. Use `--trace` to inspect other unrecognized stdout diagnostics, and
