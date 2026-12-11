@@ -3,6 +3,10 @@
 All notable user-facing changes to Pratfall. While the project is on `0.x`, breaking changes may
 land in a minor release and are called out explicitly.
 
+`curtains` writes each release's section from its commit messages when the release is cut.
+Don't edit this file by hand or add an `Unreleased` section; `curtains` refuses to release while
+one is present.
+
 ## 1.4.0 - 2026-12-09
 
 ### Features
