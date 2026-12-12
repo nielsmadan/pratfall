@@ -444,6 +444,13 @@ pipe too; `--json` prints none and keeps `duration_ms`.
 
 The reported failure on that line is limited to 4,096 characters plus a truncation marker.
 
+### Colour
+
+On a terminal, the `prat:` label of an error line is red and of a warning line yellow; the rest of
+the line, and every other line, stays plain. Setting `NO_COLOR` to a non-empty value or
+`TERM=dumb` turns colour off. Setting `CLICOLOR_FORCE` to any value other than `0` turns it on when
+stderr is a file or a pipe.
+
 With `--json`, `error.message` includes captured stderr followed by the adapter's recognized
 provider error, with identical diagnostics included once. The combined diagnostic is limited to
 4,096 characters plus a truncation marker. These diagnostics can contain native payload text;

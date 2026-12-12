@@ -616,6 +616,26 @@ def test_a_failed_each_item_closing_line_names_the_status_after_the_relayed_stde
     assert '"summary"' not in out
 
 
+@pytest.mark.usefixtures("terminal_stderr")
+def test_a_failed_workflow_on_a_terminal_colours_only_its_closing_prat_label(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"items": "a", "work": "@stderr boom-trace\n@exit 1\n$file"},
+        "[workflows.fan]\nsteps = [\n"
+        '  {name="l", profile="items"},\n'
+        '  {name="w", profile="work", each="l", as="file"},\n]\n',
+    )
+    assert main(["fan", "--config", str(config)]) == 1
+    lines = timeless(capfd.readouterr().err).splitlines()
+    assert lines[-1] == (
+        "\x1b[1;31mprat:\x1b[0m workflow 'fan' failed at step 'w': item 'a': "
+        "Claude Code exited with status 1 after T"
+    )
+    assert "[w a] boom-trace" in lines
+
+
 def test_a_failed_step_closing_line_appends_the_failure_its_agent_reported(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:

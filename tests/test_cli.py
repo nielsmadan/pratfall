@@ -630,6 +630,33 @@ def test_renamed_run_flags_render_native_arguments(
     assert json.loads(capsys.readouterr().out)["argv"][-1:] == [f"@{tmp_path / 'x.png'}"]
 
 
+@pytest.mark.usefixtures("terminal_stderr", "installed_agents")
+def test_notes_on_a_terminal_keep_a_plain_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    global_path.write_text('version = 1\n[profiles.simple]\nagent = "codex"\n', encoding="utf-8")
+    local_path = tmp_path / ".pratfile"
+    local_path.write_text('version=1\n[profiles.simple]\nagent="cc"\n')
+    assert main(["config", "validate"]) == 0
+    note = f"{local_path}: profile 'simple' replaces the profile from {global_path}"
+    assert capsys.readouterr().err == f"prat: note: {note}\n"
+    global_path.write_text("version = 1\n[profiles.p]\nagnt = 'codex'\n", encoding="utf-8")
+    assert main(["doctor"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: note: {global_path} did not load; agent commands set there are not applied\n"
+    )
+
+
+@pytest.mark.usefixtures("terminal_stderr", "real_trust")
+def test_the_trust_hint_on_a_terminal_keeps_a_plain_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["config", "init", "--local"]) == 0
+    hint = capsys.readouterr().err
+    assert hint.startswith(f"prat: {tmp_path / '.pratfile'}")
+
+
 def test_trust_moved_out_of_config(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["config", "trust"]) == 2
     assert capsys.readouterr().err == (

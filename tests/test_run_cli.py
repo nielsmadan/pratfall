@@ -25,7 +25,7 @@ from pratfall.adapters.registry import ADAPTERS
 from pratfall.cli import dispatch as dispatch_module
 from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
-from pratfall.cli.presentation import _presentation_error
+from pratfall.cli.presentation import _presentation_error, colour_enabled
 from pratfall.config import init_config
 from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT, workflow_spec_bytes
 from pratfall.local_trust import digest
@@ -78,6 +78,9 @@ class UnreadInput:
 
     def read(self, _size: int) -> bytes:
         raise AssertionError("stdin must not be read")
+
+
+RED_LABEL = "\x1b[1;31mprat:\x1b[0m"
 
 
 def write_agent(
@@ -1946,7 +1949,59 @@ def test_a_failed_run_on_a_terminal_ends_with_one_closing_line(
     )
     assert main(["cx", "prompt", "--config", str(config)]) == 1
     assert timeless(capfd.readouterr().err) == (
-        "prat: launching Codex\n" + TRACE + "prat: Codex exited with status 1 after T\n"
+        f"prat: launching Codex\n{TRACE}{RED_LABEL} Codex exited with status 1 after T\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("environ", "tty", "coloured"),
+    [
+        ({}, True, True),
+        ({}, False, False),
+        ({"NO_COLOR": "1"}, True, False),
+        ({"NO_COLOR": ""}, True, True),
+        ({"TERM": "dumb"}, True, False),
+        ({"TERM": "xterm-256color"}, True, True),
+        ({"CLICOLOR_FORCE": "1"}, False, True),
+        ({"CLICOLOR_FORCE": "0"}, False, False),
+        ({"CLICOLOR_FORCE": "1", "NO_COLOR": "1"}, False, False),
+    ],
+)
+def test_colour_follows_the_terminal_no_color_term_and_clicolor_force(
+    environ: dict[str, str], tty: bool, coloured: bool
+) -> None:
+    assert colour_enabled(environ, tty=tty) is coloured
+
+
+@pytest.mark.parametrize(
+    ("environ", "label"),
+    [({}, "prat:"), ({"CLICOLOR_FORCE": "1"}, RED_LABEL), ({"NO_COLOR": "1"}, "prat:")],
+)
+def test_a_refusal_on_a_pipe_is_coloured_only_when_forced(
+    environ: dict[str, str],
+    label: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    assert main(["nosuchagent", "x"]) == 2
+    assert capfd.readouterr().err.startswith(f"{label} unknown selector 'nosuchagent'")
+
+
+@pytest.mark.usefixtures("terminal_stderr")
+def test_a_config_warning_on_a_terminal_has_a_yellow_label(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS, profile="work")
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    global_path.write_text(config.read_text())
+    local = tmp_path / ".pratfile"
+    local.write_text('version=1\n[profiles.work]\nagent="cx"\n')
+    assert main(["work", "prompt"]) == 0
+    assert capfd.readouterr().err.startswith(
+        f"\x1b[33mprat:\x1b[0m warning: {local}: profile 'work' replaces the profile from "
+        f"{global_path}\nprat: launching Codex\n"
     )
 
 

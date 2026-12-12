@@ -99,7 +99,7 @@ def _doctor(
 ) -> int:
     if not json_mode:
         for note in checked.notes:
-            _print_diagnostic(f"note: {note}")
+            _print_diagnostic(f"note: {note}", "plain")
     config = checked.config
     records: list[dict[str, object]] = []
     if not versions:

@@ -130,8 +130,28 @@ def render_table(
     ]
 
 
-def _print_diagnostic(message: object) -> None:
-    print(f"prat: {_escape_controls(str(message))}", file=sys.stderr)
+type Tone = Literal["failure", "warning", "plain"]
+_TONE_CODES: Mapping[Tone, str] = MappingProxyType({"failure": "1;31", "warning": "33"})
+
+
+def colour_enabled(environ: Mapping[str, str], *, tty: bool) -> bool:
+    if environ.get("NO_COLOR") or environ.get("TERM") == "dumb":
+        return False
+    return tty or environ.get("CLICOLOR_FORCE", "0") != "0"
+
+
+def labelled(tone: Tone, message: str, *, colour: bool) -> str:
+    code = _TONE_CODES.get(tone)
+    label = f"\x1b[{code}mprat:\x1b[0m" if colour and code is not None else "prat:"
+    return f"{label} {_escape_controls(message)}\n"
+
+
+def _stderr_colour() -> bool:
+    return colour_enabled(os.environ, tty=_stderr_is_tty())
+
+
+def _print_diagnostic(message: object, tone: Tone = "failure") -> None:
+    sys.stderr.write(labelled(tone, str(message), colour=_stderr_colour()))
 
 
 class _Diagnostics(Protocol):
@@ -253,8 +273,9 @@ def _config_warnings(config: Config, diagnostics: _Diagnostics) -> None:
         return
     try:
         diagnostics.open()
+        colour = _stderr_colour()
         for warning in config.warnings:
-            diagnostics.line(f"prat: warning: {warning}")
+            diagnostics.text(labelled("warning", f"warning: {warning}", colour=colour))
         diagnostics.flush()
     except (AttributeError, OSError, ValueError) as error:
         diagnostics.close()

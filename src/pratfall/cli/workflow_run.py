@@ -23,7 +23,6 @@ from pratfall.cli.presentation import (
     PreviewParts,
     _emit_result,
     _emit_stdout,
-    _escape_controls,
     _guard,
     _internal_message,
     _limit_text,
@@ -432,7 +431,7 @@ def _emit_workflow(payload: dict[str, object], latch: _StdoutLatch, *, json_mode
     _emit_result(dict(public_payload(payload)), latch, json_mode=json_mode)
     if json_mode or payload["status"] == "success":
         return
-    print(_escape_controls(_failure_line(payload)), file=sys.stderr)
+    _print_diagnostic(_failure_line(payload))
 
 
 def _failure_line(payload: Mapping[str, object]) -> str:
@@ -440,8 +439,8 @@ def _failure_line(payload: Mapping[str, object]) -> str:
     error = cast(Mapping[str, str], payload["error"])
     message = error.get("summary", error["message"])
     if payload["status"] == "interrupted":
-        return f"prat: workflow '{name}': {message}"
-    return f"prat: workflow '{name}' failed at {message}"
+        return f"workflow '{name}': {message}"
+    return f"workflow '{name}' failed at {message}"
 
 
 def _notify(config: Config, parsed: RunArguments, payload: Mapping[str, object]) -> None:

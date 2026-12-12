@@ -45,10 +45,12 @@ from pratfall.cli.presentation import (
     _problem_records,
     _problems_error,
     _status_lines,
+    _stderr_colour,
     _stderr_is_tty,
     _stdout_is_tty,
     _StdoutLatch,
     _StreamDiagnostics,
+    labelled,
     preview_parts,
 )
 from pratfall.cli.shell_completion import _completion_script
@@ -239,7 +241,7 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
         path, trust_hint = _init_config(args, cwd, environ)
         _emit({"path": str(path), "created": True}, [f"Created {path}"], json_mode=args.json)
         if trust_hint is not None:
-            _print_diagnostic(trust_hint)
+            _print_diagnostic(trust_hint, "plain")
     elif args.command == "trust":
         _trust(args, cwd, environ)
     elif args.command == "version":
@@ -563,7 +565,13 @@ def _present_run(
                 f"prat: {resolved.agent.label} finished in {format_duration(result.duration_ms)}"
             )
         if not plan.json_mode and result.error is not None:
-            diagnostics.line(f"prat: {result.error.summary or result.error.message}")
+            diagnostics.text(
+                labelled(
+                    "failure",
+                    result.error.summary or result.error.message,
+                    colour=_stderr_colour(),
+                )
+            )
         diagnostics.flush()
     except diagnostics.write_errors as error:
         process = _after_run_presentation_failure(process, error)
@@ -604,7 +612,7 @@ def _run_warnings(config: Config, parsed: RunArguments) -> Config:
 def _print_notes(notes: tuple[str, ...], *, json_mode: bool) -> None:
     if not json_mode:
         for note in notes:
-            _print_diagnostic(f"note: {note}")
+            _print_diagnostic(f"note: {note}", "plain")
 
 
 def _report_problems(

@@ -14,6 +14,8 @@ from pratfall.catalog import AGENTS
 @pytest.fixture(autouse=True)
 def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", os.defpath)
+    for name in ("NO_COLOR", "CLICOLOR_FORCE", "TERM"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("VISUAL", raising=False)
     monkeypatch.setenv("EDITOR", "/nonexistent/prat-test-editor")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config-home"))
