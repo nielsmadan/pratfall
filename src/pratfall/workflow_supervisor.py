@@ -261,7 +261,7 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
         arguments = instance_arguments(
             step, prompt, value, prepared.values, state.outputs, prepared.passthrough
         )
-        prefix = f"[{step.name}[{state.labels[step.name][item]}]] "
+        prefix = f"[{step.name} {state.labels[step.name][item]}] "
     if problem is not None:
         _record(state, step, item, synthesized_result("error", INVALID_ARGUMENTS, problem))
         return

@@ -440,7 +440,8 @@ A run option record is:
 `flags` keeps the text order, such as `["-f", "--file"]` or `["--fast", "--no-fast"]`. `metavar`
 is null for a switch. `setting` is the profile setting the option overrides, or null. `supported`
 is false when the selector's agent lacks the capability, so a run with that option would be
-rejected; it is always true for a workflow and on the top-level page.
+rejected and the text page leaves it out; it is always true for a workflow and on the top-level
+page.
 
 `prat help --json` returns `kind: "prat"`, `usage`, `commands` (`{"name", "description"}` for each
 management command, in help order) and `run_options` for every run option.

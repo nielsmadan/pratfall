@@ -603,7 +603,7 @@ def test_a_failed_each_item_closing_line_names_the_status_after_the_relayed_stde
     )
     assert main(["fan", "--config", str(config)]) == 1
     assert timeless(capfd.readouterr().err) == (
-        "[w[a]] boom-trace\n"
+        "[w a] boom-trace\n"
         "prat: workflow 'fan' failed at step 'w': item 'a': "
         "Claude Code exited with status 1 after T\n"
     )
@@ -1956,8 +1956,8 @@ def test_each_runs_one_instance_per_line_with_the_item_as_parameter(
     assert main(["fan", "--config", str(config)]) == 0
     captured = capfd.readouterr()
     assert captured.out == "## r[alpha]\n\nReview alpha\n\n## r[beta]\n\nReview beta\n"
-    assert "[r[alpha]] prat: launching Claude Code\n" in captured.err
-    assert "[r[beta]] prat: launching Claude Code\n" in captured.err
+    assert "[r alpha] prat: launching Claude Code\n" in captured.err
+    assert "[r beta] prat: launching Claude Code\n" in captured.err
 
 
 def test_each_json_result_reports_items_and_sums_usage(
@@ -2577,8 +2577,8 @@ def test_each_relay_prefix_uses_the_item_label(
     assert main(["fan", "--config", str(config)]) == 0
     captured = capfd.readouterr()
     assert captured.out == f"## r[short]\n\nReview short\n\n## r[#2]\n\nReview {long_item}\n"
-    assert "[r[short]] prat: launching Claude Code\n" in captured.err
-    assert "[r[#2]] prat: launching Claude Code\n" in captured.err
+    assert "[r short] prat: launching Claude Code\n" in captured.err
+    assert "[r #2] prat: launching Claude Code\n" in captured.err
 
 
 def test_never_started_each_step_reports_an_empty_item_list(

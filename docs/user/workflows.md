@@ -209,7 +209,8 @@ An instance with no prompt and no input, or whose input, item and bound values e
 Each item has a label for diagnostics and results. An item that is unique in the list, at most 80
 characters, and free of control characters (so a single line) is its own label. Any other item,
 including a duplicate or one that looks like `#3`, is labeled `#N` with its 1-based position, so
-labels are unique. Stderr relayed from an instance is prefixed `[STEP[LABEL]] `.
+labels are unique. Stderr relayed from an instance is prefixed `[STEP LABEL] `, such as
+`[review src/app.py] `.
 
 The `each` step's output joins its instances' outputs in item order by the
 [usual rules](#join-and-bind-outputs), with `## STEP[LABEL]` headings when more than one output is

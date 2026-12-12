@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import FrameType
 
@@ -16,7 +17,7 @@ import pytest
 
 import pratfall.cli as cli_module
 from pratfall import __version__
-from pratfall.catalog import AGENTS, BY_SELECTOR
+from pratfall.catalog import AGENTS, BY_NAME, BY_SELECTOR
 from pratfall.cli import dispatch as dispatch_module
 from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
@@ -33,7 +34,8 @@ from pratfall.cli.parsing import (
     run_options_text,
 )
 from pratfall.cli.presentation import display_width
-from pratfall.config import init_config, load_config, resolve_profile
+from pratfall.cli.shell_completion import _run_flags
+from pratfall.config import init_config, load_config, resolve_profile, supports_setting
 from pratfall.errors import PratError
 from pratfall.interruption import InterruptionState
 from pratfall.models import Config, Invocation, Options, PromptTemplate, RawCapture
@@ -2505,7 +2507,7 @@ def run_option_flags(text: str) -> set[str]:
 @pytest.mark.parametrize(
     "arguments", [["cc", "--help"], ["-h", "codex"], ["weekly", "-h", "--effort", "high", "x"]]
 )
-def test_selector_help_prints_its_header_and_every_run_option(
+def test_selector_help_prints_its_header_and_the_run_options_its_agent_supports(
     arguments: list[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2514,12 +2516,24 @@ def test_selector_help_prints_its_header_and_every_run_option(
     config = help_config(tmp_path)
     selector = next(word for word in arguments if not word.startswith("-"))
     header = weekly_page(config) if selector == "weekly" else agent_page(selector)
+    agent = BY_SELECTOR.get(selector, BY_NAME["codex"])
+    options = run_options_text(supports=partial(supports_setting, agent))
     monkeypatch.setattr(sys, "stdin", UnreadInput())
     assert main([*arguments, "--config", str(config)]) == 0
     assert capsys.readouterr().out == (
         f"{header}\n\nusage: prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...] [-- NATIVE_ARGS]"
-        f"\n\nrun options:\n{run_options_text()}\n"
+        f"\n\nrun options:\n{options}\n"
     )
+
+
+@pytest.mark.parametrize("arguments", [["goose", "--help"], ["help", "goose"]])
+def test_agent_help_lists_the_run_options_completion_offers_for_it(
+    arguments: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(arguments) == 0
+    assert run_option_flags(capsys.readouterr().out) == set(_run_flags(BY_NAME["goose"]))
+    assert main(["cc", "--help"]) == 0
+    assert "--effort" in run_option_flags(capsys.readouterr().out)
 
 
 def test_workflow_help_lists_only_the_workflow_options(
@@ -2553,7 +2567,8 @@ def test_top_level_and_selector_help_share_the_run_option_section(
     selector = capsys.readouterr().out
     section = run_options_text()
     assert f"run options:\n{section}\n\nexamples:" in top
-    assert selector.endswith(f"run options:\n{section}\n")
+    claude = run_options_text(supports=partial(supports_setting, BY_NAME["claude"]))
+    assert selector.endswith(f"run options:\n{claude}\n")
     assert run_option_flags(top) == _RUN_FLAG_NAMES
 
 

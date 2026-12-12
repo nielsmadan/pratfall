@@ -387,9 +387,18 @@ def help_text(config: Config, selector: str) -> str:
     if selector in config.workflows:
         reject_blocked(config, selector)
         return selector_help(workflow_page(config, selector), selector, workflow=True)
-    if selector in config.profiles:
-        return selector_help(profile_page(config, selector), selector, workflow=False)
-    return selector_help(agent_page(config, selector), selector, workflow=False)
+    page = (
+        profile_page(config, selector)
+        if selector in config.profiles
+        else agent_page(config, selector)
+    )
+    agent = _selected_agent(config, selector)
+    return selector_help(
+        page,
+        selector,
+        workflow=False,
+        supports=lambda setting: supports_setting(agent, setting),
+    )
 
 
 def help_page(config: Config, selector: str, which: Which) -> dict[str, object]:

@@ -3,6 +3,7 @@ import shlex
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
@@ -16,8 +17,8 @@ from pratfall.cli.parsing import (
     LIST_SECTIONS,
     SHELLS,
     _management_mode,
-    _run_option_setting,
     _scan_run,
+    _supported,
 )
 from pratfall.config import load_config, supports_setting
 from pratfall.errors import PratError, did_you_mean
@@ -361,13 +362,9 @@ def _run_flags(agent: AgentSpec | None = None) -> dict[str, str]:
     return {
         flag: option.help
         for option in _RUN_OPTIONS
-        if agent is None or _supported(agent, _run_option_setting(option))
+        if agent is None or _supported(option, partial(supports_setting, agent))
         for flag in option.flags
     }
-
-
-def _supported(agent: AgentSpec, setting: str | None) -> bool:
-    return setting is None or supports_setting(agent, setting)
 
 
 def _words(current: str, candidates: Iterable[Candidate]) -> _Completion:

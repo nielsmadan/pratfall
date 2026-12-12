@@ -247,9 +247,13 @@ def run_flag_help() -> dict[str, str]:
     return {flag: option.help for option in _RUN_OPTIONS for flag in option.flags}
 
 
-def run_options_text(*, workflow: bool = False) -> str:
+def run_options_text(
+    *, workflow: bool = False, supports: Callable[[str], bool] = lambda _setting: True
+) -> str:
     options = [
-        option for option in _RUN_OPTIONS if not workflow or set(option.flags) <= _WORKFLOW_FLAGS
+        option
+        for option in _RUN_OPTIONS
+        if (not workflow or set(option.flags) <= _WORKFLOW_FLAGS) and _supported(option, supports)
     ]
     column = 2 + max(len(option.label) for option in _RUN_OPTIONS) + 2
     lines: list[str] = []
@@ -264,9 +268,16 @@ def selector_usage(selector: str, *, workflow: bool) -> str:
     return (_WORKFLOW_USAGE if workflow else _RUN_USAGE).format(selector=selector)
 
 
-def selector_help(header: str, selector: str, *, workflow: bool) -> str:
+def selector_help(
+    header: str,
+    selector: str,
+    *,
+    workflow: bool,
+    supports: Callable[[str], bool] = lambda _setting: True,
+) -> str:
     usage = selector_usage(selector, workflow=workflow)
-    return f"{header}\n\nusage: {usage}\n\nrun options:\n{run_options_text(workflow=workflow)}\n"
+    options = run_options_text(workflow=workflow, supports=supports)
+    return f"{header}\n\nusage: {usage}\n\nrun options:\n{options}\n"
 
 
 _OPTION_SETTINGS = frozenset(field.name for field in fields(Options))
@@ -284,13 +295,18 @@ def _run_option_metavar(option: _RunOption) -> str | None:
     return option.label[option.label.rindex(last) + len(last) :].lstrip(" =") or None
 
 
+def _supported(option: _RunOption, supports: Callable[[str], bool]) -> bool:
+    setting = _run_option_setting(option)
+    return setting is None or supports(setting)
+
+
 def _run_option_record(option: _RunOption, supports: Callable[[str], bool]) -> dict[str, object]:
     setting = _run_option_setting(option)
     return {
         "flags": list(option.flags),
         "metavar": _run_option_metavar(option),
         "setting": setting,
-        "supported": setting is None or supports(setting),
+        "supported": _supported(option, supports),
         "description": option.help,
     }
 
