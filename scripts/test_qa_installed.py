@@ -273,7 +273,7 @@ def _doctor_version_result(message: str) -> subprocess.CompletedProcess[bytes]:
         "agents": [
             {
                 "agent": "codex",
-                "available": True,
+                "installed": True,
                 "path": "/isolated/python",
                 "version": None,
                 "version_error": message,

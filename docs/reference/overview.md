@@ -37,7 +37,7 @@ Catalog entries use `--version` except Amp, whose diagnostic is the `version` su
 configured prefix is kept literal. Prat treats the stripped stdout, or stderr when stdout is empty,
 as opaque strict UTF-8 and does not infer authentication. A nonzero exit, empty selected output,
 invalid selected encoding, timeout, or output overflow becomes a per-agent `version_error`. The
-default doctor path performs discovery only.
+default doctor path checks the config and locates executables without executing them.
 
 Native accounting mappings were established on 2026-09-10 through the linked primary sources and
 fake-executable decoder tests, not new live native runs. Prat exposes only observed model
@@ -99,7 +99,7 @@ The original twelve additional contracts were established by static primary-sour
 writing their adapters and independent fake-native fixtures. No native agent, including help or
 version, was executed. Fixtures establish Prat's behavior against these contracts, not compatibility
 with every installed release. Version probes use `--version` except Amp's `version`; normal
-doctor still only locates executables. Accounting is normalized only where the individual
+doctor does not execute agents. Accounting is normalized only where the individual
 agent pages establish a mapping; missing fields remain null.
 
 The Grok contract was established separately on 2026-09-14 from official xAI documentation and

@@ -18,14 +18,16 @@ the latest `main`; append a release tag such as `@v1.0.0` to pin a release:
 uv tool install git+https://github.com/nielsmadan/pratfall
 ```
 
-Then check which agent commands are available:
+Then check your setup:
 
 ```sh
 prat doctor
 ```
 
-`doctor` checks which agent commands are available on `PATH`. It does not launch them or check
-credentials. Once your agent is ready, run a prompt:
+`doctor` lists your config files and the problems `prat config validate` finds, then the agents
+installed on `PATH`, and ends with `no problems found` or the number of problems. It exits 0 when
+there are none, 2 for a config problem and 127 when no agent is installed. It does not launch
+agents or check credentials. Once your agent is ready, run a prompt:
 
 ```sh
 prat cx "summarize this checkout"
@@ -91,7 +93,7 @@ For development setup and checks, see [Contributing](../../CONTRIBUTING.md).
 prat doctor --versions
 ```
 
-This runs each available configured command with its version arguments: `version` for Amp,
+This runs each installed agent's configured command with its version arguments: `version` for Amp,
 `--version` for other agents. Each probe has empty stdin, a three-second deadline, and a 64 KiB
 limit per output stream. Configured wrappers run too, so their normal side effects apply.
 

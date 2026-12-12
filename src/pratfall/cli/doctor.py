@@ -1,13 +1,21 @@
-import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from pratfall.catalog import AGENTS
-from pratfall.cli.presentation import _emit, _print_diagnostic
+from pratfall.cli.presentation import (
+    _emit,
+    _error_payload,
+    _escape_controls,
+    _print_diagnostic,
+    _problem_records,
+    _problems_error,
+    render_table,
+)
 from pratfall.codes import SIGNAL_EXIT_BASE
-from pratfall.config import agent_command
+from pratfall.config import UntrustedConfigError, agent_command
+from pratfall.errors import PratError
 from pratfall.interruption import InterruptionState, handler_for, handling
 from pratfall.models import AgentSpec, Config, Invocation
 from pratfall.output import signal_cause
@@ -30,6 +38,15 @@ class _DoctorInterrupted(Exception):
     pass
 
 
+@dataclass(frozen=True, kw_only=True)
+class ConfigCheck:
+    config: Config
+    files: tuple[dict[str, object], ...]
+    file_lines: tuple[str, ...]
+    problems: tuple[PratError, ...]
+    notes: tuple[str, ...]
+
+
 def agent_executable(config: Config, agent: AgentSpec) -> str:
     return config.commands.get(agent.name, agent.command)[0]
 
@@ -48,7 +65,7 @@ def _doctor_inventory(
                 "agent": agent.name,
                 "executable": executable,
                 "path": found,
-                "available": found is not None,
+                "installed": found is not None,
                 "version": None,
                 "version_error": None,
             }
@@ -72,7 +89,7 @@ def _track_interruption(state: _DoctorState) -> Iterator[None]:
 
 
 def _doctor(
-    config: Config,
+    checked: ConfigCheck,
     json_mode: bool,
     *,
     versions: bool,
@@ -80,15 +97,16 @@ def _doctor(
     which: Which,
     version_timeout: float = VERSION_TIMEOUT,
 ) -> int:
+    if not json_mode:
+        for note in checked.notes:
+            _print_diagnostic(f"note: {note}")
+    config = checked.config
     records: list[dict[str, object]] = []
     if not versions:
         records = _doctor_inventory(config, which)
-        _emit(
-            {"agents": records},
-            [_doctor_line(record, versions=False) for record in records],
-            json_mode=json_mode,
-        )
-        return 0
+        payload, lines, exit_code, _ = _doctor_result(checked, records, versions=False)
+        _emit(payload, lines, json_mode=json_mode)
+        return exit_code
 
     interruption = _DoctorState()
     try:
@@ -98,7 +116,7 @@ def _doctor(
                 for agent, record in zip(AGENTS, records, strict=True):
                     if interruption.received is not None:
                         break
-                    if not record["available"]:
+                    if not record["installed"]:
                         continue
                     process, version, version_error = probe_version(
                         agent_command(config, agent), agent, cwd, version_timeout
@@ -107,13 +125,19 @@ def _doctor(
                     record["version_error"] = version_error
                     if process.interrupted_by is not None:
                         interruption.received = process.interrupted_by
-                prepared = _doctor_result(records, versions=True, interrupted=interruption.received)
+                prepared = _doctor_result(
+                    checked, records, versions=True, interrupted=interruption.received
+                )
                 interruption.result_chosen = True
             except _DoctorInterrupted:
-                prepared = _doctor_result(records, versions=True, interrupted=interruption.received)
+                prepared = _doctor_result(
+                    checked, records, versions=True, interrupted=interruption.received
+                )
                 interruption.result_chosen = True
     except _DoctorInterrupted:
-        prepared = _doctor_result(records, versions=True, interrupted=interruption.received)
+        prepared = _doctor_result(
+            checked, records, versions=True, interrupted=interruption.received
+        )
         interruption.result_chosen = True
 
     payload, lines, exit_code, message = prepared
@@ -124,10 +148,48 @@ def _doctor(
 
 
 def _doctor_result(
-    records: list[dict[str, object]], *, versions: bool, interrupted: int | None
+    checked: ConfigCheck,
+    records: list[dict[str, object]],
+    *,
+    versions: bool,
+    interrupted: int | None = None,
 ) -> tuple[dict[str, object], list[str], int, str | None]:
-    lines = [_doctor_line(record, versions=versions) for record in records]
-    payload: dict[str, object] = {"agents": records}
+    missing_agents = interrupted is None and not any(record["installed"] for record in records)
+    problems = (
+        *checked.problems,
+        *(
+            (PratError("no agent is installed", code="executable_not_found"),)
+            if missing_agents
+            else ()
+        ),
+    )
+    verdict = (
+        f"{len(problems)} problem{'s' if len(problems) > 1 else ''} found"
+        if problems
+        else "no problems found"
+    )
+    config_lines = [
+        *checked.file_lines,
+        *(
+            str(problem)
+            for problem in checked.problems
+            if not isinstance(problem, UntrustedConfigError)
+        ),
+    ]
+    lines = [
+        "Config",
+        *map(_escape_controls, config_lines),
+        "",
+        *_agent_lines(records, versions=versions),
+        "",
+        verdict,
+    ]
+    payload: dict[str, object] = {
+        "agents": records,
+        "files": list(checked.files),
+        "problems": _problem_records(problems),
+        "notes": list(checked.notes),
+    }
     if interrupted is not None:
         message = f"interrupted by signal {interrupted}"
         payload.update(
@@ -136,7 +198,35 @@ def _doctor_result(
             error={"code": "interrupted", "message": message},
         )
         return payload, lines, SIGNAL_EXIT_BASE + interrupted, message
+    if problems:
+        error = _problems_error(problems)
+        return {**_error_payload(error), **payload}, lines, error.exit_code, None
     return payload, lines, 0, None
+
+
+def _agent_lines(records: list[dict[str, object]], *, versions: bool) -> list[str]:
+    installed = [record for record in records if record["installed"]]
+    header = ("NAME", "PATH", *(("VERSION",) if versions else ()))
+    rows = [
+        (
+            str(record["agent"]),
+            str(record["path"]),
+            *((str(record["version"] or record["version_error"] or ""),) if versions else ()),
+        )
+        for record in installed
+    ]
+    missing = [_missing_name(record) for record in records if not record["installed"]]
+    return [
+        f"Agents: {len(installed)} installed" if installed else "Agents: none installed",
+        *(render_table([header, *rows]) if rows else []),
+        *([f"not installed: {', '.join(missing)}"] if missing else []),
+    ]
+
+
+def _missing_name(record: dict[str, object]) -> str:
+    name = str(record["agent"])
+    executable = str(record["executable"])
+    return name if executable == name else f"{name} ({_escape_controls(executable)})"
 
 
 def probe_version(
@@ -169,15 +259,3 @@ def _version_result(process: ProcessResult) -> tuple[str | None, str | None]:
     if stderr:
         return stderr, None
     return None, "version probe returned no version text"
-
-
-def _doctor_line(record: dict[str, object], *, versions: bool) -> str:
-    name = record["agent"]
-    found = record["path"]
-    executable = record["executable"]
-    line = f"{name}: {found if found is not None else 'unavailable (' + str(executable) + ')'}"
-    if not versions or not record["available"]:
-        return line
-    if record["version_error"] is not None:
-        return f"{line} version_error={record['version_error']}"
-    return f"{line} version={json.dumps(record['version'], ensure_ascii=False)}"

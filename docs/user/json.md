@@ -338,7 +338,11 @@ contain `status`, `exit_code`, and `error`.
 
 `prat config validate --json` prints one shape whether it passes or fails. `valid` is a boolean.
 `files` holds the `{"scope", "path", "exists", "loaded", "trusted"}` records that `prat config
-path --json` prints for the same invocation, including `--config`. `problems` is an array of
+path --json` prints for the same invocation, including `--config`. In these records, here and in
+`prat config path` and `prat doctor`, `loaded` is true when the file exists and is allowed to
+load, which for a `.pratfile` means it is also trusted. It does not mean the content is valid: a
+file with a TOML syntax error or an unknown key is still `"loaded": true`, and the error is in
+`problems`. `problems` is an array of
 `{"code", "message"}` records in the order the text output prints them, empty when the config is
 valid; a malformed value or an untrusted `.pratfile` is one record. `notes` lists, as text, the
 local profiles, templates and workflows that replace global ones (empty when there are none). A
@@ -386,10 +390,22 @@ A `templates` record contains `name`, the unexpanded `prompt`, the defining file
 `parameters`, the prompt parameter names in order of first appearance (empty when there are none).
 An empty inventory returns an empty array; replacement warnings remain on stderr.
 
-Doctor records include `available`, plus nullable `version` and `version_error` fields. Without
-`doctor --versions`, both version fields stay null and no configured command is launched.
-Ordinary version-probe failures leave doctor at exit 0. An interrupted probe adds interrupted
-management status and exits with `128 + signal`.
+`prat doctor --json` returns `agents`, `files`, `problems` and `notes`. Each `agents` record, in
+catalog order, has `agent`, `executable`, `path` (null when not found), the boolean `installed`,
+and nullable `version` and `version_error` fields. Without `doctor --versions`, both version fields
+stay null and no configured command is launched. `files` and `problems` have the
+`config validate --json` shape: the `config path --json` records (empty when the config files
+cannot be located), and every config problem as `{"code", "message"}`, followed by
+`{"code": "executable_not_found", "message": "no agent is installed"}` when no agent is found and
+the search was not interrupted. When `problems` is not empty, the result also carries `status`,
+`exit_code` and `error`: the first problem's code, with every message joined by `; `. The exit code
+is that code's (2 for a config problem, 127 when no agent is installed), and 0 without problems.
+A file fails to load when it has a problem that stops every command: TOML syntax, an unknown key,
+a wrong type, an invalid profile name or `version`. That is one problem. The agents then use the
+commands of each file that loads on its own, or their built-in command, and `notes` names the
+files whose agent commands are not applied; `notes` is empty otherwise. A failed version probe is
+not a problem and leaves the exit code unchanged. An interrupted probe adds interrupted management
+status and exits with `128 + signal`.
 
 ## Help pages
 

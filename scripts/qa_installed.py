@@ -1891,7 +1891,7 @@ def _assert_version_cleanup_case(
     assert pending
     assert released
     record = next(item for item in _records(payload["agents"]) if item["agent"] == "codex")
-    assert record["available"] is True
+    assert record["installed"] is True
     assert record["path"] is not None
     assert record["version"] is None
     if mode == "QA_VERSION_INTERRUPT":
@@ -2402,7 +2402,7 @@ def _exercise_a_inventory(prat: Path, root: Path, config: Path) -> dict[str, obj
     assert doctor.returncode == 0 and inventory["schema_version"] == 1
     assert [record["agent"] for record in _records(inventory["agents"])] == list(AGENTS)
     assert all(
-        record["available"] and record["version"] is record["version_error"] is None
+        record["installed"] and record["version"] is record["version_error"] is None
         for record in _records(inventory["agents"])
     )
     assert len(_calls(root / "native.jsonl")) == before
@@ -2647,7 +2647,7 @@ def _exercise_versions(prat: Path, root: Path, config: Path) -> dict[str, object
     records = {_text(record["agent"]): record for record in _records(version_payload["agents"])}
     assert list(records) == list(AGENTS)
     for agent, record in records.items():
-        assert record["available"] is True
+        assert record["installed"] is True
         assert record["version"] == (None if agent == "hermes" else f"{agent} opaque version 1.0")
         assert record["version_error"] == (
             "version probe exited with status 17" if agent == "hermes" else None

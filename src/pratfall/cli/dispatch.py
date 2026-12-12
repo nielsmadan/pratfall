@@ -12,7 +12,7 @@ from typing import BinaryIO, NamedTuple
 from pratfall.adapters.providers import KEY_AGENTS, OPENROUTER_KEY, UNVERIFIED_COST_AGENTS
 from pratfall.adapters.registry import ADAPTERS, Adapter
 from pratfall.catalog import MANAGEMENT_COMMANDS
-from pratfall.cli.doctor import RUN_VERSION_TIMEOUT, _doctor, probe_version
+from pratfall.cli.doctor import RUN_VERSION_TIMEOUT, ConfigCheck, _doctor, probe_version
 from pratfall.cli.listing import View, _origin_text, help_page, help_text, list_view
 from pratfall.cli.parsing import (
     HelpRequest,
@@ -42,6 +42,8 @@ from pratfall.cli.presentation import (
     _presentation_error,
     _preview,
     _print_diagnostic,
+    _problem_records,
+    _problems_error,
     _status_lines,
     _stderr_is_tty,
     _stdout_is_tty,
@@ -62,6 +64,7 @@ from pratfall.config import (
     init_local_config,
     list_trusted_directories,
     load_config,
+    load_config_files,
     option_origins,
     reject_blocked,
     replacement_warnings,
@@ -239,13 +242,13 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
         _help_command(args.topic, HelpRequest(None, args.config, args.json), cwd, environ)
     elif args.command == "config":
         return _validate_config(args, cwd, environ)
+    elif args.command == "doctor":
+        return _doctor_command(args, cwd, environ)
     else:
         if args.command == "list":
             check_list_section(args.section)
         config = load_config(args.config, cwd=cwd, env=environ)
         _config_warnings(config, _StreamDiagnostics())
-        if args.command == "doctor":
-            return _doctor(config, args.json, versions=args.versions, cwd=cwd, which=shutil.which)
         width = shutil.get_terminal_size().columns if _stdout_is_tty() else None
         payload, lines = list_view(config, args.section, width=width, which=shutil.which)
         _emit(payload, lines, json_mode=args.json)
@@ -269,6 +272,56 @@ def _validate_config(args: argparse.Namespace, cwd: Path, environ: Mapping[str, 
     payload, lines = _config_view(config, files, notes)
     _emit(payload, lines, json_mode=args.json)
     return 0
+
+
+def _doctor_command(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> int:
+    try:
+        files = config_files(args.config, cwd=cwd, env=environ)
+    except PratError as error:
+        unlocated = "the config files could not be located; agents use their built-in command"
+        checked = ConfigCheck(
+            config=Config(Path()), files=(), file_lines=(), problems=(error,), notes=(unlocated,)
+        )
+    else:
+        checked = _check_config(args.config, files, cwd, environ)
+    return _doctor(checked, args.json, versions=args.versions, cwd=cwd, which=shutil.which)
+
+
+def _check_config(
+    explicit: str | None, files: tuple[ConfigFile, ...], cwd: Path, environ: Mapping[str, str]
+) -> ConfigCheck:
+    records = tuple(_file_record(file) for file in files)
+    file_lines = tuple(_file_line(file, environ) for file in files)
+    try:
+        config = load_config(explicit, cwd=cwd, env=environ)
+    except PratError as error:
+        loaded = (file.path for file in files if file.loaded)
+        fallback, failed = load_config_files(loaded, base=files[0].path)
+        skipped = (*(file.path for file in files if file.exists and not file.loaded), *failed)
+        notes = (
+            (
+                f"{', '.join(map(str, skipped))} did not load; agent commands set there are not applied",
+            )
+            if skipped
+            else ()
+        )
+        return ConfigCheck(
+            config=fallback, files=records, file_lines=file_lines, problems=(error,), notes=notes
+        )
+    _warn_except_collisions(config)
+    return ConfigCheck(
+        config=config,
+        files=records,
+        file_lines=file_lines,
+        problems=_config_problems(config),
+        notes=(),
+    )
+
+
+def _warn_except_collisions(config: Config) -> None:
+    collisions = tuple(config.shadowed.values())
+    others = tuple(warning for warning in config.warnings if warning not in collisions)
+    _config_warnings(replace(config, warnings=others), _StreamDiagnostics())
 
 
 def _init_config(
@@ -557,9 +610,7 @@ def _report_problems(
     *,
     json_mode: bool,
 ) -> int:
-    collisions = tuple(config.shadowed.values())
-    others = tuple(warning for warning in config.warnings if warning not in collisions)
-    _config_warnings(replace(config, warnings=others), _StreamDiagnostics())
+    _warn_except_collisions(config)
     if json_mode:
         return _emit_problems(files, problems, notes)
     for problem in problems:
@@ -571,7 +622,7 @@ def _report_problems(
 def _emit_problems(
     files: tuple[ConfigFile, ...], problems: tuple[PratError, ...], notes: tuple[str, ...]
 ) -> int:
-    error = PratError("; ".join(map(str, problems)), code=problems[0].code)
+    error = _problems_error(problems)
     _emit({**_error_payload(error), **_validation(files, problems, notes)}, [], json_mode=True)
     return error.exit_code
 
@@ -582,7 +633,7 @@ def _validation(
     return {
         "valid": not problems,
         "files": [_file_record(file) for file in files],
-        "problems": [{"code": problem.code, "message": str(problem)} for problem in problems],
+        "problems": _problem_records(problems),
         "notes": list(notes),
     }
 

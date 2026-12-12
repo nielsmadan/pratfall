@@ -34,7 +34,7 @@ _RUN_FLAGS_WITHOUT_VALUE = _RUN_SWITCHES | frozenset(_TRI_STATE_FLAGS)
 _MANAGEMENT_HELP: Mapping[str, str] = MappingProxyType(
     {
         "list": "List profiles, workflows, templates and agents.",
-        "doctor": "Locate agent executables without running them or checking credentials.",
+        "doctor": "Check the config for problems and find installed agents.",
         "config": "Manage TOML configuration.",
         "trust": "Trust a directory, and everything under it, to load its .pratfile.",
         "completion": "Print bash or zsh completion code to eval from a shell rc file.",
@@ -561,7 +561,7 @@ def _parsers() -> dict[tuple[str, ...], Parser]:
         "--versions",
         action="store_true",
         help=(
-            "Execute each available configured command prefix with its native version "
+            "Execute each installed agent's configured command prefix with its native version "
             "arguments (version for Amp, --version for other agents); "
             "configured wrappers may have side effects."
         ),

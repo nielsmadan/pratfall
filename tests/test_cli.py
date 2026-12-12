@@ -20,7 +20,7 @@ from pratfall.catalog import AGENTS, BY_SELECTOR
 from pratfall.cli import dispatch as dispatch_module
 from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
-from pratfall.cli.doctor import Which, _doctor, _doctor_inventory, _doctor_line, _version_result
+from pratfall.cli.doctor import ConfigCheck, Which, _doctor, _doctor_inventory, _version_result
 from pratfall.cli.listing import agent_line
 from pratfall.cli.parsing import (
     _COMMAND_EXAMPLES,
@@ -413,9 +413,12 @@ def test_untrusted_pratfile_in_home_points_to_the_global_config_until_home_is_tr
         f"directory applies to every folder under it; move its settings to "
         f"{tmp_path / 'config-home/pratfall/config.toml'}\n"
     )
-    for command in (["list", "profiles"], ["doctor"]):
-        assert main(command) == 2
-        assert capsys.readouterr().err == message
+    assert main(["list", "profiles"]) == 2
+    assert capsys.readouterr().err == message
+    assert main(["doctor"]) == 2
+    assert (
+        f"local   {home / '.pratfile'} (untrusted, not loaded; move its settings to the global config)"
+    ) in capsys.readouterr().out.splitlines()
     assert main(["config", "path"]) == 0
     assert capsys.readouterr().out.splitlines()[1] == (
         f"local   {home / '.pratfile'} (untrusted, not loaded; move its settings to the global config)"
@@ -637,6 +640,7 @@ def test_default_validate_explains_missing_config(capsys: pytest.CaptureFixture[
 
 
 @pytest.mark.parametrize("command", [["list", "profiles"], ["config", "validate"], ["doctor"]])
+@pytest.mark.usefixtures("installed_agents")
 def test_management_merges_configs_and_notes_replacements_only_in_validate(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: list[str]
 ) -> None:
@@ -1017,7 +1021,7 @@ def test_doctor_locates_wrappers_without_executing(
         "agent": "codex",
         "executable": str(wrapper),
         "path": str(wrapper),
-        "available": True,
+        "installed": True,
         "version": None,
         "version_error": None,
     }
@@ -1026,12 +1030,345 @@ def test_doctor_locates_wrappers_without_executing(
         "agent": "claude",
         "executable": "claude",
         "path": None,
-        "available": False,
+        "installed": False,
         "version": None,
         "version_error": None,
     }
     assert main(["doctor", "--config", str(path)]) == 0
-    assert f"codex: {wrapper}\n" in capsys.readouterr().out
+    assert f"codex  {wrapper}" in capsys.readouterr().out.splitlines()
+
+
+_NOT_INSTALLED_AFTER_CODEX = (
+    "gemini, antigravity (agy), copilot, kiro (kiro-cli), cursor (agent), openclaw, hermes, "
+    "opencode, kimi, goose, kilo, warp (oz), qwen, amp, reasonix, droid, vibe, crush, devin, "
+    "cortex, grok, pi"
+)
+
+
+def _unchecked(config: Config) -> ConfigCheck:
+    return ConfigCheck(config=config, files=(), file_lines=(), problems=(), notes=())
+
+
+def _doctor_bin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    directory = tmp_path / "doctor-bin"
+    directory.mkdir()
+    for name in ("claude", "codex"):
+        stub = directory / name
+        stub.write_text(f"#!/bin/sh\necho {name} 1.0\n", encoding="utf-8")
+        stub.chmod(0o755)
+    monkeypatch.setenv("PATH", str(directory))
+    return directory
+
+
+def _doctor_agent_lines(directory: Path) -> list[str]:
+    return [
+        "Agents: 2 installed",
+        "NAME    PATH",
+        f"claude  {directory / 'claude'}",
+        f"codex   {directory / 'codex'}",
+        f"not installed: {_NOT_INSTALLED_AFTER_CODEX}",
+    ]
+
+
+def test_doctor_reports_a_clean_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = _doctor_bin(tmp_path, monkeypatch)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text('version=1\n[profiles.p]\nagent="claude"\n', encoding="utf-8")
+    assert main(["doctor"]) == 0
+    assert capsys.readouterr() == (
+        "\n".join(
+            [
+                "Config",
+                f"global  {global_path}",
+                "",
+                *_doctor_agent_lines(directory),
+                "",
+                "no problems found",
+            ]
+        )
+        + "\n",
+        "",
+    )
+    assert main(["doctor", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["files"] == [
+        {
+            "scope": "global",
+            "path": str(global_path),
+            "exists": True,
+            "loaded": True,
+            "trusted": None,
+        }
+    ]
+    assert result["problems"] == []
+    assert "status" not in result
+
+
+def test_doctor_reports_a_config_typo_and_still_lists_agents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = _doctor_bin(tmp_path, monkeypatch)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text('version=1\n[profiles.p]\nagnt="claude"\n', encoding="utf-8")
+    problem = f"{global_path}: profiles.p: unknown field 'agnt'; did you mean 'agent'?"
+    assert main(["doctor"]) == 2
+    assert capsys.readouterr() == (
+        "\n".join(
+            [
+                "Config",
+                f"global  {global_path}",
+                problem,
+                "",
+                *_doctor_agent_lines(directory),
+                "",
+                "1 problem found",
+            ]
+        )
+        + "\n",
+        f"prat: note: {global_path} did not load; agent commands set there are not applied\n",
+    )
+    assert main(["doctor", "--json"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "error"
+    assert result["exit_code"] == 2
+    assert result["error"] == {"code": "invalid_config", "message": problem}
+    assert result["problems"] == [{"code": "invalid_config", "message": problem}]
+    assert [record["agent"] for record in result["agents"] if record["installed"]] == [
+        "claude",
+        "codex",
+    ]
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_doctor_counts_an_untrusted_pratfile_on_its_file_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = _doctor_bin(tmp_path, monkeypatch)
+    wrapper = directory / "wrapped-codex"
+    wrapper.write_text("#!/bin/sh\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text(
+        'version=1\n[agents.codex]\ncommand=["wrapped-codex"]\n', encoding="utf-8"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    local = repo / ".pratfile"
+    local.write_text('version=1\n[agents.claude]\ncommand=["other-claude"]\n', encoding="utf-8")
+    monkeypatch.chdir(repo)
+    assert main(["doctor"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[:4] == [
+        "Config",
+        f"global  {global_path}",
+        f"local   {local} (untrusted, not loaded; prat trust {repo})",
+        "",
+    ]
+    assert f"claude  {directory / 'claude'}" in captured.out.splitlines()
+    assert f"codex   {wrapper}" in captured.out.splitlines()
+    assert captured.out.endswith("\n1 problem found\n")
+    assert captured.err == (
+        f"prat: note: {local} did not load; agent commands set there are not applied\n"
+    )
+    assert main(["doctor", "--json"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert [problem["message"] for problem in result["problems"]] == [
+        (
+            f"{local}: local config is not trusted; review it, then trust its directory and "
+            f"everything under it with: prat trust {repo}"
+        )
+    ]
+    assert result["files"][1]["trusted"] is False
+
+
+def test_doctor_keeps_the_commands_of_a_file_that_loads_when_the_global_config_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = _doctor_bin(tmp_path, monkeypatch)
+    (directory / "my-gemini").write_text("#!/bin/sh\n", encoding="utf-8")
+    (directory / "my-gemini").chmod(0o755)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text(
+        'version=1\n[agents.codex]\ncommand=["missing-codex"]\nbad=1\n', encoding="utf-8"
+    )
+    local = tmp_path / "local.toml"
+    local.write_text('version=1\n[agents.gemini]\ncommand=["my-gemini"]\n', encoding="utf-8")
+    assert main(["doctor", "--config", str(local)]) == 2
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert lines[1:4] == [
+        f"global  {global_path}",
+        f"local   {local} (--config)",
+        f"{global_path}: agents.codex: unknown field 'bad'",
+    ]
+    assert f"codex   {directory / 'codex'}" in lines
+    assert f"gemini  {directory / 'my-gemini'}" in lines
+    note = f"{global_path} did not load; agent commands set there are not applied"
+    assert captured.err == f"prat: note: {note}\n"
+    assert main(["doctor", "--config", str(local), "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["notes"] == [note]
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_doctor_shows_why_an_untrusted_pratfile_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _doctor_bin(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    (repo / ".pratfile").mkdir(parents=True)
+    monkeypatch.chdir(repo)
+    assert main(["doctor"]) == 2
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2:5] == [
+        f"local   {repo / '.pratfile'} (untrusted, not loaded; prat trust {repo})",
+        f"{repo / '.pratfile'}: cannot read config: not a regular file",
+        "",
+    ]
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_doctor_reports_config_files_it_cannot_locate_and_still_lists_agents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = _doctor_bin(tmp_path, monkeypatch)
+    store = tmp_path / "state-home/pratfall/trusted.json"
+    store.parent.mkdir(parents=True)
+    store.write_text("{bad")
+    (tmp_path / ".pratfile").write_text("version=1\n")
+    assert main(["doctor"]) == 2
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert lines[0] == "Config"
+    assert lines[1].startswith(f"{store}: invalid trust store")
+    assert lines[3:] == [*_doctor_agent_lines(directory), "", "1 problem found"]
+    assert captured.err == (
+        "prat: note: the config files could not be located; agents use their built-in command\n"
+    )
+    assert main(["doctor", "--json"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["files"] == []
+    assert result["problems"][0]["message"].startswith(f"{store}: invalid trust store")
+
+
+def test_doctor_escapes_control_characters_from_the_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _doctor_bin(tmp_path, monkeypatch)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text(
+        'version=1\n[agents.gemini]\ncommand=["my\\u001bgemini"]\n', encoding="utf-8"
+    )
+    assert main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "not installed: gemini (my\\x1bgemini), " in out
+    assert "\x1b" not in out
+    global_path.write_text('version=1\n[profiles."x\\u001b"]\nagent="claude"\n', encoding="utf-8")
+    assert main(["doctor"]) == 2
+    out = capsys.readouterr().out
+    assert "profiles.x\\x1b" in out
+    assert "\x1b" not in out
+
+
+def test_doctor_names_a_configured_command_only_when_it_differs_from_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _doctor_bin(tmp_path, monkeypatch)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text(
+        'version=1\n[agents.gemini]\ncommand=["my-gemini"]\n'
+        '[agents.copilot]\ncommand=["copilot", "--flag"]\n',
+        encoding="utf-8",
+    )
+    assert main(["doctor"]) == 0
+    missing = next(
+        line for line in capsys.readouterr().out.splitlines() if line.startswith("not installed:")
+    )
+    assert missing.startswith("not installed: gemini (my-gemini), antigravity (agy), copilot, ")
+
+
+@pytest.mark.usefixtures("installed_agents")
+def test_doctor_with_every_agent_installed_ends_the_table_at_the_last_agent(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["doctor"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[3] == f"Agents: {len(AGENTS)} installed"
+    assert [line.split()[0] for line in lines[5:-2]] == [agent.name for agent in AGENTS]
+    assert lines[-2:] == ["", "no problems found"]
+
+
+def test_doctor_lists_every_relational_problem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _doctor_bin(tmp_path, monkeypatch)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text(
+        'version=1\n[profiles.slow]\nagent="codex"\nmax_turns=5\n'
+        '[profiles.child]\nextends="ghost"\n',
+        encoding="utf-8",
+    )
+    assert main(["config", "validate"]) == 2
+    problems = [line.removeprefix("prat: ") for line in capsys.readouterr().err.splitlines()]
+    assert len(problems) == 2
+    assert main(["doctor"]) == 2
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2:5] == [*problems, ""]
+    assert lines[-1] == "2 problems found"
+    assert main(["doctor", "--json"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert [problem["message"] for problem in result["problems"]] == problems
+    assert result["error"]["message"] == "; ".join(problems)
+
+
+def test_doctor_without_an_installed_agent_exits_127(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert main(["doctor"]) == 127
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[3:5] == [
+        "Agents: none installed",
+        f"not installed: claude, codex, {_NOT_INSTALLED_AFTER_CODEX}",
+    ]
+    assert lines[-1] == "1 problem found"
+    assert main(["doctor", "--json"]) == 127
+    result = json.loads(capsys.readouterr().out)
+    assert result["error"] == {"code": "executable_not_found", "message": "no agent is installed"}
+    assert result["problems"] == [
+        {"code": "executable_not_found", "message": "no agent is installed"}
+    ]
+
+
+def test_doctor_exits_with_the_first_problem_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text('version=1\n[profiles.x]\nextends="ghost"\n', encoding="utf-8")
+    assert main(["doctor", "--json"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert [problem["code"] for problem in result["problems"]] == [
+        "invalid_config",
+        "executable_not_found",
+    ]
+    assert result["exit_code"] == 2
+
+
+def test_doctor_versions_shows_versions_and_probe_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = _doctor_bin(tmp_path, monkeypatch)
+    (directory / "codex").write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+    assert main(["doctor", "--versions"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[4:7] == [
+        "NAME    PATH" + " " * (len(str(directory / "claude")) - 2) + "VERSION",
+        f"claude  {directory / 'claude'}  claude 1.0",
+        f"codex   {directory / 'codex'}   version probe exited with status 3",
+    ]
+    assert lines[-1] == "no problems found"
 
 
 def _absolute_only(executable: str) -> str | None:
@@ -1111,6 +1448,7 @@ def test_doctor_versions_run_through_the_command_prefix(
     ]
 
 
+@pytest.mark.usefixtures("installed_agents")
 def test_default_doctor_does_not_spawn(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1190,7 +1528,12 @@ def test_doctor_version_timeout_is_diagnostic(
     loaded = load_config(config, cwd=tmp_path, env=os.environ)
     assert (
         _doctor(
-            loaded, True, versions=True, cwd=tmp_path, which=_absolute_only, version_timeout=0.05
+            _unchecked(loaded),
+            True,
+            versions=True,
+            cwd=tmp_path,
+            which=_absolute_only,
+            version_timeout=0.05,
         )
         == 0
     )
@@ -1301,7 +1644,12 @@ def test_doctor_version_interruption_during_probe_stops_and_restores_handlers(
     sender.start()
     try:
         exit_code = _doctor(
-            loaded, True, versions=True, cwd=tmp_path, which=_absolute_only, version_timeout=15.0
+            _unchecked(loaded),
+            True,
+            versions=True,
+            cwd=tmp_path,
+            which=_absolute_only,
+            version_timeout=15.0,
         )
     finally:
         sender.join()
@@ -1354,6 +1702,9 @@ def test_doctor_version_interruption_before_first_inventory_item_is_normalized(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = _version_config(tmp_path, {"codex": [sys.executable, "-c", "print('later')"]})
+    config.write_text(
+        config.read_text(encoding="utf-8") + '\n[profiles.x]\nextends="ghost"\n', encoding="utf-8"
+    )
 
     def interrupt_before_inventory(
         loaded: Config, which: Which, interruption: InterruptionState | None = None
@@ -1372,6 +1723,9 @@ def test_doctor_version_interruption_before_first_inventory_item_is_normalized(
     assert result["status"] == "interrupted"
     assert result["exit_code"] == 130
     assert result["agents"] == []
+    assert [problem["message"] for problem in result["problems"]] == [
+        f"{config}: profiles.x.extends: unknown profile 'ghost'"
+    ]
 
 
 def test_doctor_version_interruption_during_handler_install_is_normalized(
@@ -1450,7 +1804,7 @@ def test_doctor_version_interruption_during_probe_selection_prevents_launch(
     monkeypatch.setattr(doctor_module, "run", fail)
     assert (
         _doctor(
-            replace(loaded, commands=commands),
+            _unchecked(replace(loaded, commands=commands)),
             True,
             versions=True,
             cwd=tmp_path,
@@ -1473,7 +1827,8 @@ def test_doctor_version_interruption_during_result_preparation_is_normalized(
     monkeypatch.setenv("PATH", "")
     config = _version_config(tmp_path, {"codex": [sys.executable, "-c", "print('1.0')"]})
     launches = 0
-    line_calls = 0
+    agent_lines_calls = 0
+    real_agent_lines = doctor_module._agent_lines
 
     def counting_run(
         invocation: Invocation,
@@ -1486,15 +1841,15 @@ def test_doctor_version_interruption_during_result_preparation_is_normalized(
         launches += 1
         return run_process(invocation, cwd, timeout, limits=limits)
 
-    def interrupt_first_line(record: dict[str, object], *, versions: bool) -> str:
-        nonlocal line_calls
-        line_calls += 1
-        if line_calls == 1:
+    def interrupt_agent_lines(records: list[dict[str, object]], *, versions: bool) -> list[str]:
+        nonlocal agent_lines_calls
+        agent_lines_calls += 1
+        if agent_lines_calls == 1:
             os.kill(os.getpid(), signal.SIGINT)
-        return _doctor_line(record, versions=versions)
+        return real_agent_lines(records, versions=versions)
 
     monkeypatch.setattr(doctor_module, "run", counting_run)
-    monkeypatch.setattr(doctor_module, "_doctor_line", interrupt_first_line)
+    monkeypatch.setattr(doctor_module, "_agent_lines", interrupt_agent_lines)
     assert main(["doctor", "--versions", "--config", str(config), "--json"]) == 130
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "interrupted"
@@ -1988,9 +2343,9 @@ def test_doctor_inventory_reports_paths_from_the_given_lookup() -> None:
     codex = next(record for record in records if record["agent"] == "codex")
     claude = next(record for record in records if record["agent"] == "claude")
     assert codex["path"] == "/opt/bin/codex"
-    assert codex["available"] is True
+    assert codex["installed"] is True
     assert claude["path"] is None
-    assert claude["available"] is False
+    assert claude["installed"] is False
 
 
 def test_unknown_template_is_rejected_from_config_data() -> None:
@@ -2956,8 +3311,10 @@ def test_a_broken_profile_leaves_other_commands_running(
         "fastgem",
         "good",
     ]
-    assert main(["doctor"]) == 0
-    capsys.readouterr()
+    assert main(["doctor"]) == 2
+    doctor = capsys.readouterr().out.splitlines()
+    assert f"Agents: {len(AGENTS)} installed" in doctor
+    assert doctor[-1] == "5 problems found"
     assert main(["help", "good"]) == 0
 
 
@@ -3043,14 +3400,18 @@ def test_config_validate_reports_every_problem_in_file_order(
     ]
 
 
-def test_doctor_shows_the_collision_warnings(
+@pytest.mark.usefixtures("installed_agents")
+def test_doctor_reports_the_collisions_as_problems(
     shadow_config: tuple[Path, list[str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     _, collisions = shadow_config
-    assert main(["doctor"]) == 0
-    assert capsys.readouterr().err == "".join(
-        f"prat: warning: {collision}\n" for collision in collisions
-    )
+    assert main(["config", "validate"]) == 2
+    problems = [line.removeprefix("prat: ") for line in capsys.readouterr().err.splitlines()]
+    assert set(collisions) <= set(problems)
+    assert main(["doctor"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[2 : 3 + len(problems)] == [*problems, ""]
+    assert captured.err == ""
 
 
 def test_completion_prints_no_collision_warning(

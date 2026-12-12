@@ -30,7 +30,8 @@ authenticates nothing, and leaves each agent's permission behavior as it is.
 
 ## Installation
 
-Install with [Homebrew](https://brew.sh), then check which agent CLIs Pratfall finds:
+Install with [Homebrew](https://brew.sh), then check your config and which agent CLIs Pratfall
+finds:
 
 ```sh
 brew install nielsmadan/tap/pratfall

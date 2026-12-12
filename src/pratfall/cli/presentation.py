@@ -43,6 +43,14 @@ def _error_payload(error: PratError) -> dict[str, object]:
     }
 
 
+def _problem_records(problems: Sequence[PratError]) -> list[dict[str, object]]:
+    return [{"code": problem.code, "message": str(problem)} for problem in problems]
+
+
+def _problems_error(problems: Sequence[PratError]) -> PratError:
+    return PratError("; ".join(map(str, problems)), code=problems[0].code)
+
+
 def _emit(payload: dict[str, object], lines: list[str], *, json_mode: bool) -> None:
     if json_mode:
         print(json.dumps({"schema_version": 1, **payload}, ensure_ascii=False))

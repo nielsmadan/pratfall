@@ -459,8 +459,8 @@ workflow is reported only when that profile or workflow is used: a setting its a
 support (including one from `[defaults]` or a parent), an `extends` that names no profile or forms
 a cycle, a native argument prat reserves, or an invalid workflow step. A run of it, or `prat help
 NAME`, fails with that problem and exit 2; a workflow fails before any step starts
-when a step names a broken profile. Other profiles, `prat list` and `prat doctor` keep working, and
-a profile that extends a broken parent fails like the parent.
+when a step names a broken profile. Other profiles and `prat list` keep working, `prat doctor`
+reports the problem and exits 2, and a profile that extends a broken parent fails like the parent.
 
 `config validate` is the full check. It checks every profile and workflow, prints one line per
 problem (name collisions first, then profiles and workflows in file order) and exits 2 if there
@@ -545,6 +545,14 @@ result, and the result of every workflow step that ran, gains `native_signal`, t
 ended the agent, including one Prat stopped on a timeout or interruption. The message reads
 `Claude Code died from SIGKILL (signal 9)`. Scripts that read a negative `native_exit_code` or
 `interrupted` as an agent crash should read `native_signal`, or `error.code` `native_signal`.
+
+`prat doctor` now checks the config as `prat config validate` does and reports the problems it
+finds instead of refusing to run. It prints a `Config` section, an `Agents` section and a last line
+`no problems found`, `1 problem found` or `N problems found`, and exits 2 for a config problem and 127 when no
+agent is installed, where it used to exit 0. A script that runs `prat doctor && …` now stops on a
+broken setup. Its JSON renames each agent's `available` to `installed`, adds `files`, `problems`
+and `notes` in the `config validate --json` shape, and adds `status`, `exit_code` and `error` when
+there is a problem. Read `.agents[].installed` instead of `.agents[].available`.
 
 ### Upgrading to 1.4.0
 

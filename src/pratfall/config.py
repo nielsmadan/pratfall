@@ -1159,6 +1159,10 @@ def discover_local_config(cwd: Path) -> Path | None:
     )
 
 
+class UntrustedConfigError(PratError):
+    pass
+
+
 class ConfigFile(NamedTuple):
     scope: Literal["global", "local"]
     path: Path
@@ -1205,7 +1209,7 @@ def load_config(
         contents = _read_config(local_path, required=explicit is not None)
         if contents is not None and explicit is None and not is_trusted(local_path.parent, env):
             if not skip_untrusted:
-                raise PratError(_untrusted_message(local_path, cwd=cwd, env=env))
+                raise UntrustedConfigError(_untrusted_message(local_path, cwd=cwd, env=env))
             contents = None
         local = Config(path=local_path) if contents is None else _parse_file(local_path, contents)
         config = replace(
@@ -1222,6 +1226,17 @@ def load_config(
     return replace(
         config, blocked=MappingProxyType(dict(config.blocked) | _workflow_problems(config))
     )
+
+
+def load_config_files(paths: Iterable[Path], *, base: Path) -> tuple[Config, tuple[Path, ...]]:
+    config = Config(path=base)
+    failed: list[Path] = []
+    for path in paths:
+        try:
+            config = _merge_configs(config, _load_file(path, required=True))
+        except PratError:
+            failed.append(path)
+    return config, tuple(failed)
 
 
 def _untrusted_message(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str:

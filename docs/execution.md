@@ -17,7 +17,8 @@ the [agent references](reference/overview.md).
 
 - The CLI is a package: [parsing.py](../src/pratfall/cli/parsing.py) turns argv into a run or a
   management command, [dispatch.py](../src/pratfall/cli/dispatch.py) owns run and management
-  dispatch, [doctor.py](../src/pratfall/cli/doctor.py) owns the inventory and version probes,
+  dispatch, [doctor.py](../src/pratfall/cli/doctor.py) owns the inventory, version probes and the
+  doctor report, which takes its config check from dispatch,
   [listing.py](../src/pratfall/cli/listing.py) builds the `prat list` sections and the selector
   help pages, text and JSON, from the same records, and
   [presentation.py](../src/pratfall/cli/presentation.py) owns diagnostics writers, stdout
