@@ -179,7 +179,7 @@ def test_devin_native_failure_including_untrusted_workspace(
     if stderr:
         assert stderr + "\n" in captured.err
     else:
-        assert "prat: Devin finished with status success" in captured.err
+        assert "prat: Devin finished in " in captured.err
     assert (result["error"]["code"] if native_exit else result["error"]) == (
         "native_exit" if native_exit else None
     )

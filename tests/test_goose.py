@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from adapter_helpers import resolved
+from adapter_helpers import resolved, timeless
 from pratfall.adapters import goose
 from pratfall.cli import main
 from pratfall.errors import PratError
@@ -143,4 +143,6 @@ def test_goose_startup_error_reaches_cli(
         assert payload["output"] == ""
     else:
         escaped = diagnostic.replace("\n", "\\n")
-        assert captured.err.splitlines()[-1] == f"prat: Goose exited with status 1; {escaped}"
+        assert timeless(captured.err.splitlines()[-1]) == (
+            f"prat: Goose exited with status 1 after T; {escaped}"
+        )

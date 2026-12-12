@@ -315,7 +315,7 @@ workflow fails with `stdout_limit_exceeded` and the error `final output: joined 
 67108864 byte limit.` On failure stdout is empty and one line goes to stderr:
 
 ```text
-prat: workflow 'write' failed at step 'critique': Codex exited with status 3
+prat: workflow 'write' failed at step 'critique': Codex exited with status 3 after 2.4s
 ```
 
 The line names the agent's status and any failure it reported in its output, not its stderr

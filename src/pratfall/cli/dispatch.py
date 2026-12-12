@@ -91,7 +91,13 @@ from pratfall.models import (
 )
 from pratfall.notify import encode, notification_for, send, should_notify
 from pratfall.option_paths import prepare_attachments, prepare_directories, resolve_path
-from pratfall.output import extract_code, normalize, result_dict, validation_error
+from pratfall.output import (
+    extract_code,
+    format_duration,
+    normalize,
+    result_dict,
+    validation_error,
+)
 from pratfall.prompt_editor import edit_prompt
 from pratfall.prompt_input import (
     STDIN_CONTEXT,
@@ -552,10 +558,9 @@ def _present_run(
             process = _after_run_presentation_failure(process, error)
             diagnostics.fail()
     try:
-        if plan.status_lines:
+        if plan.status_lines and result.status == "success":
             diagnostics.line(
-                f"prat: {resolved.agent.label} finished with status {result.status} "
-                f"in {result.duration_ms}ms"
+                f"prat: {resolved.agent.label} finished in {format_duration(result.duration_ms)}"
             )
         if not plan.json_mode and result.error is not None:
             diagnostics.line(f"prat: {result.error.summary or result.error.message}")

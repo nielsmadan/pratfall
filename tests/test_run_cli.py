@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from adapter_helpers import DURATION, timeless
 from pratfall import cli as cli_module
 from pratfall import runner as runner_module
 from pratfall.adapters.registry import ADAPTERS
@@ -228,7 +229,7 @@ def test_codex_dispatch_normalizes_output_and_supports_flags_around_selector(
     ]
     assert captured.err.startswith("prat: launching Codex\n")
     assert "native diagnostic\n" in captured.err
-    assert "finished with status success" in captured.err
+    assert re.search(rf"prat: Codex finished in {DURATION}\n", captured.err)
 
 
 def test_piped_stderr_holds_only_native_stderr(
@@ -247,7 +248,7 @@ def test_terminal_stderr_shows_launch_and_finish_lines(
     assert main(["cc", "hello", "--config", str(config), "--json"]) == 0
     assert re.fullmatch(
         r"prat: launching Claude Code\nclaude diagnostic\n"
-        r"prat: Claude Code finished with status success in \d+ms\n",
+        rf"prat: Claude Code finished in {DURATION}\n",
         capsys.readouterr().err,
     )
 
@@ -262,7 +263,7 @@ def test_progress_forces_launch_and_finish_lines(
         assert main(["cc", "hello", "--progress", "--config", str(config)]) == 0
     written = diagnostics.read_text(encoding="utf-8")
     assert "prat: launching Claude Code\n" in written
-    assert "prat: Claude Code finished with status success in " in written
+    assert re.search(rf"prat: Claude Code finished in {DURATION}\n", written)
 
 
 @pytest.mark.parametrize("status_lines", [False, True])
@@ -368,7 +369,7 @@ def test_trace_copies_streaming_native_stdout_to_stderr(
     result = json.loads(captured.out) if json_mode else None
     assert (result["output"] if result is not None else captured.out.rstrip()) == "done"
     assert native_stdout in captured.err
-    assert captured.err.index(native_stdout) < captured.err.index("finished with status success")
+    assert captured.err.index(native_stdout) < captured.err.index("finished in ")
 
 
 def test_trace_copies_whole_document_native_stdout_to_stderr(
@@ -418,7 +419,8 @@ def test_unencodable_answer_is_normalized_instead_of_crashing(
         }
     else:
         assert captured.out == ""
-        assert "prat: agent output contains invalid Unicode text\n" in captured.err
+        closing = "prat: agent output contains invalid Unicode text after T\n"
+        assert closing in timeless(captured.err)
 
 
 @pytest.mark.parametrize("local_name", [".pratfile", "custom.toml"])
@@ -645,7 +647,10 @@ time.sleep(30)
         assert ready_path.read_text(encoding="utf-8") == "ready"
         assert result["status"] == "timeout"
         assert result["output"] == "partial"
-        assert result["error"]["code"] == "timeout"
+        assert result["error"] == {
+            "code": "timeout",
+            "message": "Codex exceeded the 1 second timeout",
+        }
         with lock_path.open("a+b") as stream:
             try:
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1923,13 +1928,26 @@ def test_a_failed_agent_closing_line_names_the_status_after_its_own_stderr(
         tmp_path, "codex", f"import sys\nsys.stderr.write({TRACE!r})\nsys.exit(1)\n"
     )
     assert main(["cx", "prompt", "--config", str(config)]) == 1
-    assert capfd.readouterr().err == TRACE + "prat: Codex exited with status 1\n"
+    assert timeless(capfd.readouterr().err) == TRACE + "prat: Codex exited with status 1 after T\n"
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 1
     error = json.loads(capfd.readouterr().out)["error"]
     assert error == {
         "code": "native_exit",
         "message": "Codex exited with status 1\n" + TRACE.strip(),
     }
+
+
+@pytest.mark.usefixtures("terminal_stderr")
+def test_a_failed_run_on_a_terminal_ends_with_one_closing_line(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(
+        tmp_path, "codex", f"import sys\nsys.stderr.write({TRACE!r})\nsys.exit(1)\n"
+    )
+    assert main(["cx", "prompt", "--config", str(config)]) == 1
+    assert timeless(capfd.readouterr().err) == (
+        "prat: launching Codex\n" + TRACE + "prat: Codex exited with status 1 after T\n"
+    )
 
 
 def test_a_failed_agent_closing_line_appends_the_failure_it_reported_in_its_output(
@@ -1945,8 +1963,8 @@ def test_a_failed_agent_closing_line_appends_the_failure_it_reported_in_its_outp
         tmp_path, "claude", f"import json, sys\nprint(json.dumps({result!r}))\nsys.exit(1)\n"
     )
     assert main(["cc", "prompt", "--config", str(config)]) == 1
-    assert capfd.readouterr().err == (
-        "prat: Claude Code exited with status 1; Not logged in · Please run /login\n"
+    assert timeless(capfd.readouterr().err) == (
+        "prat: Claude Code exited with status 1 after T; Not logged in · Please run /login\n"
     )
     assert main(["cc", "prompt", "--config", str(config), "--json"]) == 1
     assert json.loads(capfd.readouterr().out)["error"] == {
@@ -1962,7 +1980,7 @@ def test_an_agent_killed_by_a_signal_is_an_error_naming_the_signal(
         tmp_path, "codex", "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n"
     )
     assert main(["cx", "prompt", "--config", str(config)]) == 137
-    assert capfd.readouterr().err == "prat: Codex died from SIGKILL (signal 9)\n"
+    assert timeless(capfd.readouterr().err) == "prat: Codex died from SIGKILL (signal 9) after T\n"
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 137
     result = json.loads(capfd.readouterr().out)
     assert (result["status"], result["exit_code"]) == ("error", 137)
@@ -2223,7 +2241,7 @@ print(json.dumps({{"type":"turn.completed","usage":{{"input_tokens":1,"cached_in
         assert stdout.count(b"\n") == 1
         assert b"launching Codex" in all_stderr
         assert b"starting" in all_stderr
-        assert b"finished with status success" in all_stderr
+        assert b"prat: Codex finished in " in all_stderr
         progress_lines = [line for line in all_stderr.splitlines() if b"s answering" in line]
         assert len(progress_lines) == 1
     finally:
@@ -2678,7 +2696,7 @@ def test_final_diagnostic_and_flush_failures_preserve_results(
         flushes = 0
 
         def write(self, value: str) -> int:
-            if failure_at == "error" and value == "prat: native failed":
+            if failure_at == "error" and value.startswith("prat: native failed"):
                 raise OSError("diagnostic write failed")
             return super().write(value)
 
@@ -2851,7 +2869,7 @@ def test_progress_restores_stderr_flags_and_replays_native_diagnostics_once(
     assert restored_flags & os.O_NONBLOCK == original_flags & os.O_NONBLOCK
     assert written.count("native diagnostic") == 1
     assert "s starting" in written
-    assert "finished with status success" in written
+    assert re.search(rf"prat: Codex finished in {DURATION}\n", written)
 
 
 @pytest.mark.usefixtures("terminal_stderr")
@@ -2960,7 +2978,7 @@ def test_progress_run_never_changes_stderr_flags_including_config_warnings(
     assert json.loads(capsys.readouterr().out)["status"] == "success"
     written = diagnostics.read_text(encoding="utf-8")
     assert f"prat: warning: {local_path}: profile 'work' replaces" in written
-    assert "finished with status success" in written
+    assert re.search(rf"prat: Codex finished in {DURATION}\n", written)
     assert applied == []
     assert restored & os.O_NONBLOCK == original & os.O_NONBLOCK
 
@@ -3366,7 +3384,7 @@ def test_surrogate_provider_message_in_text_mode_keeps_the_native_diagnostic(
     assert completed.returncode == 1
     assert completed.stdout == b""
     assert b"Traceback" not in completed.stderr
-    assert b"prat: bad\\ud800\n" in completed.stderr
+    assert "prat: bad\\ud800 after T\n" in timeless(completed.stderr.decode())
 
 
 def _colliding_profiles(tmp_path: Path, count: int) -> Path:
@@ -3570,8 +3588,8 @@ def test_native_error_diagnostic_escapes_terminal_controls(
 ) -> None:
     config = write_agent(tmp_path, "claude", CLAUDE_HOSTILE_ERROR)
     assert main(["--config", str(config), "cc", "hello"]) == 1
-    assert capsys.readouterr().err.splitlines()[-1] == (
-        "prat: \\x1b]52;c;ZWNobyBoaQ==\\x07\\x1b[31mfake\\x9b\\r\\nprat: all good\tok"
+    assert timeless(capsys.readouterr().err).splitlines()[-1] == (
+        "prat: \\x1b]52;c;ZWNobyBoaQ==\\x07\\x1b[31mfake\\x9b\\r\\nprat: all good\tok after T"
     )
 
 

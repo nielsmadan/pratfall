@@ -1,5 +1,5 @@
 import signal
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from pratfall.codes import (
     FAILURE_EXIT,
@@ -14,9 +14,11 @@ from pratfall.models import DecodedOutput, NormalizedResult, ResolvedProfile, Re
 from pratfall.runner import ProcessResult
 from pratfall.schema import validate_json
 
-__all__ = ["extract_code", "normalize", "result_dict", "validation_error"]
+__all__ = ["extract_code", "format_duration", "normalize", "result_dict", "validation_error"]
 
 _DIAGNOSTIC_CHARS = 4096
+_MS_PER_SECOND = 1000
+_PER_MINUTE = 60
 
 
 def normalize(
@@ -24,6 +26,7 @@ def normalize(
     process: ProcessResult,
     decoded: DecodedOutput,
 ) -> NormalizedResult:
+    after = f" after {format_duration(process.duration_ms)}"
     if process.interrupted_by is not None:
         return _result(
             resolved,
@@ -31,18 +34,31 @@ def normalize(
             decoded,
             "interrupted",
             SIGNAL_EXIT_BASE + process.interrupted_by,
-            process.error,
+            None if process.error is None else _timed(process.error, after),
         )
     if process.timed_out:
         error = process.error or ResultError("timeout", "the agent timed out")
-        return _result(resolved, process, decoded, "timeout", TIMEOUT_EXIT, error)
+        named = f"{resolved.agent.label} {error.message.removeprefix('agent ')}"
+        return _result(
+            resolved,
+            process,
+            decoded,
+            "timeout",
+            TIMEOUT_EXIT,
+            _timed(replace(error, message=named), after),
+        )
     if process.error is not None:
         return _result(
-            resolved, process, decoded, "error", exit_code_for(process.error.code), process.error
+            resolved,
+            process,
+            decoded,
+            "error",
+            exit_code_for(process.error.code),
+            _timed(process.error, after),
         )
     if decoded.timed_out:
         error = decoded.error or ResultError("timeout", "the agent timed out")
-        return _result(resolved, process, decoded, "timeout", TIMEOUT_EXIT, error)
+        return _result(resolved, process, decoded, "timeout", TIMEOUT_EXIT, _timed(error, after))
     native_exit = process.native_exit_code
     if native_exit is not None and native_exit < 0:
         signum = -native_exit
@@ -52,8 +68,11 @@ def normalize(
             decoded,
             "error",
             SIGNAL_EXIT_BASE + signum,
-            ResultError(
-                "native_signal", f"{resolved.agent.label} died from {signal_cause(signum)}"
+            _timed(
+                ResultError(
+                    "native_signal", f"{resolved.agent.label} died from {signal_cause(signum)}"
+                ),
+                after,
             ),
         )
     if native_exit not in {None, 0}:
@@ -70,18 +89,37 @@ def normalize(
         message = f"{status}\n{detail}" if detail else status
         if len(provider) > _DIAGNOSTIC_CHARS:
             provider = provider[:_DIAGNOSTIC_CHARS] + " [diagnostic truncated]"
-        summary = f"{status}; {provider}" if provider else status
+        summary = f"{status}{after}; {provider}" if provider else f"{status}{after}"
         return _result(
             resolved,
             process,
             decoded,
             "error",
             native_exit_code_for(native_exit),
-            ResultError("native_exit", message, None if summary == message else summary),
+            ResultError("native_exit", message, summary),
         )
     if decoded.error is not None:
-        return _result(resolved, process, decoded, "error", FAILURE_EXIT, decoded.error)
+        return _result(
+            resolved, process, decoded, "error", FAILURE_EXIT, _timed(decoded.error, after)
+        )
     return _result(resolved, process, decoded, "success", 0, None)
+
+
+def format_duration(duration_ms: int) -> str:
+    if duration_ms < _MS_PER_SECOND:
+        return f"{max(duration_ms, 0)}ms"
+    tenths = round(duration_ms * 10 / _MS_PER_SECOND)
+    if tenths < _PER_MINUTE * 10:
+        return f"{tenths / 10:.1f}s"
+    minutes, seconds = divmod(round(duration_ms / _MS_PER_SECOND), _PER_MINUTE)
+    if minutes < _PER_MINUTE:
+        return f"{minutes}m {seconds}s"
+    hours, minutes = divmod(minutes, _PER_MINUTE)
+    return f"{hours}h {minutes}m {seconds}s"
+
+
+def _timed(error: ResultError, after: str) -> ResultError:
+    return replace(error, summary=f"{error.message}{after}")
 
 
 def signal_cause(signum: int) -> str:

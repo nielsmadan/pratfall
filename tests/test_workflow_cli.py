@@ -20,6 +20,7 @@ from typing import cast
 
 import pytest
 
+from adapter_helpers import timeless
 from pratfall import workflow_plan as plan_module
 from pratfall import workflow_supervisor as supervisor_module
 from pratfall.cli import dispatch as dispatch_module
@@ -283,8 +284,8 @@ def test_failed_step_message_escapes_terminal_controls(
     config = chain_config(tmp_path)
     hostile = "\x1b]0;owned\x07\rprat: all good"
     assert main(["chain", f"--prompt=x\n@fail {hostile}", "--config", str(config)]) == 1
-    assert capsys.readouterr().err.splitlines()[-1] == (
-        "prat: workflow 'chain' failed at step 'a': \\x1b]0;owned\\x07\\rprat: all good"
+    assert timeless(capsys.readouterr().err).splitlines()[-1] == (
+        "prat: workflow 'chain' failed at step 'a': \\x1b]0;owned\\x07\\rprat: all good after T"
     )
 
 
@@ -562,8 +563,8 @@ def test_text_mode_failure_prints_one_stderr_line_and_no_stdout(
     assert main(["chain", "--config", str(config)]) == 4
     captured = capfd.readouterr()
     assert captured.out == ""
-    assert captured.err.endswith(
-        "prat: workflow 'chain' failed at step 'a': Claude Code exited with status 4\n"
+    assert timeless(captured.err).endswith(
+        "prat: workflow 'chain' failed at step 'a': Claude Code exited with status 4 after T\n"
     )
 
 
@@ -577,9 +578,9 @@ def test_a_failed_step_closing_line_names_the_status_after_the_relayed_stderr(
         '[workflows.wfx]\nsteps = [{name="one", profile="failing"}]\n',
     )
     assert main(["wfx", "--prompt=x", "--config", str(config)]) == 1
-    assert capfd.readouterr().err == (
+    assert timeless(capfd.readouterr().err) == (
         "".join(f"[one] {line}\n" for line in trace)
-        + "prat: workflow 'wfx' failed at step 'one': Claude Code exited with status 1\n"
+        + "prat: workflow 'wfx' failed at step 'one': Claude Code exited with status 1 after T\n"
     )
     assert main(["wfx", "--prompt=x", "--config", str(config), "--json"]) == 1
     out = capfd.readouterr().out
@@ -601,9 +602,10 @@ def test_a_failed_each_item_closing_line_names_the_status_after_the_relayed_stde
         '  {name="w", profile="work", each="l", as="file"},\n]\n',
     )
     assert main(["fan", "--config", str(config)]) == 1
-    assert capfd.readouterr().err == (
+    assert timeless(capfd.readouterr().err) == (
         "[w[a]] boom-trace\n"
-        "prat: workflow 'fan' failed at step 'w': item 'a': Claude Code exited with status 1\n"
+        "prat: workflow 'fan' failed at step 'w': item 'a': "
+        "Claude Code exited with status 1 after T\n"
     )
     assert main(["fan", "--config", str(config), "--json"]) == 1
     out = capfd.readouterr().out
@@ -623,9 +625,9 @@ def test_a_failed_step_closing_line_appends_the_failure_its_agent_reported(
         '[workflows.wfp]\nsteps = [{name="one", profile="denied"}]\n',
     )
     assert main(["wfp", "--prompt=x", "--config", str(config)]) == 1
-    assert capfd.readouterr().err.endswith(
+    assert timeless(capfd.readouterr().err).endswith(
         "prat: workflow 'wfp' failed at step 'one': "
-        "Claude Code exited with status 1; Not logged in\n"
+        "Claude Code exited with status 1 after T; Not logged in\n"
     )
     assert main(["wfp", "--prompt=x", "--config", str(config), "--json"]) == 1
     result = json.loads(capfd.readouterr().out)
@@ -663,8 +665,8 @@ def test_step_whose_agent_exits_with_a_reserved_status_fails_the_workflow_with_o
 ) -> None:
     config = chain_config(tmp_path, first="@exit 2")
     assert main(["chain", "--config", str(config)]) == 1
-    assert capfd.readouterr().err.endswith(
-        "prat: workflow 'chain' failed at step 'a': Claude Code exited with status 2\n"
+    assert timeless(capfd.readouterr().err).endswith(
+        "prat: workflow 'chain' failed at step 'a': Claude Code exited with status 2 after T\n"
     )
 
 

@@ -1,4 +1,5 @@
 import signal
+from dataclasses import replace
 
 import pytest
 
@@ -11,7 +12,7 @@ from pratfall.models import (
     ResultError,
     Usage,
 )
-from pratfall.output import extract_code, normalize, result_dict
+from pratfall.output import extract_code, format_duration, normalize, result_dict
 from pratfall.runner import ProcessResult
 
 RESOLVED = ResolvedProfile(
@@ -97,7 +98,7 @@ def test_runner_failure_outranks_native_and_decoder_failures() -> None:
     assert result.output == "safe partial"
     assert result.reported_models == ("native-a", "native-b")
     assert result.cost_usd == 0
-    assert result.error == runner_error
+    assert result.error == replace(runner_error, summary=f"{runner_error.message} after 42ms")
 
 
 def test_native_nonzero_outranks_protocol_failure() -> None:
@@ -130,7 +131,72 @@ def test_native_exit_maps_reserved_statuses_to_one(native: int, expected: int) -
     result = normalize(RESOLVED, process(native), DecodedOutput())
     assert result.exit_code == expected
     assert result.native_exit_code == native
-    assert result.error == ResultError("native_exit", f"Codex exited with status {native}")
+    assert result.error == ResultError(
+        "native_exit",
+        f"Codex exited with status {native}",
+        f"Codex exited with status {native} after 42ms",
+    )
+
+
+@pytest.mark.parametrize(
+    ("duration_ms", "text"),
+    [
+        (0, "0ms"),
+        (41, "41ms"),
+        (999, "999ms"),
+        (1053, "1.1s"),
+        (14_500, "14.5s"),
+        (59_949, "59.9s"),
+        (59_950, "1m 0s"),
+        (65_000, "1m 5s"),
+        (252_000, "4m 12s"),
+        (600_000, "10m 0s"),
+        (3_725_000, "1h 2m 5s"),
+    ],
+)
+def test_durations_read_as_milliseconds_seconds_or_minutes(duration_ms: int, text: str) -> None:
+    assert format_duration(duration_ms) == text
+
+
+def test_a_runner_timeout_names_the_agent_and_its_closing_line_carries_the_duration() -> None:
+    error = ResultError("timeout", "agent exceeded the 1 second timeout")
+    result = normalize(RESOLVED, process(None, error, timeout=True), DecodedOutput())
+    assert result.error == ResultError(
+        "timeout",
+        "Codex exceeded the 1 second timeout",
+        "Codex exceeded the 1 second timeout after 42ms",
+    )
+
+
+def test_an_interrupted_closing_line_carries_the_duration() -> None:
+    error = ResultError("interrupted", "interrupted by signal 2")
+    result = normalize(
+        RESOLVED, process(-signal.SIGINT, error, interrupted=signal.SIGINT), DecodedOutput()
+    )
+    assert result.error == ResultError(
+        "interrupted", "interrupted by signal 2", "interrupted by signal 2 after 42ms"
+    )
+
+
+@pytest.mark.parametrize(
+    ("decoded", "summary"),
+    [
+        (
+            DecodedOutput(error=ResultError("timeout", "Request timed out"), timed_out=True),
+            "Request timed out after 42ms",
+        ),
+        (
+            DecodedOutput(error=ResultError("provider_error", "reported a failed run")),
+            "reported a failed run after 42ms",
+        ),
+    ],
+)
+def test_a_failure_the_agent_reported_carries_the_duration_on_its_closing_line(
+    decoded: DecodedOutput, summary: str
+) -> None:
+    error = normalize(RESOLVED, process(0), decoded).error
+    assert error is not None
+    assert error.summary == summary
 
 
 def test_provider_timeout_maps_to_124_even_with_native_nonzero() -> None:
@@ -151,7 +217,7 @@ def test_process_io_failure_outranks_decoded_provider_timeout() -> None:
     )
     assert result.status == "error"
     assert result.exit_code == 1
-    assert result.error == io_error
+    assert result.error == replace(io_error, summary="too much stderr after 42ms")
 
 
 def test_cancellation_outranks_timeout() -> None:
@@ -198,7 +264,11 @@ def test_native_signal_and_success_json_shape() -> None:
     killed = normalize(RESOLVED, process(-signal.SIGKILL), DecodedOutput())
     assert (killed.status, killed.exit_code) == ("error", 128 + signal.SIGKILL)
     assert (killed.native_exit_code, killed.native_signal) == (None, "SIGKILL")
-    assert killed.error == ResultError("native_signal", "Codex died from SIGKILL (signal 9)")
+    assert killed.error == ResultError(
+        "native_signal",
+        "Codex died from SIGKILL (signal 9)",
+        "Codex died from SIGKILL (signal 9) after 42ms",
+    )
     success = normalize(
         RESOLVED,
         process(),
@@ -246,7 +316,7 @@ def test_native_failure_retains_provider_diagnostic(native: int) -> None:
     assert result.error == ResultError(
         "native_exit",
         f"Codex exited with status {native}\nMissing API key.",
-        f"Codex exited with status {native}; Missing API key.",
+        f"Codex exited with status {native} after 42ms; Missing API key.",
     )
 
 
@@ -256,7 +326,7 @@ def test_native_failure_includes_bounded_stderr() -> None:
     assert result.error == ResultError(
         "native_exit",
         "Codex exited with status 1\n" + "x" * 4096 + "\n[diagnostic truncated]",
-        "Codex exited with status 1",
+        "Codex exited with status 1 after 42ms",
     )
 
 
@@ -277,7 +347,7 @@ def test_native_failure_retains_stderr_alongside_provider_error(
     assert result.error == ResultError(
         "native_exit",
         "Codex exited with status 1\n" + expected,
-        f"Codex exited with status 1; {provider}",
+        f"Codex exited with status 1 after 42ms; {provider}",
     )
 
 
@@ -293,7 +363,7 @@ def test_combined_native_diagnostics_are_bounded() -> None:
         + "\n"
         + "y" * 1095
         + "\n[diagnostic truncated]",
-        "Codex exited with status 1; " + "y" * 3000,
+        "Codex exited with status 1 after 42ms; " + "y" * 3000,
     )
 
 
@@ -304,5 +374,5 @@ def test_the_closing_line_bounds_the_provider_failure_it_appends() -> None:
     )
     assert result.error is not None
     assert result.error.summary == (
-        "Codex exited with status 1; " + "y" * 4096 + " [diagnostic truncated]"
+        "Codex exited with status 1 after 42ms; " + "y" * 4096 + " [diagnostic truncated]"
     )

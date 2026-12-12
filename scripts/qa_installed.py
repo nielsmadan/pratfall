@@ -3789,7 +3789,7 @@ def _exercise_q15(context: _ExerciseContext) -> dict[str, object]:
         status="timeout",
         native_exit_code=None,
         error_code="timeout",
-        error_message="agent exceeded the 1 second timeout",
+        error_message="Codex exceeded the 1 second timeout",
     )
     interrupt_result = _assert_result(
         interrupt_case,
@@ -3831,7 +3831,7 @@ def _exercise_q16(context: _ExerciseContext) -> dict[str, object]:
         status="timeout",
         native_exit_code=0,
         error_code="timeout",
-        error_message="agent exceeded the 1 second timeout",
+        error_message="Codex exceeded the 1 second timeout",
     )
     return {
         "Q16": {

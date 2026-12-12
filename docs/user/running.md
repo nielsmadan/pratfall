@@ -403,16 +403,19 @@ Variables from a profile's [`env`](profiles.md#set-environment-variables) appear
 Final output goes to stdout; progress and diagnostics go to stderr. With `--json`, stdout contains
 one [result object](json.md).
 
-When stderr is a terminal, Prat marks the start and end of a run with two lines of its own:
+When stderr is a terminal, Prat marks the start and end of a successful run with two lines of its
+own:
 
 ```text
 prat: launching Claude Code
-prat: Claude Code finished with status success in 1532ms
+prat: Claude Code finished in 1.5s
 ```
 
-When stderr is a file, a pipe or a log, these lines are left out, so `2>>nightly.log` collects
-only the agent's own stderr and Prat's error messages and warnings. `--progress` prints them
-regardless, together with its activity lines.
+Durations read as `41ms`, `1.5s`, `4m 12s` or `1h 2m 5s`. A failed run ends with its closing line
+instead of the finish line (see below). When stderr is a file, a pipe or a log, the launch and
+finish lines are left out, so `2>>nightly.log` collects only the agent's own stderr and Prat's
+error messages and warnings. `--progress` prints them regardless, together with its activity
+lines.
 
 | Flag | What appears on stderr |
 | --- | --- |
@@ -425,13 +428,18 @@ A slow stderr reader can cause progress, trace, and diagnostic writes to be drop
 so they do not delay the agent deadline. Trace can show only what the native CLI emits.
 
 On a nonzero native exit, the agent's own stderr is already on the terminal, so the closing line
-names only the status and any failure the agent reported in its output, which appears nowhere
-else:
+names only the status, how long the run took, and any failure the agent reported in its output,
+which appears nowhere else:
 
 ```text
-prat: Codex exited with status 1
-prat: Claude Code exited with status 1; Not logged in · Please run /login
+prat: Codex exited with status 1 after 14ms
+prat: Claude Code exited with status 1 after 38ms; Not logged in · Please run /login
 ```
+
+Every other failure, such as a timeout, an agent killed by a signal, an interrupted run or a
+failure the agent reported with a zero exit, ends the same way, for example
+`prat: Claude Code exceeded the 600 second timeout after 10m 0s`. The closing line is printed on a
+pipe too; `--json` prints none and keeps `duration_ms`.
 
 The reported failure on that line is limited to 4,096 characters plus a truncation marker.
 

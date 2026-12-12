@@ -1,4 +1,5 @@
 import json
+import re
 
 from pratfall.catalog import BY_NAME
 from pratfall.models import Options, ResolvedProfile
@@ -63,3 +64,10 @@ def opencode_usage(**changes: object) -> dict[str, object]:
     }
     usage.update(changes)
     return usage
+
+
+DURATION = r"(?:\d+ms|\d+\.\ds|\d+m \d+s|\d+h \d+m \d+s)"
+
+
+def timeless(text: str) -> str:
+    return re.sub(rf" after {DURATION}", " after T", text)
