@@ -1125,6 +1125,13 @@ def test_default_doctor_does_not_spawn(
     )
 
 
+def test_version_probe_killed_by_an_unnamed_signal_names_its_number() -> None:
+    assert _version_result(ProcessResult(RawCapture(b""), b"", -200, 0)) == (
+        None,
+        "version probe died from signal 200",
+    )
+
+
 def test_version_selection_strips_unicode_whitespace_before_stderr_fallback() -> None:
     fallback = _version_result(
         ProcessResult(RawCapture("\u2003".encode()), b" fallback 3.0 \n", 0, 0)
@@ -1139,6 +1146,10 @@ def test_version_selection_strips_unicode_whitespace_before_stderr_fallback() ->
     [
         ("import sys;sys.stderr.write('fallback 2.0\\n')", None),
         ("import sys;sys.stdout.write('bad');sys.exit(9)", "status 9"),
+        (
+            "import os,signal;os.kill(os.getpid(),signal.SIGKILL)",
+            "version probe died from SIGKILL (signal 9)",
+        ),
         ("pass", "no version text"),
         ("import os;os.write(1,b'\\xff')", "not valid UTF-8"),
         ("import os;os.write(1,b'x'*65537)", "exceeded 65536 bytes"),

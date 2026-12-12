@@ -10,6 +10,7 @@ from pratfall.codes import SIGNAL_EXIT_BASE
 from pratfall.config import agent_command
 from pratfall.interruption import InterruptionState, handler_for, handling
 from pratfall.models import AgentSpec, Config, Invocation
+from pratfall.output import signal_cause
 from pratfall.runner import ProcessResult, RunLimits, raw_stdout, run
 
 VERSION_TIMEOUT = 3.0
@@ -151,6 +152,8 @@ def probe_version(
 def _version_result(process: ProcessResult) -> tuple[str | None, str | None]:
     if process.error is not None:
         return None, process.error.message
+    if process.native_exit_code is not None and process.native_exit_code < 0:
+        return None, f"version probe died from {signal_cause(-process.native_exit_code)}"
     if process.native_exit_code != 0:
         return None, f"version probe exited with status {process.native_exit_code}"
     try:

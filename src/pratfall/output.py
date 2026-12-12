@@ -46,15 +46,15 @@ def normalize(
     native_exit = process.native_exit_code
     if native_exit is not None and native_exit < 0:
         signum = -native_exit
-        name = _signal_name(signum)
-        cause = f"signal {signum}" if name is None else f"{name} (signal {signum})"
         return _result(
             resolved,
             process,
             decoded,
             "error",
             SIGNAL_EXIT_BASE + signum,
-            ResultError("native_signal", f"{resolved.agent.label} died from {cause}"),
+            ResultError(
+                "native_signal", f"{resolved.agent.label} died from {signal_cause(signum)}"
+            ),
         )
     if native_exit not in {None, 0}:
         provider = (
@@ -82,6 +82,11 @@ def normalize(
     if decoded.error is not None:
         return _result(resolved, process, decoded, "error", FAILURE_EXIT, decoded.error)
     return _result(resolved, process, decoded, "success", 0, None)
+
+
+def signal_cause(signum: int) -> str:
+    name = _signal_name(signum)
+    return f"signal {signum}" if name is None else f"{name} (signal {signum})"
 
 
 def _signal_name(signum: int) -> str | None:
