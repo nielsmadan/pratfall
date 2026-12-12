@@ -3325,7 +3325,7 @@ def _exercise_q01_q02(context: _ExerciseContext) -> dict[str, object]:
     assert help_text.startswith("usage: prat ")
     for expected in (
         "One-shot coding agents for scripts and pipes.",
-        "{list,doctor,config,trust,completion,help,version}",
+        "commands:\n  list                      List profiles, workflows, templates and agents.",
         "prat [RUN_OPTIONS] SELECTOR [PROMPT | VALUE...] [-- NATIVE_ARGS]",
         "--progress                Print bounded live activity updates on stderr.",
         "--dry-run                 Resolve and print the invocation without launching it.",

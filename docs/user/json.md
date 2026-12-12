@@ -451,7 +451,7 @@ config init --json`, returns `kind: "command"`, `name` (`list`, `config init`), 
 `usage`, `options` and `arguments`. An option is `{"flags", "metavar", "description"}`. An argument
 is `{"name", "choices", "description"}`: `choices` lists the accepted values, such as the `prat
 list` sections or the `prat completion` shells, and is null when any value is accepted. `prat help
-config --json` has one `COMMAND` argument whose choices are the config commands and whose
+config --json` has one `SUBCOMMAND` argument whose choices are the config commands and whose
 `description` is null; each config command has its own page.
 
 Descriptions are the strings the text help prints. Read fields by name: help text can be reworded.

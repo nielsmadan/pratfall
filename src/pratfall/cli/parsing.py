@@ -1,6 +1,7 @@
 import argparse
 import math
 import os
+import sys
 import textwrap
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, fields
@@ -239,6 +240,7 @@ _RUN_OPTIONS: tuple[_RunOption, ...] = (
 )
 
 _HELP_WIDTH = 100
+_RUN_COLUMN = 2 + max(len(option.label) for option in _RUN_OPTIONS) + 2
 _RUN_USAGE = "prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...] [-- NATIVE_ARGS]"
 _WORKFLOW_USAGE = "prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...]"
 
@@ -255,12 +257,11 @@ def run_options_text(
         for option in _RUN_OPTIONS
         if (not workflow or set(option.flags) <= _WORKFLOW_FLAGS) and _supported(option, supports)
     ]
-    column = 2 + max(len(option.label) for option in _RUN_OPTIONS) + 2
     lines: list[str] = []
     for option in options:
-        wrapped = textwrap.wrap(option.help, _HELP_WIDTH - column)
-        lines.append(f"  {option.label}".ljust(column) + wrapped[0])
-        lines.extend(" " * column + line for line in wrapped[1:])
+        wrapped = textwrap.wrap(option.help, _HELP_WIDTH - _RUN_COLUMN)
+        lines.append(f"  {option.label}".ljust(_RUN_COLUMN) + wrapped[0])
+        lines.extend(" " * _RUN_COLUMN + line for line in wrapped[1:])
     return "\n".join(lines)
 
 
@@ -377,12 +378,31 @@ class _RunScan:
     native_arguments: tuple[str, ...] | None
 
 
+class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
+    def __init__(self, prog: str) -> None:
+        super().__init__(prog, max_help_position=_RUN_COLUMN, width=_HELP_WIDTH)
+        self._action_max_length = _RUN_COLUMN
+
+    def _format_action(self, action: argparse.Action) -> str:
+        if not isinstance(action.choices, dict):
+            return super()._format_action(action)
+        return "".join(
+            super(_HelpFormatter, self)._format_action(
+                argparse.Action([], name, metavar=name, help=parser.description)
+            )
+            for name, parser in action.choices.items()
+        )
+
+
 class Parser(argparse.ArgumentParser):
     def __init__(self, *, add_help: bool = True, **kwargs: Any) -> None:
         self.flags: list[str] = []
         self.documented: list[argparse.Action] = []
         self.listed_choices: dict[str, tuple[str, ...]] = {}
-        super().__init__(add_help=False, **kwargs)
+        if sys.version_info >= (3, 14):
+            kwargs["color"] = False
+        super().__init__(add_help=False, formatter_class=_HelpFormatter, **kwargs)
+        self._positionals.title = "arguments"
         if add_help:
             self.add_argument(
                 "-h",
@@ -405,6 +425,7 @@ class Parser(argparse.ArgumentParser):
     def add_subparsers(self, **kwargs: Any) -> "argparse._SubParsersAction[Any]":
         action = super().add_subparsers(**kwargs)
         self.documented.append(action)
+        self._action_groups.insert(0, self._action_groups.pop())
         return action
 
     def error(self, message: str) -> NoReturn:
@@ -546,7 +567,6 @@ def _parsers() -> dict[tuple[str, ...], Parser]:
     parser = Parser(
         prog="prat",
         description="One-shot coding agents for scripts and pipes.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EPILOG,
         allow_abbrev=False,
     )
@@ -558,7 +578,9 @@ def _parsers() -> dict[tuple[str, ...], Parser]:
         version=f"prat {prat_version()}",
         help="Show the version and exit.",
     )
-    subparsers = parser.add_subparsers(dest="command", parser_class=Parser)
+    subparsers = parser.add_subparsers(
+        title="commands", metavar="COMMAND", dest="command", parser_class=Parser
+    )
     parsers: dict[tuple[str, ...], Parser] = {(): parser}
     listing = _command_parser(subparsers, ("list",), _MANAGEMENT_HELP["list"])
     parsers[("list",)] = listing
@@ -586,7 +608,11 @@ def _parsers() -> dict[tuple[str, ...], Parser]:
     parsers[("config",)] = config
     _common_flags(config)
     config_commands = config.add_subparsers(
-        dest="config_command", required=True, parser_class=Parser
+        title="commands",
+        metavar="SUBCOMMAND",
+        dest="config_command",
+        required=True,
+        parser_class=Parser,
     )
     for name, help_text in _CONFIG_COMMAND_HELP.items():
         child = _command_parser(config_commands, ("config", name), help_text)
@@ -662,7 +688,6 @@ def _command_parser(
         help=help_text,
         description=help_text,
         epilog=_examples_text(_COMMAND_EXAMPLES[path]),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
     )
 

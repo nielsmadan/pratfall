@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -2620,14 +2621,75 @@ def test_help_as_a_flag_value_is_not_a_help_request(
     assert json.loads(capsys.readouterr().out)["agent"] == "codex"
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--help"],
+        ["help"],
+        ["help", "config"],
+        ["config", "--help"],
+        ["help", "list"],
+        ["help", "trust"],
+        ["help", "doctor"],
+        ["help", "completion"],
+        ["help", "version"],
+        ["help", "config", "init"],
+    ],
+)
+def test_management_help_pages_share_one_layout(
+    arguments: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = output_of(arguments, capsys)
+    assert code == 0
+    lines = output.splitlines()
+    headings = [line for line in lines if line.endswith(":") and not line.startswith(" ")]
+    assert headings[0] in {"commands:", "arguments:", "options:"}
+    assert "positional arguments:" not in headings
+    assert "{" not in "".join(line for line in lines if not line.startswith("  prat "))
+    assert all(len(line) <= 100 for line in lines)
+    entries = [re.match(r"  \S.*?\s{2,}(\S)", line) for line in lines]
+    assert {entry.start(1) for entry in entries if entry is not None} == {28}
+
+
+@pytest.mark.usefixtures("terminal_stderr")
+def test_help_stays_plain_when_python_would_colour_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("PYTHON_COLORS", "1")
+    usage = "usage: prat config [-h] [--config PATH] [--json] SUBCOMMAND ...\n"
+    code, output = output_of(["help", "config"], capsys)
+    assert (code, output.splitlines(keepends=True)[0]) == (0, usage)
+    page = help_json(["help", "config"], capsys)
+    assert page["usage"] == usage.removeprefix("usage: ").strip()
+
+
+def test_top_level_help_lists_commands_before_options_without_a_brace_list(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, output = output_of(["help"], capsys)
+    assert code == 0
+    assert output.startswith(
+        "usage: prat [-h] [--config PATH] [--json] [--version] COMMAND ...\n\n"
+        "One-shot coding agents for scripts and pipes.\n\n"
+        "commands:\n"
+        "  list                      List profiles, workflows, templates and agents.\n"
+    )
+    assert output.index("\ncommands:\n") < output.index("\noptions:\n")
+    assert output.index("\noptions:\n") < output.index("\nrun syntax:\n")
+    code, config = output_of(["help", "config"], capsys)
+    assert config.startswith("usage: prat config [-h] [--config PATH] [--json] SUBCOMMAND ...\n")
+    assert "commands:\n  path                      Print the config files in effect" in config
+
+
 def test_help_without_a_selector_prints_the_top_level_help(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert main(["--model", "x", "--help"]) == 0
     output = capsys.readouterr().out
     assert output.startswith("usage: prat [-h] [--config PATH] [--json] [--version]")
-    assert "  -h, --help            Show this help and exit." in output
-    assert "  --version             Show the version and exit." in output
+    assert "  -h, --help                Show this help and exit." in output
+    assert "  --version                 Show the version and exit." in output
     assert "profile, or workflow" in output
     assert "  prat cc -t rename --param old=foo --param new=bar\n" in output
     assert '  prat ship "add a --verbose flag"\n' in output
@@ -2916,10 +2978,7 @@ def test_top_level_help_json_lists_commands_and_every_run_option(
 ) -> None:
     page = help_json(["help"], capsys)
     assert page["kind"] == "prat"
-    assert page["usage"] == (
-        "prat [-h] [--config PATH] [--json] [--version] "
-        "{list,doctor,config,trust,completion,help,version} ..."
-    )
+    assert page["usage"] == "prat [-h] [--config PATH] [--json] [--version] COMMAND ..."
     assert page["commands"] == [
         {"name": name, "description": description} for name, description in _MANAGEMENT_HELP.items()
     ]
@@ -2991,7 +3050,7 @@ def test_command_help_json_describes_options_and_arguments(
     }
     config = help_json(["help", "config"], capsys)
     assert config["arguments"] == [
-        {"name": "COMMAND", "choices": ["path", "init", "validate"], "description": None}
+        {"name": "SUBCOMMAND", "choices": ["path", "init", "validate"], "description": None}
     ]
     init = help_json(["help", "config", "init"], capsys)
     assert (init["name"], init["arguments"]) == ("config init", [])
@@ -3006,7 +3065,7 @@ def test_help_command_help_names_its_json_flag(capsys: pytest.CaptureFixture[str
     assert output.startswith(
         "usage: prat help [-h] [--config PATH] [--json] [SELECTOR|COMMAND ...]"
     )
-    assert "  --json            Print the help page as one JSON object.\n" in output
+    assert "  --json                    Print the help page as one JSON object.\n" in output
 
 
 @pytest.mark.parametrize(
