@@ -11,17 +11,17 @@ from pratfall.catalog import AGENTS, BY_NAME, BY_SELECTOR, MANAGEMENT_COMMANDS
 from pratfall.cli.parsing import (
     _CONFIG_COMMAND_HELP,
     _MANAGEMENT_HELP,
-    _RUN_FLAGS_WITHOUT_VALUE,
+    _RUN_OPTIONS,
     _RUN_VALUE_FLAGS,
     LIST_SECTIONS,
     SHELLS,
     _management_mode,
+    _run_option_setting,
     _scan_run,
-    run_flag_help,
 )
-from pratfall.config import load_config
+from pratfall.config import load_config, supports_setting
 from pratfall.errors import PratError, did_you_mean
-from pratfall.models import PROVIDERS, Config
+from pratfall.models import PROVIDERS, AgentSpec, Config
 from pratfall.prompt_templates import template_parameters
 from pratfall.workflow_plan import workflow_parameter_names
 
@@ -151,7 +151,7 @@ def _complete(words: Sequence[str], load: Loader) -> _Completion:
     if positionals[0] in MANAGEMENT_COMMANDS and _management_mode(preceding):
         return _management(positionals[0], positionals[1:], current, preceding, load)
     if current.startswith("-"):
-        return _words(current, _run_flags().items())
+        return _words(current, _run_flags(_selected_agent(preceding, load)).items())
     return _Completion("files" if _unbound_parameters(preceding, load) else "words")
 
 
@@ -241,13 +241,23 @@ def _active_parameters(preceding: list[str], load: Loader) -> tuple[str, ...]:
 
 
 def _efforts(preceding: list[str], load: Loader) -> tuple[str, ...]:
-    positionals = _positionals(preceding)
-    if positionals and positionals[0] in BY_SELECTOR:
-        return BY_SELECTOR[positionals[0]].capabilities.effort_values
-    config = _config_for(preceding, load) if positionals else None
-    if config is not None and positionals[0] in config.profiles:
-        return BY_NAME[config.profiles[positionals[0]].agent].capabilities.effort_values
+    selected = _selected_agent(preceding, load)
+    if selected is not None:
+        return selected.capabilities.effort_values
     return tuple(dict.fromkeys(v for agent in AGENTS for v in agent.capabilities.effort_values))
+
+
+def _selected_agent(preceding: list[str], load: Loader) -> AgentSpec | None:
+    positionals = _positionals(preceding)
+    if not positionals:
+        return None
+    if positionals[0] in BY_SELECTOR:
+        return BY_SELECTOR[positionals[0]]
+    config = _config_for(preceding, load)
+    if config is None or positionals[0] in config.workflows:
+        return None
+    profile = config.profiles.get(positionals[0])
+    return BY_NAME[profile.agent] if profile is not None else None
 
 
 def _selectors(preceding: list[str], load: Loader, *, management: bool) -> list[Candidate]:
@@ -321,10 +331,17 @@ def _config_for(preceding: list[str], load: Loader) -> Config | None:
         return None
 
 
-def _run_flags() -> dict[str, str]:
-    flags = [*_RUN_VALUE_FLAGS, *_RUN_FLAGS_WITHOUT_VALUE]
-    help_text = run_flag_help()
-    return {flag: help_text.get(flag, "") for flag in flags}
+def _run_flags(agent: AgentSpec | None = None) -> dict[str, str]:
+    return {
+        flag: option.help
+        for option in _RUN_OPTIONS
+        if agent is None or _supported(agent, _run_option_setting(option))
+        for flag in option.flags
+    }
+
+
+def _supported(agent: AgentSpec, setting: str | None) -> bool:
+    return setting is None or supports_setting(agent, setting)
 
 
 def _words(current: str, candidates: Iterable[Candidate]) -> _Completion:

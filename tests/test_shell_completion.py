@@ -337,6 +337,72 @@ def test_run_flags_after_selector(tmp_path: Path) -> None:
     assert "--version" not in words(["cc", "-"], tmp_path)
 
 
+GOOSE_FLAGS = [
+    "--config",
+    "--context",
+    "--cwd",
+    "--dry-run",
+    "--edit",
+    "--extract",
+    "--file",
+    "--json",
+    "--max-turns",
+    "--model",
+    "--no-notify",
+    "--notify",
+    "--param",
+    "--progress",
+    "--prompt",
+    "--provider",
+    "--template",
+    "--timeout",
+    "--trace",
+    "-e",
+    "-f",
+    "-t",
+    "-x",
+]
+
+
+def test_run_flags_after_an_agent_are_the_flags_it_supports(tmp_path: Path) -> None:
+    assert words(["goose", "-"], tmp_path) == GOOSE_FLAGS
+    assert "--effort" in words(["cc", "-"], tmp_path)
+    assert words(["cx", "--att"], tmp_path) == ["--attachment"]
+    assert words(["cc", "--att"], tmp_path) == []
+
+
+def test_run_flags_after_a_profile_follow_its_agent(tmp_path: Path) -> None:
+    (tmp_path / ".pratfile").write_text(
+        PRATFILE + '[profiles.cxp]\nagent="codex"\n', encoding="utf-8"
+    )
+    assert candidates(["cxp", "--"], tmp_path) == candidates(["codex", "--"], tmp_path)
+    assert "--attachment" in words(["cxp", "--"], tmp_path)
+    assert words(["quick", "--e"], tmp_path) == ["--edit", "--extract"]
+
+
+def test_run_flags_after_a_workflow_or_unknown_word_are_every_flag(tmp_path: Path) -> None:
+    (tmp_path / ".pratfile").write_text(WORKFLOW_PRATFILE, encoding="utf-8")
+    assert candidates(["ti"], tmp_path) == [("tidy", "workflow")]
+    every = sorted(run_flag_help())
+    assert words(["tidy", "-"], tmp_path) == every
+    assert words(["nosuchagent", "-"], tmp_path) == every
+
+
+def test_run_flags_after_a_workflow_named_like_a_profile_are_every_flag(tmp_path: Path) -> None:
+    (tmp_path / ".pratfile").write_text(
+        'version=1\n[profiles.both]\nagent="gemini"\n'
+        '[workflows.both]\nsteps=[{name="a", profile="both"}]\n',
+        encoding="utf-8",
+    )
+    assert candidates(["bo"], tmp_path) == [("both", "workflow")]
+    assert words(["both", "-"], tmp_path) == sorted(run_flag_help())
+
+
+def test_run_flags_keep_their_descriptions_after_an_agent(tmp_path: Path) -> None:
+    help_text = run_flag_help()
+    assert candidates(["goose", "--max-"], tmp_path) == [("--max-turns", help_text["--max-turns"])]
+
+
 def test_prompt_slot_offers_nothing(tmp_path: Path) -> None:
     assert words(["cc", "hel"], tmp_path) == []
 
@@ -383,7 +449,7 @@ def test_path_flags_delegate_to_shell(flag: str, tmp_path: Path) -> None:
 
 
 def test_flags_named_after_config_keys_complete(tmp_path: Path) -> None:
-    assert words(["cc", "--attach"], tmp_path) == ["--attachment"]
+    assert words(["cx", "--attach"], tmp_path) == ["--attachment"]
     assert words(["cc", "--instructions-"], tmp_path) == ["--instructions-file"]
     assert _complete(["cc", "--attachment", ""], loader(tmp_path)).mode == "files"
 

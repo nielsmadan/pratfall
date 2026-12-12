@@ -39,8 +39,8 @@ Here, `cx` is the alias for Codex. Run `prat list agents` to see which agents ar
 
 `prat` completes subcommands, agent names and aliases, profiles, workflows, template names after
 `-t`, `--param` names for the selected profile, template or workflow, effort levels for the
-selected agent, flags, and file or directory paths for options that take one. In zsh, each name
-shows a short description. Profiles, workflows and templates come from the global config and the
+selected agent, the flags that agent supports, and file or directory paths for options that take
+one. In zsh, each name shows a short description. Profiles, workflows and templates come from the global config and the
 nearest trusted `.pratfile` in the current directory or a parent, or from a `--config` typed
 earlier on the line.
 
