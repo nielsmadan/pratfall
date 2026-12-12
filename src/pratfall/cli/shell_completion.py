@@ -71,6 +71,26 @@ _prat() {
 if [[ $zsh_eval_context == *func ]]; then _prat "$@"; else compdef _prat prat; fi
 """
 
+_FISH_SCRIPT = r"""function __prat_complete
+    set -l words (commandline -opc)
+    set -e words[1]
+    set -l current (commandline -ct)
+    set -l reply (command prat __complete $words "$current" 2>/dev/null </dev/null)
+    test (count $reply) -gt 0; or return
+    switch $reply[1]
+        case files
+            __fish_complete_path "$current"
+        case dirs
+            __fish_complete_directories "$current"
+        case words
+            set -e reply[1]
+            printf '%s\n' $reply
+    end
+end
+complete -c prat -e
+complete -c prat -f -a '(__prat_complete)'
+"""
+
 _DIR_FLAGS = frozenset({"--cwd", "--add-dir"})
 _FILE_FLAGS = frozenset(
     {"-f", "--file", "--context", "--schema", "--attachment", "--instructions-file", "--config"}
@@ -109,9 +129,15 @@ def _completion_script(shell: str | None, environ: Mapping[str, str]) -> str:
         return _ZSH_SCRIPT
     if chosen == "bash":
         return _BASH_SCRIPT
+    if chosen == "fish":
+        return _FISH_SCRIPT
     raise PratError(
         f"unsupported shell {chosen!r}"
-        + did_you_mean(chosen, SHELLS, "run 'prat completion bash' or 'prat completion zsh'"),
+        + did_you_mean(
+            chosen,
+            SHELLS,
+            "run 'prat completion bash', 'prat completion fish' or 'prat completion zsh'",
+        ),
         code="invalid_arguments",
     )
 

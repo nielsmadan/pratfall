@@ -2982,7 +2982,7 @@ def test_command_help_json_describes_options_and_arguments(
     assert (init["name"], init["arguments"]) == ("config init", [])
     completion = help_json(["help", "completion"], capsys)
     assert isinstance(completion["arguments"], list)
-    assert completion["arguments"][0]["choices"] == ["bash", "zsh"]
+    assert completion["arguments"][0]["choices"] == ["bash", "fish", "zsh"]
 
 
 def test_help_command_help_names_its_json_flag(capsys: pytest.CaptureFixture[str]) -> None:

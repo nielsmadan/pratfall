@@ -37,7 +37,7 @@ _MANAGEMENT_HELP: Mapping[str, str] = MappingProxyType(
         "doctor": "Check the config for problems and find installed agents.",
         "config": "Manage TOML configuration.",
         "trust": "Trust a directory, and everything under it, to load its .pratfile.",
-        "completion": "Print bash or zsh completion code to eval from a shell rc file.",
+        "completion": "Print bash, fish or zsh completion code to load from a shell rc file.",
         "help": "Show help for prat, a selector, or a management command.",
         "version": "Show the version and exit.",
     }
@@ -63,7 +63,7 @@ LIST_SECTIONS: Mapping[str, str] = MappingProxyType(
     }
 )
 
-SHELLS = ("bash", "zsh")
+SHELLS = ("bash", "fish", "zsh")
 
 _COMMAND_EXAMPLES: Mapping[tuple[str, ...], tuple[str, ...]] = MappingProxyType(
     {
@@ -74,7 +74,7 @@ _COMMAND_EXAMPLES: Mapping[tuple[str, ...], tuple[str, ...]] = MappingProxyType(
         ("config", "init"): ("prat config init --local", "prat config init --config ./team.toml"),
         ("config", "validate"): ("prat config validate --config .pratfile",),
         ("trust",): ("prat trust ~/src/team-repo",),
-        ("completion",): ('eval "$(prat completion zsh)"',),
+        ("completion",): ('eval "$(prat completion zsh)"', "prat completion fish | source"),
         ("help",): ("prat help cc",),
         ("version",): ("prat version --json",),
     }
@@ -632,7 +632,7 @@ def _parsers() -> dict[tuple[str, ...], Parser]:
         "shell",
         nargs="?",
         metavar="SHELL",
-        help="bash or zsh; default: the basename of $SHELL, else bash.",
+        help="bash, fish or zsh; default: the basename of $SHELL, else bash.",
         listed_choices=SHELLS,
     )
     return parsers

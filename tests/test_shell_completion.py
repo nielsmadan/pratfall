@@ -29,6 +29,8 @@ from pratfall.config import load_config
 from pratfall.local_trust import trust
 from pratfall.models import Config, Profile
 
+FISH = shutil.which("fish")
+
 PRATFILE = """version=1
 [profiles.simple]
 agent="claude"
@@ -110,8 +112,26 @@ def test_completion_falls_back_to_bash(
     assert capsys.readouterr().out.endswith("complete -o default -F _prat prat\n")
 
 
+def test_completion_fish_prints_a_registration_that_calls_the_callback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output = script("fish", capsys)
+    assert 'command prat __complete $words "$current"' in output
+    assert '__fish_complete_path "$current"' in output
+    assert '__fish_complete_directories "$current"' in output
+    assert output.endswith("complete -c prat -e\ncomplete -c prat -f -a '(__prat_complete)'\n")
+
+
+def test_completion_picks_fish_from_the_shell_variable(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("SHELL", "/opt/homebrew/bin/fish")
+    assert main(["completion"]) == 0
+    assert capsys.readouterr().out == script("fish", capsys)
+
+
 @pytest.mark.parametrize(
-    ("arguments", "shell"), [(["completion", "fish"], None), (["completion"], "/usr/bin/fish")]
+    ("arguments", "shell"), [(["completion", "tcsh"], None), (["completion"], "/bin/tcsh")]
 )
 def test_completion_rejects_unsupported_shell(
     arguments: list[str],
@@ -125,7 +145,8 @@ def test_completion_rejects_unsupported_shell(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "prat: unsupported shell 'fish'; run 'prat completion bash' or 'prat completion zsh'\n"
+        "prat: unsupported shell 'tcsh'; run 'prat completion bash', 'prat completion fish' or "
+        "'prat completion zsh'\n"
     )
 
 
@@ -158,6 +179,67 @@ def test_zsh_script_parses(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
     path = tmp_path / "_prat"
     path.write_text(script("zsh", capsys), encoding="utf-8")
     subprocess.run(["zsh", "-n", str(path)], check=True)
+
+
+@pytest.mark.skipif(FISH is None, reason="fish is not installed")
+def test_fish_script_parses(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "prat.fish"
+    path.write_text(script("fish", capsys), encoding="utf-8")
+    subprocess.run([str(FISH), "--no-config", "-n", str(path)], check=True)
+
+
+@pytest.mark.skipif(FISH is None, reason="fish is not installed")
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("prat cl", ["claude", "claw"]),
+        ("prat cc --eff", ["--effort"]),
+        ("prat cc --effort ", ["high", "low", "max", "medium", "xhigh"]),
+        ("prat cc --cwd s", ["sub-one/", "sub-two/"]),
+        ("prat cc -f stray", ["stray-file"]),
+    ],
+)
+def test_fish_glue_end_to_end(
+    line: str,
+    expected: list[str],
+    shim: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "sub-one").mkdir()
+    (tmp_path / "sub-two").mkdir()
+    (tmp_path / "stray-file").touch()
+    path = tmp_path / "prat.fish"
+    path.write_text(script("fish", capsys), encoding="utf-8")
+    result = subprocess.run(
+        [str(FISH), "--no-config", "-c", 'source $argv[1]; complete -C"$argv[2]"', str(path), line],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=tmp_path,
+        env={
+            "PATH": f"{shim}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "XDG_CONFIG_HOME": str(tmp_path / "config-home"),
+        },
+    )
+    assert sorted(entry.split("\t")[0] for entry in result.stdout.splitlines()) == expected
+
+
+@pytest.mark.skipif(FISH is None, reason="fish is not installed")
+def test_fish_glue_shows_descriptions(
+    shim: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "prat.fish"
+    path.write_text(script("fish", capsys), encoding="utf-8")
+    result = subprocess.run(
+        [str(FISH), "--no-config", "-c", 'source $argv[1]; complete -C"prat cl"', str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PATH": f"{shim}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(tmp_path / "config-home")},
+    )
+    assert result.stdout.splitlines() == ["claude\tClaude Code", "claw\tOpenClaw"]
 
 
 BASH_DRIVER = """source "$1"
@@ -480,7 +562,7 @@ def test_native_arguments_delegate_to_shell(tmp_path: Path) -> None:
         (["config", "path", ""], []),
         (["config", "init", "--"], ["--config", "--help", "--json", "--local"]),
         (["config", "path", "--"], ["--config", "--help", "--json"]),
-        (["completion", ""], ["bash", "zsh"]),
+        (["completion", ""], ["bash", "fish", "zsh"]),
         (["completion", "--"], ["--help"]),
         (["help", "--"], ["--config", "--help", "--json"]),
         (["doctor", "--"], ["--config", "--help", "--json", "--versions"]),

@@ -2684,7 +2684,7 @@ def _exercise_completion(prat: Path, root: Path, config: Path) -> dict[str, obje
     zsh = _run(prat, root, ["completion", "zsh"])
     assert zsh.returncode == 0 and zsh.stdout.startswith(b"#compdef prat\n")
     fish = _run(prat, root, ["completion", "fish"])
-    assert fish.returncode == 2 and fish.stdout == b""
+    assert fish.returncode == 0 and b"complete -c prat -f -a '(__prat_complete)'" in fish.stdout
     selectors = _completion_words(_run(prat, root, ["__complete", "--config", str(config), ""]))
     management = {"list", "doctor", "config", "completion", "help", "version"}
     assert {*AGENTS, *ALIASES, *management, "simple", "override"} <= selectors

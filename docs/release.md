@@ -86,7 +86,7 @@ disposable XDG configuration. Workflow scenarios run against both wheel and sdis
 covering template listings, composed prompt previews, extraction with native failure metadata and
 raw traces, and a fake editor on a controlling terminal. Editor scenarios verify terminal
 reads/writes, foreground ownership and attribute restoration, and temporary-file cleanup after
-accepted and rejected edits. Q18 checks both completion scripts, the rejected fish shell, and that
+accepted and rejected edits. Q18 checks the bash, zsh and fish completion scripts, and that
 the hidden completion callback offers agents, aliases, configured profiles and the `workflows`
 command without launching an agent. F01 runs a parallel fan-out and merge workflow through the
 installed command, and F02 runs `each` steps over lines with `as` and over a JSON array with
@@ -199,8 +199,8 @@ from `main`, which the built-in Actions token cannot have. See GitHub's
 
 The formula uses Homebrew `python@3.13` and checksummed pure-Python wheels for Hatchling and its
 runtime requirements. It installs those resources first, then Pratfall with build isolation
-disabled, and generates the bash and zsh completion files by running `prat completion bash` and
-`prat completion zsh`. That command reads no configuration, so it works inside Homebrew's build
+disabled, and generates the bash, zsh and fish completion files by running `prat completion bash`, `prat
+completion zsh` and `prat completion fish`. That command reads no configuration, so it works inside Homebrew's build
 environment.
 
 [`installed_version`](../scripts/render_formula.py) parses the trusted tap formula version:

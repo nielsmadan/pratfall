@@ -26,7 +26,7 @@ the [agent references](reference/overview.md).
   [workflow_run.py](../src/pratfall/cli/workflow_run.py) prepares and reports workflow runs, and the
   internal `__step` entry in [cli/__init__.py](../src/pratfall/cli/__init__.py) runs one workflow
   step, intercepted beside the completion callback.
-  [shell_completion.py](../src/pratfall/cli/shell_completion.py) owns the bash and zsh scripts and
+  [shell_completion.py](../src/pratfall/cli/shell_completion.py) owns the bash, zsh and fish scripts and
   the hidden `prat __complete WORD…` callback they run on every Tab. The callback is intercepted
   before management or run parsing, reads config only for profile, template and workflow names and
   a workflow's parameters, never reaches adapters or the runner, and always exits 0 with a mode line
