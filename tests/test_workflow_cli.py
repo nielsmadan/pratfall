@@ -1472,7 +1472,7 @@ def test_notification_names_the_workflow(
     assert main(["chain", "--prompt=x", "--config", str(config)]) == 0
     assert capsys.readouterr().out == "second: first: x\n"
     assert len(calls) == 1
-    assert re.fullmatch(rb"\x1b\]9;prat: workflow chain done in \d+s\x07", calls[0])
+    assert re.fullmatch(rb"\x1b\]9;prat: workflow 'chain' done in \d+s\x07", calls[0])
 
 
 def test_unexpected_failure_is_a_workflow_internal_error(

@@ -449,5 +449,5 @@ def _notify(config: Config, parsed: RunArguments, payload: Mapping[str, object])
     duration_ms = cast(int, payload["duration_ms"])
     if not should_notify(options, status, duration_ms, stderr_is_tty=_stderr_is_tty()):
         return
-    notification = notification_for(f"workflow {parsed.selector}", status, duration_ms)
+    notification = notification_for(f"workflow '{parsed.selector}'", status, duration_ms)
     send(encode(notification, options.notify_method or "auto", os.environ))
