@@ -37,6 +37,7 @@ from pratfall.cli.presentation import (
     _emit,
     _emit_result,
     _error_payload,
+    _escape_controls,
     _guard,
     _internal_message,
     _presentation_error,
@@ -354,6 +355,10 @@ def _file_record(file: ConfigFile) -> dict[str, object]:
 
 
 def _file_line(file: ConfigFile, environ: Mapping[str, str]) -> str:
+    return _escape_controls(_file_note(file, environ))
+
+
+def _file_note(file: ConfigFile, environ: Mapping[str, str]) -> str:
     line = f"{file.scope:<7} {file.path}"
     if file.explicit:
         return f"{line} (--config)"

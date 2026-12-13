@@ -760,6 +760,23 @@ def test_config_path_json_lists_each_file_with_its_load_state(
 
 
 @pytest.mark.usefixtures("real_trust")
+def test_config_path_escapes_control_characters_in_a_directory_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    directory = tmp_path / "repo\x1b]0;owned\x07"
+    directory.mkdir()
+    (directory / ".pratfile").write_text("version=1\n")
+    monkeypatch.chdir(directory)
+    assert main(["config", "path"]) == 0
+    shown = str(tmp_path / "repo\\x1b]0;owned\\x07")
+    assert capsys.readouterr().out == (
+        f"global  {global_path}\nlocal   {shown}/.pratfile "
+        f"(untrusted, not loaded; prat trust '{shown}')\n"
+    )
+
+
+@pytest.mark.usefixtures("real_trust")
 def test_config_path_points_a_pratfile_in_a_shared_folder_to_config(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
