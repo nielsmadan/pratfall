@@ -31,7 +31,7 @@ tty = os.open(sys.argv[1], os.O_RDWR)
 fcntl.ioctl(tty, termios.TIOCSCTTY, 0)
 attrs = termios.tcgetattr(tty)
 foreground = os.tcgetpgrp(tty)
-handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGTTOU)}
+handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGTTOU)}
 report = {}
 if request.get('immediate'):
     import subprocess
@@ -305,7 +305,7 @@ def test_editor_launch_failure_restores_terminal(tmp_path: Path) -> None:
     assert "cannot edit prompt" in report["error"]
 
 
-@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 @pytest.mark.parametrize("target", ["parent", "editor"])
 def test_editor_signal_normalization_and_terminal_restoration(
     tmp_path: Path, chosen: signal.Signals, target: str

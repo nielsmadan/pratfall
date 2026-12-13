@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from pratfall.errors import PratError
-from pratfall.interruption import InterruptionState, handler_for, handling
+from pratfall.interruption import RUN_SIGNALS, InterruptionState, handler_for, handling
 from pratfall.limits import FINAL_DRAIN_GRACE, TERMINATE_GRACE
 from pratfall.prompt_input import MAX_PROMPT, InputInterrupted, PromptLimit, read_edited_prompt
 
@@ -38,7 +38,7 @@ def edit_prompt(
     limit: PromptLimit = MAX_PROMPT,
 ) -> bytes:
     state = InterruptionState()
-    with handling(handler_for(state)):
+    with handling(handler_for(state), RUN_SIGNALS):
         try:
             command = _editor_command(environ)
             with tempfile.TemporaryDirectory(prefix="prat-edit-") as directory:
@@ -126,7 +126,7 @@ def _run_editor(
                 detail = errors.read(4096).decode("utf-8", errors="replace")
                 if detail:
                     raise PratError(f"cannot edit prompt: {detail}", code="invalid_arguments")
-            if code in (-signal.SIGINT, -signal.SIGTERM):
+            if code in (-signal.SIGINT, -signal.SIGTERM, -signal.SIGHUP):
                 state.received = state.received or -code
             elif code != 0 and state.received is None:
                 raise PratError(f"editor exited with status {code}", code="invalid_arguments")

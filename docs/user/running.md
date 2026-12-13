@@ -250,8 +250,9 @@ The draft lives in a private temporary Markdown file, removed after success or f
 The editor reads and writes `/dev/tty`, so redirected stdin remains prompt input and stdout
 remains the final answer or JSON result. A controlling terminal is required. Prat gives the editor
 foreground terminal ownership and restores ownership and terminal settings afterward. Editor
-failures return a normalized error before agent execution; SIGINT and SIGTERM return `128 + signal`
-and terminate the editor's process group, escalating to SIGKILL after a bounded grace period.
+failures return a normalized error before agent execution; SIGINT, SIGTERM and SIGHUP return
+`128 + signal` and terminate the editor's process group, escalating to SIGKILL after a bounded grace
+period.
 Repeated signals accelerate cleanup. Editor descendants in that group are cleaned up on completion.
 Suspending the editor with Ctrl-Z suspends Prat with it, as `git commit` does; `fg` returns to the
 editor with the draft intact.
@@ -524,8 +525,8 @@ Prat validates configuration, template names, prompt parameters, native options,
 before reading input. It waits for EOF before starting the execution timeout. Closed or
 unavailable stdin is an input error when stdin is explicitly requested or no other prompt source
 or template is supplied. With a template or `--edit` and no explicit source, it counts as absent
-input. SIGINT or SIGTERM during input acquisition exits with `128 + signal` without launching an
-agent.
+input. SIGINT, SIGTERM or SIGHUP during input acquisition exits with `128 + signal` without
+launching an agent.
 
 SIGINT, SIGTERM and SIGHUP during a run stop the agent's process group and exit with
 `128 + signal` and status `interrupted`, so closing the terminal stops the agent too. A signal that

@@ -11,7 +11,7 @@ from typing import BinaryIO, Literal, TextIO, cast
 
 from pratfall.codes import interrupted_by
 from pratfall.errors import PratError
-from pratfall.interruption import InterruptionState, handler_for, handling
+from pratfall.interruption import RUN_SIGNALS, InterruptionState, handler_for, handling
 from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT
 
 _SIZE_UNITS = (("GiB", 1024**3), ("MiB", 1024**2), ("KiB", 1024))
@@ -331,7 +331,7 @@ def _raise_if_interrupted(state: InterruptionState) -> None:
 @contextmanager
 def _input_signal_handlers(state: InterruptionState) -> Iterator[None]:
     try:
-        with handling(handler_for(state)):
+        with handling(handler_for(state), RUN_SIGNALS):
             yield
     finally:
         _raise_if_interrupted(state)

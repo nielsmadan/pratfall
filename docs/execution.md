@@ -326,8 +326,9 @@ builds a first/repeat handler over shared `InterruptionState`, and `install`, `r
 `handling` context manager swap SIGINT and SIGTERM dispositions, or an optional `signals` tuple
 passed to `install` and `handling`, and restore the previous ones after successful installation.
 `install` leaves a signal that is already ignored alone, so a signal inherited as ignored stays
-ignored. The runner and the workflow parent pass SIGHUP as well; the runner stops the agent's
-process group with SIGTERM for any of the three, so closing the terminal does not orphan the agent.
+ignored. The runner, the workflow parent, prompt input and the editor pass SIGHUP as well; the
+runner stops the agent's process group with SIGTERM for any of the three, so closing the terminal
+does not orphan the agent, and prompt input and the editor remove their temporary draft.
 The runner, prompt input, editor and version probes share this seam.
 
 Cleanup covers the owned POSIX process group. Deliberately detached descendants and externally

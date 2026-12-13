@@ -116,19 +116,23 @@ def test_named_file_is_opened_nonblocking_and_handlers_are_restored(
         opened.append(flags)
         return real_open(path, flags)
 
-    previous = {chosen: signal.getsignal(chosen) for chosen in (signal.SIGINT, signal.SIGTERM)}
+    previous = {
+        chosen: signal.getsignal(chosen)
+        for chosen in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    }
     monkeypatch.setattr(os, "open", recording_open)
     assert acquire_prompt(PromptSource("file", str(prompt_file)), tmp_path, None) == b"prompt"
     assert opened == [os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)]
     assert {chosen: signal.getsignal(chosen) for chosen in previous} == previous
 
 
-@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 def test_signal_during_validation_interrupts_and_restores_handlers(
     chosen: signal.Signals, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     previous = {
-        candidate: signal.getsignal(candidate) for candidate in (signal.SIGINT, signal.SIGTERM)
+        candidate: signal.getsignal(candidate)
+        for candidate in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
     }
     original_validate = prompt_input._validate
 
@@ -278,13 +282,14 @@ def test_stdin_context_reads_only_remaining_budget(tmp_path: Path) -> None:
     assert stream.tell() == 2
 
 
-@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 def test_context_signal_interrupts_read_and_restores_handlers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chosen: signal.Signals
 ) -> None:
     (tmp_path / "a").write_bytes(b"context")
     previous = {
-        candidate: signal.getsignal(candidate) for candidate in (signal.SIGINT, signal.SIGTERM)
+        candidate: signal.getsignal(candidate)
+        for candidate in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
     }
     original_read = os.read
 
