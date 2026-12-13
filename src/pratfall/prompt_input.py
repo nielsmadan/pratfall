@@ -88,7 +88,7 @@ def acquire_prompt(
             if allow_absent:
                 return b""
             raise PratError(
-                "provide exactly one prompt as text, --file PATH, or redirected standard input",
+                "provide exactly one prompt as text, --prompt TEXT, --file PATH, or redirected standard input",
                 code="invalid_arguments",
             )
         source = PromptSource("stdin")
@@ -99,12 +99,12 @@ def acquire_prompt(
             _check_size(len(value), limit)
         elif source.kind == "file" and source.value != "-":
             value = _read_file(
-                cast(str, source.value),
-                invocation_cwd,
+                invocation_cwd / cast(str, source.value),
                 state,
                 limit=limit.size,
                 label="prompt file",
                 sized=_size_check(0, limit),
+                flag=source.flag or "--file",
             )
             _check_read(value, 0, limit)
         else:
@@ -118,7 +118,7 @@ def acquire_prompt(
 
 def _source_label(source: PromptSource) -> str:
     if source.kind == "file":
-        return f"prompt file {source.value}"
+        return f"{source.flag or '--file'}: prompt file {source.value}"
     return source.flag or "prompt"
 
 
@@ -168,14 +168,14 @@ def prepend_contexts(
                 label = "standard input context"
             else:
                 content = _read_file(
-                    path,
-                    invocation_cwd,
+                    invocation_cwd / path,
                     state,
                     limit=budget,
                     label="context file",
                     sized=_size_check(consumed, limit),
+                    flag="--context",
                 )
-                label = "context file"
+                label = f"--context: context file {path}"
             _validate(_check_read(content, consumed, limit), label, allow_empty=True)
             consumed += len(content)
             parts.extend((header, content, b"\n\n"))
@@ -203,21 +203,21 @@ def _check_read(content: bytes, consumed: int, limit: PromptLimit) -> bytes:
 
 
 def _read_file(
-    value: str,
-    invocation_cwd: Path,
+    path: Path,
     state: InterruptionState,
     *,
     limit: int,
     label: str,
     sized: Callable[[int], None] = lambda _size: None,
+    flag: str | None = None,
 ) -> bytes:
-    path = invocation_cwd / value
+    lead = f"{flag}: " if flag else ""
     flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
     try:
         descriptor = os.open(path, flags)
     except OSError as error:
         raise PratError(
-            f"cannot open {label} {path}: {error.strerror or error}",
+            f"{lead}cannot open {label} {path}: {error.strerror or error}",
             code="invalid_arguments",
         ) from error
     try:
@@ -225,13 +225,20 @@ def _read_file(
             info = os.fstat(descriptor)
         except OSError as error:
             raise PratError(
-                f"cannot inspect {label} {path}: {error.strerror or error}",
+                f"{lead}cannot inspect {label} {path}: {error.strerror or error}",
                 code="invalid_arguments",
             ) from error
         if not stat.S_ISREG(info.st_mode):
-            raise PratError(f"{label} is not a regular file: {path}", code="invalid_arguments")
+            raise PratError(
+                f"{lead}{label} is not a regular file: {path}", code="invalid_arguments"
+            )
         sized(info.st_size)
-        return _read_descriptor(descriptor, state, wait=False, label=f"{label} {path}", limit=limit)
+        try:
+            return _read_descriptor(
+                descriptor, state, wait=False, label=f"{label} {path}", limit=limit
+            )
+        except PratError as error:
+            raise PratError(f"{lead}{error}", code=error.code) from error
     finally:
         os.close(descriptor)
 
@@ -313,7 +320,7 @@ def _read_descriptor(
 
 def _validate(value: bytes, label: str, *, allow_empty: bool = False) -> bytes:
     if b"\0" in value:
-        raise PratError("prompt must not contain NUL bytes", code="invalid_arguments")
+        raise PratError(f"{label} must not contain NUL bytes", code="invalid_arguments")
     try:
         text = value.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -340,8 +347,7 @@ def _input_signal_handlers(state: InterruptionState) -> Iterator[None]:
 def read_edited_prompt(path: Path, state: InterruptionState, limit: PromptLimit) -> bytes:
     _raise_if_interrupted(state)
     value = _read_file(
-        str(path),
-        path.parent,
+        path,
         state,
         limit=limit.size,
         label="edited prompt",
@@ -354,4 +360,4 @@ def read_edited_prompt(path: Path, state: InterruptionState, limit: PromptLimit)
 def read_bounded_file(path: Path, *, limit: int, label: str) -> bytes:
     state = InterruptionState()
     with _input_signal_handlers(state):
-        return _read_file(str(path), path.parent, state, limit=limit, label=label)
+        return _read_file(path, state, limit=limit, label=label)

@@ -2836,11 +2836,11 @@ def _exercise_e03(context: _EnhancementContext) -> _ScenarioObservation:
         ),
         "missing_file": (
             ["cx", "--file", str(missing), "--json"],
-            f"cannot open prompt file {missing}: {os.strerror(errno.ENOENT)}",
+            f"--file: cannot open prompt file {missing}: {os.strerror(errno.ENOENT)}",
         ),
         "invalid_utf8": (
             ["cx", "--file", str(invalid_utf8), "--json"],
-            f"prompt file {invalid_utf8} is not valid UTF-8",
+            f"--file: prompt file {invalid_utf8} is not valid UTF-8",
         ),
         "oversize": (
             ["cx", "--file", str(oversized), "--json"],
@@ -2855,7 +2855,7 @@ def _exercise_e03(context: _EnhancementContext) -> _ScenarioObservation:
         ),
         "fifo": (
             ["cx", "--file", str(fifo), "--json"],
-            f"prompt file is not a regular file: {fifo}",
+            f"--file: prompt file is not a regular file: {fifo}",
         ),
     }
     invalid_cases = {

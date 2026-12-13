@@ -95,7 +95,7 @@ def render_template(
     if not interpolated and base:
         rendered += b"\n\n" + base
     if not allow_blank and not rendered.decode("utf-8").strip():
-        raise PratError("prompt is empty or whitespace-only", code="invalid_arguments")
+        raise _argument_error("prompt is empty or whitespace-only")
     return rendered
 
 

@@ -50,6 +50,42 @@ def test_inline_prompt_works_without_redirected_stdin(
         assert stream.tell() == 0
 
 
+def test_a_terminal_with_no_prompt_lists_every_prompt_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = io.BytesIO(b"")
+    monkeypatch.setattr(stream, "isatty", lambda: True)
+    with pytest.raises(PratError) as caught:
+        acquire_prompt(None, tmp_path, stream)
+    assert str(caught.value) == (
+        "provide exactly one prompt as text, --prompt TEXT, --file PATH, "
+        "or redirected standard input"
+    )
+
+
+def test_file_read_errors_lead_with_the_flag(tmp_path: Path) -> None:
+    with pytest.raises(PratError) as missing:
+        acquire_prompt(PromptSource("file", "nope.md", "-f"), tmp_path, None)
+    assert str(missing.value) == (
+        f"-f: cannot open prompt file {tmp_path / 'nope.md'}: No such file or directory"
+    )
+    with pytest.raises(PratError) as directory:
+        prompt_input.prepend_contexts((".",), b"task", tmp_path)
+    assert str(directory.value) == f"--context: context file is not a regular file: {tmp_path}"
+
+
+def test_content_errors_name_the_file_that_holds_them(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("fine")
+    (tmp_path / "b.bin").write_bytes(b"\xff")
+    (tmp_path / "nul.md").write_bytes(b"a\0b")
+    with pytest.raises(PratError) as encoding:
+        prompt_input.prepend_contexts(("a.md", "b.bin"), b"task", tmp_path)
+    assert str(encoding.value) == "--context: context file b.bin is not valid UTF-8"
+    with pytest.raises(PratError) as nul:
+        acquire_prompt(PromptSource("file", "nul.md"), tmp_path, None)
+    assert str(nul.value) == "--file: prompt file nul.md must not contain NUL bytes"
+
+
 STDIN_HEADER = b"# Context: stdin\n\n"
 
 

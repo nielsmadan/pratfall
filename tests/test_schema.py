@@ -63,7 +63,7 @@ def test_schema_reads_valid_schema_without_dialect_restriction(tmp_path: Path, t
         (b'{"enum":[0.' + b"1" * 128 + b"]}", "numeric"),
         (b'{"title":"\\ud800"}', "surrogate"),
         (b'{"\\udfff":true}', "surrogate"),
-        (b"\xff", "utf-8"),
+        (b"\xff", "schema file is not valid UTF-8$"),
         (b'{"a":' + b"[" * JSON_DEPTH + b"0" + b"]" * JSON_DEPTH + b"}", "nesting"),
         (b'{"a":' + b"[" * 2000 + b"0" + b"]" * 2000 + b"}", "nesting"),
         (b"{}" + b" " * SCHEMA_BYTES, "byte limit"),

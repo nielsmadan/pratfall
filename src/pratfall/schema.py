@@ -100,7 +100,10 @@ def prepare_schema(
         data = read_bounded_file(Path(source), limit=SCHEMA_BYTES, label="schema file")
         if len(data) > SCHEMA_BYTES:
             raise ValueError(f"schema exceeds the {SCHEMA_BYTES} byte limit")
-        text = data.decode("utf-8")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("schema file is not valid UTF-8") from None
         value = parse_json(text)
         if not isinstance(value, dict | bool):
             raise ValueError("a JSON Schema must be an object or boolean")

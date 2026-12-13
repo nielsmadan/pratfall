@@ -1191,7 +1191,9 @@ def test_unreadable_prompt_file_is_normalized(
         assert main(["cx", "--file", str(prompt_file), "--dry-run", "--json"]) == 2
         result = json.loads(capsys.readouterr().out)
         assert result["error"]["code"] == "invalid_arguments"
-        assert "cannot open prompt file" in result["error"]["message"]
+        assert result["error"]["message"] == (
+            f"--file: cannot open prompt file {prompt_file}: Permission denied"
+        )
     finally:
         prompt_file.chmod(0o600)
 
@@ -3853,7 +3855,7 @@ def test_invalid_template_flags_fail_before_stdin(
     [
         (["--prompt="], "--prompt"),
         (["-"], "standard input"),
-        (["-f", "empty.md"], "prompt file empty.md"),
+        (["-f", "empty.md"], "-f: prompt file empty.md"),
     ],
 )
 def test_template_keeps_explicit_empty_source_invalid(
@@ -4214,19 +4216,27 @@ def test_edit_after_native_boundary_stays_native(
     assert result["stdin_bytes"] == len(b"task")
 
 
-@pytest.mark.parametrize("value", [b"\xff", b"\0", b"x" * (DEFAULT_MAX_PROMPT + 1)])
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (b"\xff", "standard input is not valid UTF-8"),
+        (b"\0", "standard input must not contain NUL bytes"),
+        (
+            b"x" * (DEFAULT_MAX_PROMPT + 1),
+            (
+                "prompt is more than 4194304 bytes; the limit is 4194304 (4 MiB); "
+                "raise max_prompt to send more"
+            ),
+        ),
+    ],
+)
 def test_edit_validates_initial_draft_before_opening_editor(
-    value: bytes, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    value: bytes, message: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(sys, "stdin", io.BytesIO(value))
     monkeypatch.setenv("EDITOR", "/nonexistent/editor")
     assert main(["cx", "--edit", "--json"]) == 2
-    result = json.loads(capsys.readouterr().out)
-    assert result["error"]["message"] in {
-        "standard input is not valid UTF-8",
-        "prompt must not contain NUL bytes",
-        "prompt is more than 4194304 bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more",
-    }
+    assert json.loads(capsys.readouterr().out)["error"]["message"] == message
 
 
 def test_edit_requires_controlling_terminal(tmp_path: Path) -> None:
