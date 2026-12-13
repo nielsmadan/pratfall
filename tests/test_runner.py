@@ -1,10 +1,13 @@
+import errno
 import fcntl
+import io
 import itertools
 import os
 import selectors
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -241,6 +244,58 @@ def test_missing_and_nonexecutable_commands_are_distinguished(tmp_path: Path) ->
     blocked = run(Invocation((str(file),), b""), tmp_path, 1)
     assert blocked.error is not None
     assert blocked.error.code == "executable_not_executable"
+
+
+def test_a_runnable_file_that_cannot_start_reports_the_os_reason(tmp_path: Path) -> None:
+    wrapper = tmp_path / "wrap.sh"
+    wrapper.write_text("#!/nonexistent/interpreter\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    result = run(Invocation((str(wrapper),), b""), tmp_path, 1)
+    assert result.error == ResultError(
+        "process_io_error", f"cannot start executable {str(wrapper)!r}: No such file or directory"
+    )
+
+
+def test_an_unsearchable_working_directory_is_named_instead_of_the_executable(
+    tmp_path: Path,
+) -> None:
+    closed = tmp_path / "closed"
+    closed.mkdir(mode=0o000)
+    try:
+        result = run(Invocation(("/bin/echo", "hi"), b""), closed, 1)
+    finally:
+        closed.chmod(0o755)
+    assert result.error == ResultError(
+        "process_io_error", f"cannot enter working directory {str(closed)!r}: Permission denied"
+    )
+
+
+def test_a_full_disk_while_writing_the_input_names_the_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FullFile(io.BytesIO):
+        def write(self, _data: object) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", FullFile)
+    result = run(python("print('never')"), tmp_path, 1)
+    assert result.error == ResultError(
+        "process_io_error",
+        "cannot write agent input to a temporary file: [Errno 28] No space left on device",
+    )
+
+
+def test_an_io_failure_after_the_spawn_names_the_supervision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def exhausted() -> selectors.BaseSelector:
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    monkeypatch.setattr(selectors, "DefaultSelector", exhausted)
+    result = run(python("print('ok')"), tmp_path, 1)
+    assert result.error == ResultError(
+        "process_io_error", "cannot supervise the agent process: [Errno 24] Too many open files"
+    )
 
 
 def test_deadline_covers_pipes_held_by_grandchild(tmp_path: Path) -> None:

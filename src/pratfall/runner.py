@@ -123,7 +123,7 @@ def run(
                         env={**os.environ, **dict(invocation.env)} if invocation.env else None,
                     )
                 except OSError as error:
-                    return _spawn_failure(started, error, invocation.argv[0])
+                    return _spawn_failure(started, error, invocation, cwd)
                 signal_state.process_group = process.pid
                 try:
                     if progress is not None:
@@ -148,7 +148,7 @@ def run(
                 ResultError("interrupted", interrupted_by(signal_state.received))
                 if signal_state.received is not None
                 else consumer_error
-                or ResultError("process_io_error", f"process I/O failed: {error}")
+                or ResultError(PROCESS_IO_ERROR, _io_failure(error, spawned=process is not None))
             )
             return ProcessResult(
                 consumer_state.capture(b""),
@@ -165,6 +165,12 @@ def run(
         raise
     finally:
         restore(previous)
+
+
+def _io_failure(error: OSError, *, spawned: bool) -> str:
+    if spawned:
+        return f"cannot supervise the agent process: {error}"
+    return f"cannot write agent input to a temporary file: {error}"
 
 
 def _collect(
@@ -443,11 +449,20 @@ def _signal_group(process_group: int, chosen: signal.Signals) -> None:
         os.killpg(process_group, chosen)
 
 
-def _spawn_failure(started: float, error: OSError, executable: str) -> ProcessResult:
-    if isinstance(error, FileNotFoundError) or error.errno == errno.ENOENT:
-        return _startup_failure(started, EXECUTABLE_NOT_FOUND, _not_found(executable))
-    if isinstance(error, PermissionError) or error.errno in {errno.EACCES, errno.ENOEXEC}:
-        return _startup_failure(started, EXECUTABLE_NOT_EXECUTABLE, _not_executable(executable))
+def _spawn_failure(
+    started: float, error: OSError, invocation: Invocation, cwd: Path
+) -> ProcessResult:
+    executable = invocation.argv[0]
+    if error.filename is not None and os.fsdecode(error.filename) == os.fsdecode(cwd):
+        message = f"cannot enter working directory {str(cwd)!r}: {error.strerror}"
+        return _startup_failure(started, PROCESS_IO_ERROR, message)
+    if error.errno in {errno.ENOENT, errno.EACCES, errno.ENOEXEC}:
+        environ = {**os.environ, **dict(invocation.env)}
+        problem = executable_problem(executable, cwd, environ)
+        if problem is not None:
+            return _startup_failure(started, problem.code, problem.message)
+        message = f"cannot start executable {executable!r}: {error.strerror}"
+        return _startup_failure(started, PROCESS_IO_ERROR, message)
     message = f"cannot start executable {executable!r}: {error}"
     return _startup_failure(started, PROCESS_IO_ERROR, message)
 
