@@ -193,6 +193,20 @@ def test_copilot_answer_join_separator_respects_state_byte_limit() -> None:
     )
 
 
+def test_copilot_tool_only_messages_add_no_blank_lines() -> None:
+    tool_call = {"toolRequests": [{"name": "bash"}]}
+    decoded = copilot.decode(
+        codex_stream(
+            {"type": "assistant.message", "data": {"messageId": "a", "content": "", **tool_call}},
+            {"type": "assistant.message_delta", "data": {"messageId": "b", "deltaContent": ""}},
+            {"type": "assistant.message", "data": {"messageId": "b", "content": "", **tool_call}},
+            {"type": "assistant.message", "data": {"messageId": "c", "content": "Final answer"}},
+            copilot_result(),
+        )
+    )
+    assert decoded.output == "Final answer"
+
+
 def test_copilot_reports_the_native_session_id() -> None:
     decoded = copilot.decode(
         codex_stream(

@@ -204,7 +204,8 @@ class _Consumer(JsonlConsumer):
 
     def result(self) -> DecodedOutput:
         state = self.state
-        output = b"\n".join(state.messages[item] for item in state.order).decode("utf-8")
+        texts = (state.messages[item] for item in state.order)
+        output = b"\n".join(text for text in texts if text).decode("utf-8")
         models = tuple(state.reported_models) or None
         failure = state.provider_error or self.protocol_error
         if failure is not None:
