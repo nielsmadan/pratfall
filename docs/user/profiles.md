@@ -480,7 +480,10 @@ reports the problem and exits 2, and a profile that extends a broken parent fail
 
 `config validate` is the full check. It checks every profile and workflow, prints one line per
 problem (name collisions first, then profiles and workflows in file order) and exits 2 if there
-are any. Errors name the source file and field, including inherited settings.
+are any. Errors name the source file and field, including inherited settings. OpenCode profiles
+are checked against OpenCode 1 rules, since the installed version is known only when a run probes
+it; a profile that OpenCode 2 would refuse, such as `effort` without a `model`, gets a note naming
+the reason, in `config validate` and `prat doctor`.
 
 With `--json`, `config validate` prints the same object whether it passes or fails: `valid`, the
 `files` records `config path --json` prints, `problems` and `notes`. See

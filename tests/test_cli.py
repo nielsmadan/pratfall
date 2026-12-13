@@ -3431,6 +3431,24 @@ def test_config_validate_prints_replacements_as_notes(
     assert json.loads(capsys.readouterr().out)["notes"] == replaced_config
 
 
+def test_config_validate_notes_an_opencode_profile_that_opencode_2_would_refuse(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = init_config(cwd=Path.cwd(), env=os.environ)
+    path.write_text(
+        'version=1\n[profiles.open]\nagent="opencode"\neffort="high"\n'
+        '[profiles.ok]\nagent="opencode"\nmodel="p/m"\neffort="high"\n'
+    )
+    note = (
+        f"OpenCode 2 would refuse profile 'open': {path}: profiles.open.effort: OpenCode 2 "
+        "selects effort as a model variant; set a model as well"
+    )
+    assert main(["config", "validate"]) == 0
+    assert capsys.readouterr().err == f"prat: note: {note}\n"
+    assert main(["config", "validate", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["notes"] == [note]
+
+
 BROKEN_PROFILES = """version=1
 [profiles.good]
 agent="claude"

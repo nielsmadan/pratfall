@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
 from pratfall.adapters.providers import KEY_AGENTS, OPENROUTER_KEY, UNVERIFIED_COST_AGENTS
-from pratfall.adapters.registry import ADAPTERS, Adapter
+from pratfall.adapters.registry import ADAPTER_VARIANTS, ADAPTERS, Adapter
 from pratfall.catalog import MANAGEMENT_COMMANDS
 from pratfall.cli.doctor import RUN_VERSION_TIMEOUT, ConfigCheck, _doctor, probe_version
 from pratfall.cli.listing import View, _origin_text, help_page, help_text, list_view
@@ -185,12 +185,32 @@ def _validate_labelled(
         ) from error
 
 
-def _validate_profile_native_arguments(config: Config, name: str) -> None:
+def _validate_profile_native_arguments(
+    config: Config, name: str, adapter: Adapter | None = None
+) -> None:
     resolved = resolve_profile(config, name)
     source = config.profiles[name].source or config.path
     fallback = OptionOrigin(f"{source}: profiles.{name}.native_args")
-    label = option_origins(config, name).get("native_args", fallback).label
-    _validate_native_arguments(resolved, _NativeLabels(label), option_origins(config, name))
+    origins = option_origins(config, name)
+    labels = _NativeLabels(origins.get("native_args", fallback).label)
+    if adapter is None:
+        _validate_native_arguments(resolved, labels, origins)
+    else:
+        _validate_adapter_arguments(adapter, resolved, labels, origins)
+
+
+def _variant_notes(config: Config) -> tuple[str, ...]:
+    notes: list[str] = []
+    for name in config.profiles:
+        if _profile_problem(config, name) is not None:
+            continue
+        agent = resolve_profile(config, name).agent
+        for version, adapter in ADAPTER_VARIANTS.get(agent.name, {}).items():
+            try:
+                _validate_profile_native_arguments(config, name, adapter)
+            except PratError as error:
+                notes.append(f"{agent.label} {version} would refuse profile {name!r}: {error}")
+    return tuple(notes)
 
 
 def _validate_selected_native_arguments(config: Config, selector: str) -> None:
@@ -277,7 +297,7 @@ def _validate_config(args: argparse.Namespace, cwd: Path, environ: Mapping[str, 
                 _print_diagnostic(problem)
             return error.exit_code
         return _emit_problems(files, problems, ())
-    notes = replacement_warnings(config)
+    notes = (*replacement_warnings(config), *_variant_notes(config))
     problems = _config_problems(config)
     if problems:
         return _report_problems(config, files, problems, notes, json_mode=args.json)
@@ -327,7 +347,7 @@ def _check_config(
         files=records,
         file_lines=file_lines,
         problems=_config_problems(config),
-        notes=(),
+        notes=_variant_notes(config),
     )
 
 
