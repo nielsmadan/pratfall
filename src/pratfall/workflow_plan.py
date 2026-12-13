@@ -17,6 +17,7 @@ from pratfall.codes import (
     Code,
     exit_code_for,
 )
+from pratfall.codes import interrupted_by as interrupted_message
 from pratfall.config import step_prompt
 from pratfall.errors import PratError
 from pratfall.fences import extract_code
@@ -574,7 +575,7 @@ def _summary(
     interrupted_by: int | None,
 ) -> tuple[str, int, str, dict[str, str] | None]:
     if interrupted_by is not None:
-        message = f"interrupted by signal {interrupted_by}"
+        message = interrupted_message(interrupted_by)
         error = {"code": INTERRUPTED, "message": message}
         return "interrupted", SIGNAL_EXIT_BASE + interrupted_by, "", error
     if failure is not None:

@@ -1087,7 +1087,9 @@ def test_child_without_a_result_reports_its_exit_status() -> None:
 
 
 def test_signalled_child_without_a_result_is_interrupted() -> None:
-    expected = failed_step("a", "interrupted", 130, "interrupted", "interrupted by signal 2")
+    expected = failed_step(
+        "a", "interrupted", 130, "interrupted", "interrupted by SIGINT (signal 2)"
+    )
     del expected["step"]
     assert supervisor_module._child_result(False, b"", -2, signal.SIGINT).payload == expected
 
@@ -1616,7 +1618,7 @@ def test_signal_interrupts_running_step_and_skips_the_rest(
     assert result["exit_code"] == exit_code
     assert result["error"] == {
         "code": "interrupted",
-        "message": f"interrupted by signal {int(chosen)}",
+        "message": f"interrupted by {chosen.name} (signal {int(chosen)})",
     }
     steps = steps_of(result)
     assert (steps[0]["step"], steps[0]["status"]) == ("a", "interrupted")
@@ -1658,31 +1660,36 @@ def test_hangup_is_forwarded_as_terminate(
     assert_gone(int(hangup_after_ready.read_text()))
 
 
-@pytest.fixture
-def hangup_ignored() -> Iterator[None]:
-    previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+@pytest.fixture(params=[signal.SIGHUP, signal.SIGINT])
+def inherited_ignore(request: pytest.FixtureRequest) -> Iterator[signal.Signals]:
+    chosen: signal.Signals = request.param
+    previous = signal.signal(chosen, signal.SIG_IGN)
     try:
-        yield
+        yield chosen
     finally:
-        signal.signal(signal.SIGHUP, previous)
+        signal.signal(chosen, previous)
 
 
-def hang_up_then_release(ready: Path, release: Path) -> None:
+def signal_then_release_once(ready: Path, release: Path, chosen: signal.Signals) -> None:
     try:
         poll_until(ready.exists)
-        os.kill(os.getpid(), signal.SIGHUP)
+        os.kill(os.getpid(), chosen)
     finally:
         release.touch()
 
 
-@pytest.mark.usefixtures("hangup_ignored")
-def test_inherited_ignored_hangup_stays_ignored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_an_inherited_ignored_hangup_or_interrupt_stays_ignored(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    inherited_ignore: signal.Signals,
 ) -> None:
     ready, got, release = tmp_path / "ready", tmp_path / "got", tmp_path / "release"
     config = chain_config(tmp_path)
     with_launcher(monkeypatch, tmp_path, "ignore", str(ready), str(got), str(release))
-    sender = threading.Thread(target=hang_up_then_release, args=(ready, release))
+    sender = threading.Thread(
+        target=signal_then_release_once, args=(ready, release, inherited_ignore)
+    )
     sender.start()
     try:
         exit_code = main(["chain", "--prompt=x", "--json", "--config", str(config)])
@@ -1692,7 +1699,7 @@ def test_inherited_ignored_hangup_stays_ignored(
     result = json_result(capsys)
     assert result["status"] == "success"
     assert [step["status"] for step in steps_of(result)] == ["success", "success"]
-    assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    assert signal.getsignal(inherited_ignore) is signal.SIG_IGN
 
 
 def test_child_killed_by_forwarded_signal_without_result_is_interrupted(
@@ -1706,7 +1713,7 @@ def test_child_killed_by_forwarded_signal_without_result_is_interrupted(
     assert main(["chain", "--prompt=x", "--json", "--config", str(config)]) == 129
     result = json_result(capsys)
     assert steps_of(result) == [
-        failed_step("a", "interrupted", 129, "interrupted", "interrupted by signal 1"),
+        failed_step("a", "interrupted", 129, "interrupted", "interrupted by SIGHUP (signal 1)"),
         {"step": "b", "status": "skipped"},
     ]
 
@@ -1796,7 +1803,7 @@ def test_text_mode_interruption_prints_one_stderr_line(
     assert main(["chain", "--config", str(config)]) == 129
     captured = capfd.readouterr()
     assert captured.out == ""
-    assert captured.err.endswith("prat: workflow 'chain': interrupted by signal 1\n")
+    assert captured.err.endswith("prat: workflow 'chain': interrupted by SIGHUP (signal 1)\n")
 
 
 def test_input_interrupted_before_launch_reports_workflow_payload(
@@ -1811,7 +1818,7 @@ def test_input_interrupted_before_launch_reports_workflow_payload(
     result = json_result(capsys)
     assert result["workflow"] == "chain"
     assert result["status"] == "interrupted"
-    assert result["error"] == {"code": "interrupted", "message": "interrupted by signal 2"}
+    assert result["error"] == {"code": "interrupted", "message": "interrupted by SIGINT (signal 2)"}
     assert result["steps"] == []
 
 
@@ -2303,7 +2310,7 @@ def test_interrupt_during_fan_out_skips_queued_instances_and_stops_running_ones(
     assert parent.returncode == 130, stderr
     result = json.loads(stdout)
     assert result["status"] == "interrupted"
-    assert result["error"] == {"code": "interrupted", "message": "interrupted by signal 2"}
+    assert result["error"] == {"code": "interrupted", "message": "interrupted by SIGINT (signal 2)"}
     items = items_of(steps_of(result)[1])
     assert [(item["item"], item["status"]) for item in items] == [
         ("a", "interrupted"),
@@ -2881,7 +2888,7 @@ def test_an_interrupt_while_preparing_the_steps_reports_an_interrupted_workflow(
     result = json_result(capsys)
     assert (result["status"], result["error"]) == (
         "interrupted",
-        {"code": "interrupted", "message": "interrupted by signal 2"},
+        {"code": "interrupted", "message": "interrupted by SIGINT (signal 2)"},
     )
 
 

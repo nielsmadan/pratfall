@@ -525,6 +525,10 @@ or template is supplied. With a template or `--edit` and no explicit source, it 
 input. SIGINT or SIGTERM during input acquisition exits with `128 + signal` without launching an
 agent.
 
+SIGINT, SIGTERM and SIGHUP during a run stop the agent's process group and exit with
+`128 + signal` and status `interrupted`, so closing the terminal stops the agent too. A signal that
+was already ignored when `prat` started stays ignored, so `nohup prat …` survives a hangup.
+
 A failed or timed-out run can leave edits in the working directory. Prat does not retry, roll back
 edits, or fall back to another agent or model. A manual rerun starts a fresh invocation.
 

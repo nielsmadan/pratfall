@@ -137,7 +137,9 @@ def test_signal_during_validation_interrupts_and_restores_handlers(
         return original_validate(value, label, allow_empty=allow_empty)
 
     monkeypatch.setattr(prompt_input, "_validate", interrupting_validate)
-    with pytest.raises(InputInterrupted, match=f"interrupted by signal {chosen.value}") as raised:
+    with pytest.raises(
+        InputInterrupted, match=rf"interrupted by {chosen.name} \(signal {chosen.value}\)"
+    ) as raised:
         acquire_prompt(PromptSource("inline", "prompt"), tmp_path, None)
 
     assert raised.value.signum == chosen

@@ -169,12 +169,14 @@ def test_a_runner_timeout_names_the_agent_and_its_closing_line_carries_the_durat
 
 
 def test_an_interrupted_closing_line_carries_the_duration() -> None:
-    error = ResultError("interrupted", "interrupted by signal 2")
+    error = ResultError("interrupted", "interrupted by SIGINT (signal 2)")
     result = normalize(
         RESOLVED, process(-signal.SIGINT, error, interrupted=signal.SIGINT), DecodedOutput()
     )
     assert result.error == ResultError(
-        "interrupted", "interrupted by signal 2", "interrupted by signal 2 after 42ms"
+        "interrupted",
+        "interrupted by SIGINT (signal 2)",
+        "interrupted by SIGINT (signal 2) after 42ms",
     )
 
 

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from types import FrameType
 
 HANDLED_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM)
+RUN_SIGNALS: tuple[signal.Signals, ...] = (*HANDLED_SIGNALS, signal.SIGHUP)
 
 Handler = Callable[[int, FrameType | None], None]
 Previous = dict[signal.Signals, Handler | int | None]
@@ -41,7 +42,10 @@ def install(
     signals: tuple[signal.Signals, ...] = HANDLED_SIGNALS,
 ) -> None:
     for chosen in signals:
-        previous[chosen] = signal.getsignal(chosen)
+        current = signal.getsignal(chosen)
+        if current is signal.SIG_IGN:
+            continue
+        previous[chosen] = current
         signal.signal(chosen, handler)
 
 

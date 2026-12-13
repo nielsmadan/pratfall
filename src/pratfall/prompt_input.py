@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal, TextIO, cast
 
+from pratfall.codes import interrupted_by
 from pratfall.errors import PratError
 from pratfall.interruption import InterruptionState, handler_for, handling
 from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT
@@ -66,7 +67,7 @@ def prompt_too_large(size: int | None, limit: PromptLimit) -> PratError:
 
 class InputInterrupted(Exception):
     def __init__(self, signum: int) -> None:
-        super().__init__(f"interrupted by signal {signum}")
+        super().__init__(interrupted_by(signum))
         self.signum = signum
 
 

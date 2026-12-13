@@ -375,14 +375,17 @@ def test_interruption_overrides_a_failure() -> None:
     broken = child(status="error", exit_code=1, error={"code": "native_exit", "message": "x"})
     result = workflow_result("chain", CHAIN, (outcome("a", broken),), 7, 2, {})
     assert (result["status"], result["exit_code"], result["output"]) == ("interrupted", 130, "")
-    assert result["error"] == {"code": "interrupted", "message": "interrupted by signal 2"}
+    assert result["error"] == {"code": "interrupted", "message": "interrupted by SIGINT (signal 2)"}
 
 
 def test_interruption_overrides_a_success() -> None:
     outcomes = tuple(outcome(n, child(n.upper())) for n in "abc")
     result = workflow_result("chain", CHAIN, outcomes, 7, 15, {})
     assert (result["status"], result["exit_code"], result["output"]) == ("interrupted", 143, "")
-    assert result["error"] == {"code": "interrupted", "message": "interrupted by signal 15"}
+    assert result["error"] == {
+        "code": "interrupted",
+        "message": "interrupted by SIGTERM (signal 15)",
+    }
 
 
 def test_usage_and_cost_sum_reported_values() -> None:
@@ -1026,7 +1029,9 @@ def test_first_failure_orders_instances_and_steps_by_completion() -> None:
 
 
 def test_interrupted_fan_out_reports_the_signal_and_skips_queued_items() -> None:
-    interrupted = synthesized_result("interrupted", "interrupted", "interrupted by signal 2", 130)
+    interrupted = synthesized_result(
+        "interrupted", "interrupted", "interrupted by SIGINT (signal 2)", 130
+    )
     outcomes = (
         outcome("list", child("a\nb\nc")),
         instance(0, child("A")),
@@ -1035,13 +1040,13 @@ def test_interrupted_fan_out_reports_the_signal_and_skips_queued_items() -> None
     items = {"fix": EachItems(("a", "b", "c"), 0)}
     result = workflow_result("fixes", FIXES, outcomes, 1, 2, items)
     assert (result["status"], result["exit_code"], result["output"]) == ("interrupted", 130, "")
-    assert result["error"] == {"code": "interrupted", "message": "interrupted by signal 2"}
+    assert result["error"] == {"code": "interrupted", "message": "interrupted by SIGINT (signal 2)"}
     steps = result["steps"]
     assert isinstance(steps, list)
     assert (steps[1]["status"], steps[1]["exit_code"]) == ("interrupted", 130)
     assert steps[1]["error"] == {
         "code": "interrupted",
-        "message": "item 'b': interrupted by signal 2",
+        "message": "item 'b': interrupted by SIGINT (signal 2)",
     }
     assert steps[1]["items"] == [
         {"item": "a", "label": "a", **child("A")},

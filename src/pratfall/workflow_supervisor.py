@@ -28,6 +28,7 @@ from pratfall.codes import (
     SIGNAL_EXIT_BASE,
     STDOUT_LIMIT_EXCEEDED,
     TIMEOUT,
+    interrupted_by,
 )
 from pratfall.errors import PratError
 from pratfall.interruption import Handler, handling
@@ -148,8 +149,7 @@ def supervise(prepared: PreparedWorkflow, launcher: tuple[str, ...], cwd: Path) 
     try:
         with selectors.DefaultSelector() as selector:
             state = _Supervision(prepared, launcher, cwd, selector, soft)
-            handled = _handled_signals(signal.getsignal(signal.SIGHUP))
-            with handling(_recorder(state), handled):
+            with handling(_recorder(state), WORKFLOW_SIGNALS):
                 try:
                     _launch_ready(state)
                     while state.running:
@@ -195,14 +195,6 @@ def _max_files_per_process() -> int | None:
     except (AttributeError, OSError):
         return None
     return value.value if status == 0 else None
-
-
-def _handled_signals(hangup: object) -> tuple[signal.Signals, ...]:
-    return tuple(
-        chosen
-        for chosen in WORKFLOW_SIGNALS
-        if chosen != signal.SIGHUP or hangup is not signal.SIG_IGN
-    )
 
 
 def _first_signal(state: _Supervision) -> int | None:
@@ -541,7 +533,7 @@ def _child_result(
         result = _parse_result(stdout)
     except ValueError as error:
         if interrupting is not None:
-            message = f"interrupted by signal {interrupting}"
+            message = interrupted_by(interrupting)
             exit_code = SIGNAL_EXIT_BASE + interrupting
             return synthesized_result("interrupted", INTERRUPTED, message, exit_code)
         message = f"exited with status {returncode} without a valid result: {error}"

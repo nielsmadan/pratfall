@@ -335,7 +335,7 @@ def test_timeout_does_not_wait_unused_term_grace_after_group_exits(tmp_path: Pat
     assert result.duration_ms < 1_500
 
 
-@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 @pytest.mark.parametrize("startup_delay", [0, 0.4])
 def test_runner_converts_cancellation_and_restores_handler(
     tmp_path: Path, chosen: signal.Signals, startup_delay: float
@@ -354,6 +354,24 @@ def test_runner_converts_cancellation_and_restores_handler(
     assert result.error is not None
     assert result.error.code == "interrupted"
     assert signal.getsignal(chosen) == previous
+
+
+@pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGHUP])
+def test_runner_keeps_an_inherited_ignored_signal_ignored(
+    tmp_path: Path, chosen: signal.Signals
+) -> None:
+    previous = signal.signal(chosen, signal.SIG_IGN)
+    try:
+        result = run(
+            python(f"import os;os.kill(os.getppid(),{int(chosen)});print('done',end='')"),
+            tmp_path,
+            5,
+        )
+        assert signal.getsignal(chosen) is signal.SIG_IGN
+    finally:
+        signal.signal(chosen, previous)
+    assert (result.interrupted_by, result.error, result.native_exit_code) == (None, None, 0)
+    assert result.capture == RawCapture(b"done")
 
 
 @pytest.mark.parametrize("startup_delay", [0, 0.4])

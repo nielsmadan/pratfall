@@ -1,4 +1,3 @@
-import signal
 from dataclasses import asdict, replace
 
 from pratfall.codes import (
@@ -8,6 +7,8 @@ from pratfall.codes import (
     Code,
     exit_code_for,
     native_exit_code_for,
+    signal_cause,
+    signal_name,
 )
 from pratfall.fences import extract_code
 from pratfall.models import DecodedOutput, NormalizedResult, ResolvedProfile, ResultError
@@ -122,22 +123,10 @@ def _timed(error: ResultError, after: str) -> ResultError:
     return replace(error, summary=f"{error.message}{after}")
 
 
-def signal_cause(signum: int) -> str:
-    name = _signal_name(signum)
-    return f"signal {signum}" if name is None else f"{name} (signal {signum})"
-
-
-def _signal_name(signum: int) -> str | None:
-    try:
-        return signal.Signals(signum).name
-    except ValueError:
-        return None
-
-
 def _native_outcome(native_exit: int | None) -> tuple[int | None, str | None]:
     if native_exit is None or native_exit >= 0:
         return native_exit, None
-    return None, _signal_name(-native_exit)
+    return None, signal_name(-native_exit)
 
 
 def _result(

@@ -19,9 +19,11 @@ from pratfall.codes import (
     STDERR_LIMIT_EXCEEDED,
     STDOUT_LIMIT_EXCEEDED,
     Code,
+    interrupted_by,
 )
 from pratfall.consumer import ByteConsumer, ConsumerFailure
 from pratfall.interruption import (
+    RUN_SIGNALS,
     Handler,
     InterruptionState,
     Previous,
@@ -103,7 +105,7 @@ def run(
         return _startup_failure(started, "unsupported_platform", "process execution requires POSIX")
     signal_state = _SignalState()
     previous: Previous = {}
-    install(_interrupt_handler(signal_state), previous)
+    install(_interrupt_handler(signal_state), previous, RUN_SIGNALS)
     process: subprocess.Popen[bytes] | None = None
     try:
         try:
@@ -143,7 +145,7 @@ def run(
                 _force_cleanup(process, limits)
             consumer_error = _finish_consumer(consumer_state)[1] if process is not None else None
             failure = (
-                ResultError("interrupted", f"interrupted by signal {signal_state.received}")
+                ResultError("interrupted", interrupted_by(signal_state.received))
                 if signal_state.received is not None
                 else consumer_error
                 or ResultError("process_io_error", f"process I/O failed: {error}")
@@ -216,7 +218,7 @@ def _collect(
                 cleanup_error = cleanup_error or "agent process could not be reaped"
     if context.signal_state.received is not None:
         interrupted = context.signal_state.received
-        error = ResultError("interrupted", f"interrupted by signal {interrupted}")
+        error = ResultError("interrupted", interrupted_by(interrupted))
     elif timed_out:
         error = ResultError("timeout", f"agent exceeded the {context.timeout:g} second timeout")
     if cleanup_error is not None and error is not None:

@@ -1300,7 +1300,7 @@ raise SystemExit(main(sys.argv[2:]))
     assert result["exit_code"] == 128 + chosen
     assert result["error"] == {
         "code": "interrupted",
-        "message": f"interrupted by signal {chosen}",
+        "message": f"interrupted by {chosen.name} (signal {int(chosen)})",
     }
     assert stdout.count(b"\n") == 1
     assert stderr == b""

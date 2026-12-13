@@ -1900,9 +1900,9 @@ def _assert_version_cleanup_case(
         assert payload["exit_code"] == 130
         assert payload["error"] == {
             "code": "interrupted",
-            "message": "interrupted by signal 2",
+            "message": "interrupted by SIGINT (signal 2)",
         }
-        assert record["version_error"] == "interrupted by signal 2"
+        assert record["version_error"] == "interrupted by SIGINT (signal 2)"
     else:
         assert completed.returncode == 0
         assert "status" not in payload
@@ -2897,7 +2897,7 @@ def _exercise_e04(context: _EnhancementContext) -> _ScenarioObservation:
             status="interrupted",
             native_exit_code=None,
             error_code="interrupted",
-            error_message=f"interrupted by signal {chosen}",
+            error_message=f"interrupted by {chosen.name} (signal {int(chosen)})",
         )
         assert pending and len(_calls(log)) == before
         input_interrupts[source_name] = {
@@ -3797,7 +3797,7 @@ def _exercise_q15(context: _ExerciseContext) -> dict[str, object]:
         status="interrupted",
         native_exit_code=None,
         error_code="interrupted",
-        error_message="interrupted by signal 2",
+        error_message="interrupted by SIGINT (signal 2)",
     )
     assert timeout_result["native_signal"] == interrupt_result["native_signal"] == "SIGTERM"
     retry = _run(prat, root, ["cx", "after interruption", "--json"], config=config)

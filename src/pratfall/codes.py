@@ -1,3 +1,4 @@
+import signal
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Literal
@@ -77,3 +78,19 @@ def exit_code_for(code: Code) -> int:
 def native_exit_code_for(native_exit: int) -> int:
     reserved = native_exit in _RESERVED_EXITS or native_exit >= SIGNAL_EXIT_BASE
     return FAILURE_EXIT if reserved else native_exit
+
+
+def signal_name(signum: int) -> str | None:
+    try:
+        return signal.Signals(signum).name
+    except ValueError:
+        return None
+
+
+def signal_cause(signum: int) -> str:
+    name = signal_name(signum)
+    return f"signal {signum}" if name is None else f"{name} (signal {signum})"
+
+
+def interrupted_by(signum: int) -> str:
+    return f"interrupted by {signal_cause(signum)}"

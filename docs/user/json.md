@@ -281,7 +281,7 @@ stable error codes and their exit codes:
 | `executable_not_found` | 127 | Configured command does not exist. |
 | `executable_not_executable` | 126 | Configured command exists but cannot be executed. |
 | `timeout` | 124 | Run deadline elapsed, or the native CLI reported its own timeout. |
-| `interrupted` | `128 + signal` | Prat received SIGINT or SIGTERM, or a SIGHUP it does not ignore while running a workflow. |
+| `interrupted` | `128 + signal` | Prat received SIGINT, SIGTERM or SIGHUP; a signal inherited as ignored stays ignored. The message names it, such as `interrupted by SIGHUP (signal 1)`. |
 | `native_signal` | `128 + signal` | The native CLI died from a signal Prat did not send; `native_signal` names it. |
 | `native_exit` | the native status, or 1 | The native CLI exited nonzero without another failure. |
 | `protocol_error` | 1 | Native output violated the agent's documented protocol. |

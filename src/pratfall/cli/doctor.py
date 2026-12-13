@@ -13,12 +13,11 @@ from pratfall.cli.presentation import (
     _problems_error,
     render_table,
 )
-from pratfall.codes import SIGNAL_EXIT_BASE
+from pratfall.codes import SIGNAL_EXIT_BASE, interrupted_by, signal_cause
 from pratfall.config import UntrustedConfigError, agent_command
 from pratfall.errors import PratError
 from pratfall.interruption import InterruptionState, handler_for, handling
 from pratfall.models import AgentSpec, Config, Invocation
-from pratfall.output import signal_cause
 from pratfall.runner import ProcessResult, RunLimits, raw_stdout, run
 
 VERSION_TIMEOUT = 3.0
@@ -191,7 +190,7 @@ def _doctor_result(
         "notes": list(checked.notes),
     }
     if interrupted is not None:
-        message = f"interrupted by signal {interrupted}"
+        message = interrupted_by(interrupted)
         payload.update(
             status="interrupted",
             exit_code=SIGNAL_EXIT_BASE + interrupted,

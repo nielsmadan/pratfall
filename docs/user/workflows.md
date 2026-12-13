@@ -304,7 +304,7 @@ timeout plus twice the termination grace plus 10 seconds is torn down and report
 
 SIGINT, SIGTERM and SIGHUP stop the workflow. Prat forwards the signal to each running step (SIGHUP
 as SIGTERM), starts no further step, and exits with `128 + signal` and status `interrupted`. A
-SIGHUP that was already ignored when `prat` started stays ignored, so `nohup prat NAME` survives a
+signal that was already ignored when `prat` started stays ignored, so `nohup prat NAME` survives a
 hangup. If the workflow process dies without cleaning up, its steps notice the parent has gone and
 terminate themselves.
 

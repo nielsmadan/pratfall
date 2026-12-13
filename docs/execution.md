@@ -212,7 +212,7 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   through a nonblocking sink, capping each line at 64 KiB.
 - **Signals and teardown.** The parent handles SIGINT, SIGTERM and SIGHUP, forwards each to every
   running child's process group once (SIGHUP as SIGTERM), starts no further step, and reports
-  `interrupted` with `128 + signal`. An inherited ignored SIGHUP stays ignored, so `nohup` keeps
+  `interrupted` with `128 + signal`. A signal inherited as ignored stays ignored, so `nohup` keeps
   working. Teardown signals children directly: TERM, a grace period,
   TERM again, then KILL while any is alive. It does not use `runner.cleanup_process_group`, which
   probes a group after reaping. A child terminates itself with SIGTERM when its parent pid no
@@ -322,8 +322,10 @@ reparsing. [interruption.py](../src/pratfall/interruption.py) is the one signal 
 builds a first/repeat handler over shared `InterruptionState`, and `install`, `restore` and the
 `handling` context manager swap SIGINT and SIGTERM dispositions, or an optional `signals` tuple
 passed to `install` and `handling`, and restore the previous ones after successful installation.
-The workflow parent passes SIGHUP as well unless it was inherited as ignored. The runner, prompt
-input, editor and version probes share this seam.
+`install` leaves a signal that is already ignored alone, so a signal inherited as ignored stays
+ignored. The runner and the workflow parent pass SIGHUP as well; the runner stops the agent's
+process group with SIGTERM for any of the three, so closing the terminal does not orphan the agent.
+The runner, prompt input, editor and version probes share this seam.
 
 Cleanup covers the owned POSIX process group. Deliberately detached descendants and externally
 managed server processes are outside that boundary. Ordinary successful completion preserves
