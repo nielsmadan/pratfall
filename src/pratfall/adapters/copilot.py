@@ -8,7 +8,6 @@ from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.whole_json import session_text
 from pratfall.consumer import (
     DEFAULT_CONSUMER_LIMITS,
-    ConsumerFailure,
     ConsumerLimits,
     JsonlConsumer,
     decode_with,
@@ -219,21 +218,11 @@ class _Consumer(JsonlConsumer):
                 )
             suffix = "" if state.recognized else " (only unknown events were received)"
             message = f"Copilot stream ended without a successful result event{suffix}"
-            try:
-                self.malformed(message)
-            except ConsumerFailure as budget_failure:
-                decoded = DecodedOutput(
-                    output=output,
-                    session_id=state.session_id,
-                    reported_models=models,
-                    error=budget_failure.error,
-                )
-                raise ConsumerFailure(budget_failure.error, decoded) from budget_failure
             return DecodedOutput(
                 output=output,
                 session_id=state.session_id,
                 reported_models=models,
-                error=self.protocol_error,
+                error=ResultError("protocol_error", message),
             )
         return DecodedOutput(output=output, session_id=state.session_id, reported_models=models)
 

@@ -530,7 +530,7 @@ def test_finish_time_limit_cleans_descendant_and_preserves_decoded_output(tmp_pa
                 os.kill(int(pid_path.read_text()), signal.SIGKILL)
 
 
-def test_missing_terminal_limit_outranks_native_exit_and_cleans_descendant(
+def test_a_limit_at_stream_end_outranks_native_exit_and_cleans_descendant(
     tmp_path: Path,
 ) -> None:
     lock_path = tmp_path / "missing-terminal-descendant.lock"
@@ -543,7 +543,7 @@ def test_missing_terminal_limit_outranks_native_exit_and_cleans_descendant(
         "os.close(int(sys.argv[1]));time.sleep(30)"
     )
     answer = (
-        b'{"type":"item.completed","item":{"id":"","type":"agent_message","text":"answer12345"}}\n'
+        b'{"type":"item.completed","item":{"id":"","type":"agent_message","text":"answer12345"}}'
     )
     code = (
         "import os,subprocess,sys;"
@@ -558,13 +558,12 @@ def test_missing_terminal_limit_outranks_native_exit_and_cleans_descendant(
             python(code),
             tmp_path,
             5,
-            consumer=codex.consumer(ConsumerLimits(event_bytes=256, state_bytes=11, records=10)),
+            consumer=codex.consumer(ConsumerLimits(event_bytes=256, state_bytes=10, records=10)),
         )
         assert result.error == ResultError(
-            "stdout_limit_exceeded", "agent retained output state exceeded 11 bytes"
+            "stdout_limit_exceeded", "agent retained output state exceeded 10 bytes"
         )
         assert result.native_exit_code == 17
-        assert consumed(result).output == "answer12345"
         assert_process_terminated(int(pid_path.read_text()), lock_path)
     finally:
         if pid_path.exists():

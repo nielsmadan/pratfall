@@ -881,17 +881,13 @@ def test_codex_partial_answer_and_usage_survive_a_missing_turn_diagnostic() -> N
     )
     assert _retained(incremental) == (retained, 1)
 
-    with pytest.raises(ConsumerFailure) as failure:
-        incremental.finish()
-    assert failure.value.error == ResultError(
-        "stdout_limit_exceeded", f"agent retained output state exceeded {ceiling} bytes"
-    )
-    decoded = failure.value.decoded
-    assert decoded is not None
+    decoded = incremental.finish()
     assert decoded.output == "partial"
     assert decoded.usage == Usage(1, 2, None, 3, None)
     assert decoded.cost_usd is None
-    assert decoded.error == failure.value.error
+    assert decoded.error == ResultError(
+        "protocol_error", "Codex stream ended without turn.completed"
+    )
 
 
 def test_copilot_partial_answer_and_models_survive_a_missing_result_diagnostic() -> None:
@@ -900,15 +896,14 @@ def test_copilot_partial_answer_and_models_survive_a_missing_result_diagnostic()
     _feed(incremental, _copilot_message("m", "partial", model="gm"))
     assert _retained(incremental) == (retained, 2)
 
-    with pytest.raises(ConsumerFailure) as failure:
-        incremental.finish()
-    decoded = failure.value.decoded
-    assert decoded is not None
+    decoded = incremental.finish()
     assert decoded.output == "partial"
     assert decoded.reported_models == ("gm",)
     assert decoded.usage is None
     assert decoded.cost_usd is None
-    assert decoded.error == failure.value.error
+    assert decoded.error == ResultError(
+        "protocol_error", "Copilot stream ended without a successful result event"
+    )
 
 
 def test_opencode_partial_answer_survives_an_aggregate_usage_diagnostic() -> None:
@@ -930,14 +925,11 @@ def test_opencode_partial_answer_survives_an_aggregate_usage_diagnostic() -> Non
     )
     assert _retained(incremental) == (retained, 3)
 
-    with pytest.raises(ConsumerFailure) as failure:
-        incremental.finish()
-    decoded = failure.value.decoded
-    assert decoded is not None
+    decoded = incremental.finish()
     assert decoded.output == "partial"
     assert decoded.usage is None
-    assert decoded.cost_usd is None
-    assert decoded.error == failure.value.error
+    assert decoded.cost_usd == 0
+    assert decoded.error == ResultError("protocol_error", "OpenCode aggregate usage is malformed")
 
 
 def test_opencode_partial_answer_and_usage_survive_an_aggregate_cost_diagnostic() -> None:
@@ -953,14 +945,11 @@ def test_opencode_partial_answer_and_usage_survive_an_aggregate_cost_diagnostic(
     )
     assert _retained(incremental) == (retained, 3)
 
-    with pytest.raises(ConsumerFailure) as failure:
-        incremental.finish()
-    decoded = failure.value.decoded
-    assert decoded is not None
+    decoded = incremental.finish()
     assert decoded.output == "partial"
     assert decoded.usage == Usage(2, 2, 2, 2, 2)
     assert decoded.cost_usd is None
-    assert decoded.error == failure.value.error
+    assert decoded.error == ResultError("protocol_error", "OpenCode aggregate cost is malformed")
 
 
 def test_opencode_partial_answer_usage_and_cost_survive_a_missing_stop_diagnostic() -> None:
@@ -974,14 +963,13 @@ def test_opencode_partial_answer_usage_and_cost_survive_a_missing_stop_diagnosti
     )
     assert _retained(incremental) == (retained, 2)
 
-    with pytest.raises(ConsumerFailure) as failure:
-        incremental.finish()
-    decoded = failure.value.decoded
-    assert decoded is not None
+    decoded = incremental.finish()
     assert decoded.output == "partial"
     assert decoded.usage == Usage(1, 4, 5, 2, 3)
     assert decoded.cost_usd == 0.5
-    assert decoded.error == failure.value.error
+    assert decoded.error == ResultError(
+        "protocol_error", "OpenCode stream ended without a stop finish"
+    )
 
 
 @pytest.mark.parametrize(

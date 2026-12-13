@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from pratfall.adapters.accounting import cost
 from pratfall.consumer import (
     DEFAULT_CONSUMER_LIMITS,
-    ConsumerFailure,
     ConsumerLimits,
     JsonlConsumer,
     decode_with,
@@ -59,25 +58,9 @@ class _Consumer(JsonlConsumer):
         state = self.state
         output = b"\n".join(state.texts[item] for item in state.text_order).decode("utf-8")
         usage, usage_error = _total_usage(state.usage_parts.values())
-        if usage_error is not None and not self.failed:
-            try:
-                self.malformed(usage_error.message)
-            except ConsumerFailure as budget_failure:
-                decoded = DecodedOutput(output=output, usage=usage, error=budget_failure.error)
-                raise ConsumerFailure(budget_failure.error, decoded) from budget_failure
         cost_usd, cost_error = _total_cost(state.cost_parts.values())
-        if cost_error is not None and not self.failed:
-            try:
-                self.malformed(cost_error.message)
-            except ConsumerFailure as budget_failure:
-                decoded = DecodedOutput(
-                    output=output,
-                    usage=usage,
-                    cost_usd=cost_usd,
-                    error=budget_failure.error,
-                )
-                raise ConsumerFailure(budget_failure.error, decoded) from budget_failure
-        failure = state.provider_error or self.protocol_error
+        accounting_error = None if self.failed else usage_error or cost_error
+        failure = state.provider_error or self.protocol_error or accounting_error
         if failure is not None:
             return DecodedOutput(output=output, usage=usage, cost_usd=cost_usd, error=failure)
         if not state.completed:
@@ -87,21 +70,11 @@ class _Consumer(JsonlConsumer):
                 return DecodedOutput(output=output, usage=usage, cost_usd=cost_usd)
             suffix = "" if state.recognized else " (only unknown events were received)"
             message = f"OpenCode stream ended without a stop finish{suffix}"
-            try:
-                self.malformed(message)
-            except ConsumerFailure as budget_failure:
-                decoded = DecodedOutput(
-                    output=output,
-                    usage=usage,
-                    cost_usd=cost_usd,
-                    error=budget_failure.error,
-                )
-                raise ConsumerFailure(budget_failure.error, decoded) from budget_failure
             return DecodedOutput(
                 output=output,
                 usage=usage,
                 cost_usd=cost_usd,
-                error=self.protocol_error,
+                error=ResultError("protocol_error", message),
             )
         return DecodedOutput(output=output, usage=usage, cost_usd=cost_usd)
 

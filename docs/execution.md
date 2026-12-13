@@ -247,7 +247,9 @@ which adapters use incremental consumption.
   slots, with automatic replacement refunds. The slots track charges, not payload storage;
   adapters must still charge every retained value. `release` refunds a slot's bytes and record;
   `commit` stops tracking a slot, leaving its bytes charged permanently. `JsonlConsumer`
-  owns the first-error-wins `malformed` policy and its retained diagnostic. A consumer that
+  owns the first-error-wins `malformed` policy and its retained diagnostic. An error found only
+  when the stream ends, such as a missing terminal event, is returned from `result()` without
+  charging the budget, so it reads `protocol_error` at any retained size. A consumer that
   retains an answer it never charged fails the cross-adapter bound
   [conformance](../tests/test_adapter_contracts.py).
 - Whole-document JSON and text adapters use the runner's 8 MiB complete stdout capture; native

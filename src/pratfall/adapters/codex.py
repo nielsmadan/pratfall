@@ -213,22 +213,11 @@ class _Consumer(JsonlConsumer):
         if not state.completed:
             if self.failed:
                 return DecodedOutput(output=output, session_id=state.session_id, usage=state.usage)
-            message = "Codex stream ended without turn.completed"
-            try:
-                self.malformed(message)
-            except ConsumerFailure as budget_failure:
-                decoded = DecodedOutput(
-                    output=output,
-                    session_id=state.session_id,
-                    usage=state.usage,
-                    error=budget_failure.error,
-                )
-                raise ConsumerFailure(budget_failure.error, decoded) from budget_failure
             return DecodedOutput(
                 output=output,
                 session_id=state.session_id,
                 usage=state.usage,
-                error=self.protocol_error,
+                error=ResultError("protocol_error", "Codex stream ended without turn.completed"),
             )
         return DecodedOutput(output=output, session_id=state.session_id, usage=state.usage)
 

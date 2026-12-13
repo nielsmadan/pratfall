@@ -511,17 +511,17 @@ def test_new_structured_adapters_allow_empty_completed_output(
         ),
     ],
 )
-def test_missing_terminal_diagnostic_counts_against_retained_state(
+def test_a_missing_terminal_event_is_a_protocol_error_even_at_the_state_limit(
     factory: Callable[[ConsumerLimits], ByteConsumer], stream: str
 ) -> None:
     incremental = factory(ConsumerLimits(event_bytes=1024, state_bytes=11, records=10))
     incremental.feed(stream.encode())
-    with pytest.raises(ConsumerFailure) as failure:
-        incremental.finish()
-    assert failure.value.decoded is not None
-    assert failure.value.decoded.output == "answer12345"
-    assert failure.value.error == ResultError(
-        "stdout_limit_exceeded", "agent retained output state exceeded 11 bytes"
+    decoded = incremental.finish()
+    assert decoded.output == "answer12345"
+    assert decoded.error is not None
+    assert decoded.error.code == "protocol_error"
+    assert decoded.error.message.endswith(
+        ("without turn.completed", "without a successful result event", "without a stop finish")
     )
 
 
