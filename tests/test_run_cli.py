@@ -5293,6 +5293,38 @@ def test_opencode_failed_version_probe_stops_before_launch(
     assert _opencode_calls(tmp_path) == [[["--version"], ""]]
 
 
+def test_opencode_version_probe_finds_the_executable_on_the_profile_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    profile_bin = tmp_path / "profile-bin"
+    profile_bin.mkdir()
+    fake = profile_bin / "opencode"
+    fake.write_text(f"#!{sys.executable}\n{_opencode_fake('2.0.32')}", encoding="utf-8")
+    fake.chmod(0o755)
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'version=1\n[profiles.work]\nagent="opencode"\nenv={{PATH="{profile_bin}"}}\n',
+        encoding="utf-8",
+    )
+    assert main(["work", "task", "--config", str(config), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["output"] == "ok"
+    log = profile_bin / "opencode.jsonl"
+    calls = [json.loads(line)[:2] for line in log.read_text().splitlines()]
+    assert calls == [[["--version"], ""], [["run", "--standalone", "--format", "json"], "task"]]
+
+
+def test_opencode_version_probe_killed_by_a_signal_reports_native_signal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = "import os, signal\nos.kill(os.getpid(), signal.SIGTERM)\n"
+    config = write_agent(tmp_path, "opencode", script)
+    assert main(["oc", "task", "--config", str(config), "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == {
+        "code": "native_signal",
+        "message": "OpenCode version probe failed: version probe died from SIGTERM (signal 15)",
+    }
+
+
 def test_opencode_missing_executable_reports_not_found(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["oc", "task", "--json"]) == 127
     error = json.loads(capsys.readouterr().out)["error"]

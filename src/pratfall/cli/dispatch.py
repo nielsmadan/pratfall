@@ -56,7 +56,7 @@ from pratfall.cli.presentation import (
 )
 from pratfall.cli.shell_completion import _completion_script
 from pratfall.cli.workflow_run import WorkflowSetup, run_workflow
-from pratfall.codes import INTERNAL_ERROR, SIGNAL_EXIT_BASE, exit_code_for
+from pratfall.codes import INTERNAL_ERROR, SIGNAL_EXIT_BASE, Code, exit_code_for
 from pratfall.config import (
     ConfigFile,
     capability_problem,
@@ -445,27 +445,35 @@ def _run_adapter(
     cwd: Path,
     labels: _NativeLabels,
     origins: Mapping[str, OptionOrigin],
+    env: tuple[tuple[str, str], ...],
 ) -> Adapter:
     adapter = ADAPTERS[resolved.agent.name]
     if adapter.for_version is None:
         return adapter
-    selected = adapter.for_version(_native_version(resolved, cwd))
+    selected = adapter.for_version(_native_version(resolved, cwd, env))
     _validate_adapter_arguments(selected, resolved, labels, origins)
     return selected
 
 
-def _native_version(resolved: ResolvedProfile, cwd: Path) -> str:
+def _native_version(resolved: ResolvedProfile, cwd: Path, env: tuple[tuple[str, str], ...]) -> str:
     process, version, error = probe_version(
-        resolved.command, resolved.agent, cwd, RUN_VERSION_TIMEOUT
+        resolved.command, resolved.agent, cwd, RUN_VERSION_TIMEOUT, env
     )
     if process.interrupted_by is not None:
         raise InputInterrupted(process.interrupted_by)
     if version is None:
         raise PratError(
-            f"{resolved.agent.label} version probe failed: {error}",
-            code=process.error.code if process.error is not None else "native_exit",
+            f"{resolved.agent.label} version probe failed: {error}", code=_probe_code(process)
         )
     return version
+
+
+def _probe_code(process: ProcessResult) -> Code:
+    if process.error is not None:
+        return process.error.code
+    if process.native_exit_code is not None and process.native_exit_code < 0:
+        return "native_signal"
+    return "native_exit"
 
 
 def _decode_process(
@@ -949,6 +957,7 @@ def _prepare_run(
     resolved: ResolvedProfile,
     invocation_cwd: Path,
     resources: ExitStack,
+    env: tuple[tuple[str, str], ...],
 ) -> _PreparedRun:
     _validate_schema_extraction(resolved, parsed.extract)
     fallback = OptionOrigin(f"selector {parsed.selector!r}.native_args")
@@ -966,7 +975,7 @@ def _prepare_run(
     cwd = _run_cwd(parsed.cwd, invocation_cwd)
     template, bound = _bind_run_input(config, parsed)
     _check_stdin_context(parsed, bound.source, absent=template is not None or parsed.edit)
-    adapter = _run_adapter(resolved, cwd, labels, origins)
+    adapter = _run_adapter(resolved, cwd, labels, origins, env)
     resolved = _prepare_run_schema(adapter, resolved, origins, resources)
     resolved = _prepare_run_instructions(resolved, origins)
     return _PreparedRun(resolved, adapter, template, bound, cwd)
@@ -992,9 +1001,9 @@ def _build_run(
     environ: Mapping[str, str],
     resources: ExitStack,
 ) -> _BuiltRun:
-    prepared = _prepare_run(parsed, config, resolved, invocation_cwd, resources)
     origins = option_origins(config, parsed.selector)
-    env = expand_env(prepared.resolved.options.env or (), origins, environ)
+    env = expand_env(resolved.options.env or (), origins, environ)
+    prepared = _prepare_run(parsed, config, resolved, invocation_cwd, resources, env)
     _check_provider_key(
         prepared.resolved,
         option_origins(config, parsed.selector, parsed.options, option_flags(parsed.options)),

@@ -37,9 +37,11 @@ OpenCode 1 and 2 ship side by side: the [installer](https://opencode.ai/install)
 OpenCode 1, and v1.19.3 is still GitHub's Latest release, while 2.x is tagged separately. Their
 `run` parsers reject each other's flags, so before every OpenCode run, and for `--dry-run`, Prat
 runs the configured prefix with `--version` (15-second deadline outside the run's `--timeout`,
-the doctor's output bounds and empty stdin) and reads the first `MAJOR.MINOR` in the text. 2 or later selects the OpenCode 2 argv;
+the doctor's output bounds, empty stdin and the profile's `env`, so a profile `PATH` finds the same
+`opencode` as the run) and reads the first `MAJOR.MINOR` in the text. 2 or later selects the OpenCode 2 argv;
 an older major keeps the 1.x argv above. Unrecognized text fails with `protocol_error`, and a probe
-that cannot start, exits nonzero or times out fails the run before launch with the probe's code.
+that cannot start, exits nonzero, dies from a signal (`native_signal`) or times out fails the run
+before launch with the probe's code.
 
 The [2.0.32 command spec](https://github.com/anomalyco/opencode/blob/v2.0.32/packages/cli/src/commands/commands.ts)
 has no `--variant`, `--pure`, `--log-level`, `--dir`, `--port`, `--attach`, `--share` or

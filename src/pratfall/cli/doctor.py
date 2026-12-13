@@ -229,11 +229,14 @@ def _missing_name(record: dict[str, object]) -> str:
 
 
 def probe_version(
-    command: tuple[str, ...], agent: AgentSpec, cwd: Path, timeout: float
+    command: tuple[str, ...],
+    agent: AgentSpec,
+    cwd: Path,
+    timeout: float,
+    env: tuple[tuple[str, str], ...] = (),
 ) -> tuple[ProcessResult, str | None, str | None]:
-    process = run(
-        Invocation((*command, *agent.version_args), b""), cwd, timeout, limits=VERSION_LIMITS
-    )
+    invocation = Invocation((*command, *agent.version_args), b"", env)
+    process = run(invocation, cwd, timeout, limits=VERSION_LIMITS)
     version, error = _version_result(process)
     return process, version, error
 
