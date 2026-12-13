@@ -142,11 +142,14 @@ def test_opencode_two_rejects_effort_it_cannot_express(options: Options, message
     assert (error.value.code, error.value.option) == ("invalid_arguments", "effort")
 
 
-@pytest.mark.parametrize("flag", ["--pure", "--log-level=DEBUG"])
-def test_opencode_two_forwards_flags_only_one_documents(flag: str) -> None:
+@pytest.mark.parametrize("flag", ["--pure", "--log-level=DEBUG", "--log-level"])
+def test_opencode_two_refuses_the_flags_it_removed(flag: str) -> None:
     options = Options(native_args=(flag,))
-    _versioned("2.0.32").validate(resolved("opencode", options))
-    assert _versioned_build(options, "2.0.32").argv[-1] == flag
+    with pytest.raises(PratError) as error:
+        _versioned("2.0.32").validate(resolved("opencode", options))
+    assert str(error.value) == (
+        f"OpenCode native argument {flag!r}: OpenCode 2 does not accept this option"
+    )
 
 
 @pytest.mark.parametrize("version", ["opencode dev", "build 20261018", "build .5.3"])

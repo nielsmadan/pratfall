@@ -81,8 +81,9 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
 )
 
 
+_V2_REMOVED = frozenset({"--pure", "--log-level"})
 _V2_ALLOWED: Mapping[str, Flag] = MappingProxyType(
-    {name: flag for name, flag in _ALLOWED.items() if name not in {"--pure", "--log-level"}}
+    {name: flag for name, flag in _ALLOWED.items() if name not in _V2_REMOVED}
 )
 
 _VERSION = re.compile(r"(?<![\d.])(\d+)\.\d+")
@@ -126,6 +127,19 @@ def validate(resolved: ResolvedProfile) -> None:
 
 
 def validate_v2(resolved: ResolvedProfile) -> None:
+    removed = next(
+        (
+            argument
+            for argument in resolved.options.native_args or ()
+            if argument.split("=", 1)[0] in _V2_REMOVED
+        ),
+        None,
+    )
+    if removed is not None:
+        raise PratError(
+            f"OpenCode native argument {removed!r}: OpenCode 2 does not accept this option",
+            code="invalid_arguments",
+        )
     _validate_flags(resolved, _V2_ALLOWED)
     model, effort = resolved.options.model, resolved.options.effort
     if effort is None:

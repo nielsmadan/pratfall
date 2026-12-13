@@ -44,7 +44,7 @@ that cannot start, exits nonzero or times out fails the run before launch with t
 The [2.0.32 command spec](https://github.com/anomalyco/opencode/blob/v2.0.32/packages/cli/src/commands/commands.ts)
 has no `--variant`, `--pure`, `--log-level`, `--dir`, `--port`, `--attach`, `--share` or
 `--interactive`; installed 2.0.32 fails with `Unrecognized flag: --variant in command opencode run`.
-On 2.x Prat therefore rejects native `--pure` and `--log-level` as unknown; `--print-logs` is a
+On 2.x Prat therefore refuses native `--pure` and `--log-level` before launch; `--print-logs` is a
 global 2.x flag and stays accepted. Its `--model` takes `provider/model#variant`, so Prat appends
 effort as `#EFFORT`. Effort without a model, or with a model that already names a `#variant`, is
 rejected because 2.x cannot select a variant otherwise from the command line. The probe and these
