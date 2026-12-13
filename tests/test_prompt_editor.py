@@ -73,6 +73,62 @@ Path('editor.json').write_text(json.dumps(dict(
 """
 
 
+_JOB_SHELL = """
+import fcntl, json, os, signal, sys, termios
+from pathlib import Path
+tty = os.open(sys.argv[1], os.O_RDWR)
+fcntl.ioctl(tty, termios.TIOCSCTTY, 0)
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+ready, go = os.pipe()
+pid = os.fork()
+if pid == 0:
+    os.setpgid(0, 0)
+    os.read(ready, 1)
+    signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+    from pratfall.prompt_editor import edit_prompt
+    report = {}
+    try:
+        report['value'] = edit_prompt(b'draft', Path.cwd(), os.environ).decode()
+    except Exception as error:
+        report['error'] = repr(error)
+    report['foreground'] = os.tcgetpgrp(tty) == os.getpgrp()
+    Path('report.json').write_text(json.dumps(report))
+    os._exit(0)
+os.setpgid(pid, pid)
+os.tcsetpgrp(tty, pid)
+os.write(go, b'1')
+stops, holders = [], []
+while True:
+    _, status = os.waitpid(pid, os.WUNTRACED)
+    if not os.WIFSTOPPED(status):
+        break
+    stops.append(os.WSTOPSIG(status))
+    holders.append(os.tcgetpgrp(tty) == pid)
+    os.tcsetpgrp(tty, pid)
+    os.killpg(pid, signal.SIGCONT)
+Path('shell.json').write_text(json.dumps({'stops': stops, 'holders': holders}))
+"""
+
+
+_KILLING_SHELL = _JOB_SHELL.replace(
+    """    holders.append(os.tcgetpgrp(tty) == pid)
+    os.tcsetpgrp(tty, pid)
+    os.killpg(pid, signal.SIGCONT)
+""",
+    """    holders.append(os.tcgetpgrp(tty) == pid)
+    if len(stops) > 1:
+        os.killpg(pid, signal.SIGKILL)
+        continue
+    os.tcsetpgrp(tty, os.getpgrp())
+    os.killpg(pid, signal.SIGTERM)
+    os.killpg(pid, signal.SIGCONT)
+""",
+).replace(
+    "{'stops': stops, 'holders': holders}",
+    "{'stops': stops, 'shell_holds': os.tcgetpgrp(tty) == os.getpgrp()}",
+)
+
+
 @dataclass
 class EditorSession:
     process: subprocess.Popen[bytes]
@@ -107,6 +163,7 @@ def editor_session(
     code: str,
     request: dict[str, object] | None = None,
     environment: dict[str, str] | None = None,
+    controller: str = _CONTROLLER,
 ) -> Iterator[EditorSession]:
     script = directory / "fake editor.py"
     script.write_text(_EDITOR_PREFIX + code)
@@ -124,7 +181,7 @@ def editor_session(
     }
     master, slave = os.openpty()
     process = subprocess.Popen(
-        [sys.executable, "-c", _CONTROLLER, os.ttyname(slave), str(request_path)],
+        [sys.executable, "-c", controller, os.ttyname(slave), str(request_path)],
         cwd=directory,
         env=env,
         stdin=subprocess.PIPE,
@@ -426,6 +483,42 @@ def test_editor_resumes_terminal_stop_after_handoff(tmp_path: Path, chosen: sign
     with editor_session(tmp_path, code) as session:
         report, _, _ = session.finish()
     assert report["value"] == "resumed"
+
+
+def test_suspending_the_editor_suspends_prat_and_resumes_the_edit(tmp_path: Path) -> None:
+    code = """
+path.write_text('before')
+os.kill(0, signal.SIGTSTP)
+path.write_text(f'resumed in foreground: {os.tcgetpgrp(0) == os.getpgrp()}')
+"""
+    with editor_session(tmp_path, code, controller=_JOB_SHELL) as session:
+        _, stderr = session.process.communicate(timeout=15)
+        assert session.process.returncode == 0, stderr.decode()
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report == {"value": "resumed in foreground: True", "foreground": True}
+    shell = json.loads((tmp_path / "shell.json").read_text())
+    assert shell == {"stops": [signal.SIGTSTP], "holders": [True]}
+    assert list((tmp_path / "temp").iterdir()) == []
+
+
+def test_killing_the_suspended_job_ends_prat_and_leaves_the_terminal_with_the_shell(
+    tmp_path: Path,
+) -> None:
+    code = """
+os.kill(0, signal.SIGTSTP)
+path.write_text('continued')
+"""
+    with editor_session(tmp_path, code, controller=_KILLING_SHELL) as session:
+        _, stderr = session.process.communicate(timeout=15)
+        assert session.process.returncode == 0, stderr.decode()
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report == {
+        "error": "InputInterrupted('interrupted by SIGTERM (signal 15)')",
+        "foreground": False,
+    }
+    shell = json.loads((tmp_path / "shell.json").read_text())
+    assert shell == {"stops": [signal.SIGTSTP], "shell_holds": True}
+    assert list((tmp_path / "temp").iterdir()) == []
 
 
 @pytest.mark.parametrize("status", [0, 7])

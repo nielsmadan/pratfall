@@ -253,6 +253,8 @@ foreground terminal ownership and restores ownership and terminal settings after
 failures return a normalized error before agent execution; SIGINT and SIGTERM return `128 + signal`
 and terminate the editor's process group, escalating to SIGKILL after a bounded grace period.
 Repeated signals accelerate cleanup. Editor descendants in that group are cleaned up on completion.
+Suspending the editor with Ctrl-Z suspends Prat with it, as `git commit` does; `fg` returns to the
+editor with the draft intact.
 
 Editing time is outside `--timeout`. `--edit` and `--dry-run` are incompatible and fail before any
 prompt or context input is read. The flag can appear before or after the selector, before `--`.

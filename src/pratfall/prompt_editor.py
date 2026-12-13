@@ -9,6 +9,7 @@ import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import Any, NamedTuple
 
 from pratfall.errors import PratError
 from pratfall.interruption import InterruptionState, handler_for, handling
@@ -78,23 +79,33 @@ def _edit(command: list[str], invocation_cwd: Path, state: InterruptionState) ->
     try:
         foreground = os.tcgetpgrp(descriptor)
         attributes = termios.tcgetattr(descriptor)
+        terminal = _Terminal(descriptor, foreground, attributes)
+        released = False
         try:
-            _run_editor(command, invocation_cwd, descriptor, state)
+            released = _run_editor(command, invocation_cwd, terminal, state)
         finally:
-            with _terminal_ownership_change():
-                try:
-                    os.tcsetpgrp(descriptor, foreground)
-                finally:
-                    termios.tcsetattr(descriptor, termios.TCSANOW, attributes)
+            if not released:
+                with _terminal_ownership_change():
+                    try:
+                        os.tcsetpgrp(descriptor, foreground)
+                    finally:
+                        termios.tcsetattr(descriptor, termios.TCSANOW, attributes)
     finally:
         os.close(descriptor)
 
 
+class _Terminal(NamedTuple):
+    descriptor: int
+    foreground: int
+    attributes: list[Any]
+
+
 def _run_editor(
-    command: list[str], invocation_cwd: Path, descriptor: int, state: InterruptionState
-) -> None:
+    command: list[str], invocation_cwd: Path, terminal: _Terminal, state: InterruptionState
+) -> bool:
     if state.received is not None:
-        return
+        return False
+    descriptor = terminal.descriptor
     read_fd, write_fd = os.pipe()
     with os.fdopen(read_fd, "rb") as errors, os.fdopen(write_fd, "wb") as report:
         process = subprocess.Popen(
@@ -108,7 +119,9 @@ def _run_editor(
         )
         report.close()
         try:
-            code = _wait_editor(process, state)
+            code = _wait_editor(process, state, terminal)
+            if code is None:
+                return True
             if state.received is None:
                 detail = errors.read(4096).decode("utf-8", errors="replace")
                 if detail:
@@ -119,26 +132,49 @@ def _run_editor(
                 raise PratError(f"editor exited with status {code}", code="invalid_arguments")
         finally:
             _cleanup(process, state)
+    return False
 
 
-def _wait_editor(process: subprocess.Popen[bytes], state: InterruptionState) -> int:
+def _wait_editor(
+    process: subprocess.Popen[bytes], state: InterruptionState, terminal: _Terminal
+) -> int | None:
     while state.received is None:
         if process.returncode is not None:
             return process.returncode
         pid, status = os.waitpid(process.pid, os.WNOHANG | os.WUNTRACED)
         if pid:
             if os.WIFSTOPPED(status):
-                if os.WSTOPSIG(status) in (signal.SIGTTIN, signal.SIGTTOU):
-                    _signal_group(process.pid, signal.SIGCONT)
-                else:
-                    raise PratError(
-                        f"editor stopped by signal {os.WSTOPSIG(status)}", code="invalid_arguments"
-                    )
+                resumed = os.WSTOPSIG(status) in (signal.SIGTTIN, signal.SIGTTOU) or (
+                    _suspend_with(process.pid, terminal, state)
+                )
+                _signal_group(process.pid, signal.SIGCONT)
+                if not resumed:
+                    return None
             else:
                 process.returncode = os.waitstatus_to_exitcode(status)
                 return process.returncode
         time.sleep(0.02)
     return 0
+
+
+def _suspend_with(editor: int, terminal: _Terminal, state: InterruptionState) -> bool:
+    editor_attributes = termios.tcgetattr(terminal.descriptor)
+    with _terminal_ownership_change():
+        os.tcsetpgrp(terminal.descriptor, terminal.foreground)
+        termios.tcsetattr(terminal.descriptor, termios.TCSANOW, terminal.attributes)
+    os.kill(0, signal.SIGTSTP)
+    while (
+        state.received is None
+        and os.tcgetpgrp(terminal.descriptor) != terminal.foreground
+        and signal.getsignal(signal.SIGTTIN) is not signal.SIG_IGN
+    ):
+        os.kill(0, signal.SIGTTIN)
+    if state.received is not None:
+        return os.tcgetpgrp(terminal.descriptor) == terminal.foreground
+    with _terminal_ownership_change():
+        termios.tcsetattr(terminal.descriptor, termios.TCSANOW, editor_attributes)
+        os.tcsetpgrp(terminal.descriptor, editor)
+    return True
 
 
 def _signal_group(group: int, chosen: signal.Signals) -> None:
