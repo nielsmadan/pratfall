@@ -1247,6 +1247,35 @@ def test_doctor_counts_an_untrusted_pratfile_on_its_file_line(
     assert result["files"][1]["trusted"] is False
 
 
+@pytest.mark.usefixtures("real_trust")
+def test_validate_and_doctor_report_a_broken_global_config_beside_an_untrusted_pratfile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _doctor_bin(tmp_path, monkeypatch)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text("version=1\nbad=1\n", encoding="utf-8")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    local = repo / ".pratfile"
+    local.write_text("version=1\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+    untrusted = (
+        f"{local}: local config is not trusted; review it, then trust its directory and "
+        f"everything under it with: prat trust {repo}"
+    )
+    broken = f"{global_path}: unknown field 'bad'"
+    assert main(["config", "validate"]) == 2
+    assert capsys.readouterr().err.splitlines() == [f"prat: {untrusted}", f"prat: {broken}"]
+    assert main(["config", "validate", "--json"]) == 2
+    validated = json.loads(capsys.readouterr().out)["problems"]
+    assert [problem["message"] for problem in validated] == [untrusted, broken]
+    assert main(["doctor", "--json"]) == 2
+    doctored = json.loads(capsys.readouterr().out)["problems"]
+    assert [problem["message"] for problem in doctored] == [untrusted, broken]
+    assert main(["doctor"]) == 2
+    assert capsys.readouterr().out.endswith("\n2 problems found\n")
+
+
 def test_doctor_keeps_the_commands_of_a_file_that_loads_when_the_global_config_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

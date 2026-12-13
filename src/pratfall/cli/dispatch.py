@@ -270,9 +270,13 @@ def _validate_config(args: argparse.Namespace, cwd: Path, environ: Mapping[str, 
     try:
         config = load_config(args.config, cwd=cwd, env=environ)
     except PratError as error:
+        located = files or config_files(args.config, cwd=cwd, env=environ)
+        _, problems, _ = _load_failure(error, located)
         if not args.json:
-            raise
-        return _emit_problems(files, (error,), ())
+            for problem in problems:
+                _print_diagnostic(problem)
+            return error.exit_code
+        return _emit_problems(files, problems, ())
     notes = replacement_warnings(config)
     problems = _config_problems(config)
     if problems:
@@ -305,8 +309,7 @@ def _check_config(
     try:
         config = load_config(explicit, cwd=cwd, env=environ)
     except PratError as error:
-        loaded = (file.path for file in files if file.loaded)
-        fallback, failed = load_config_files(loaded, base=files[0].path)
+        fallback, problems, failed = _load_failure(error, files)
         skipped = (*(file.path for file in files if file.exists and not file.loaded), *failed)
         notes = (
             (
@@ -316,7 +319,7 @@ def _check_config(
             else ()
         )
         return ConfigCheck(
-            config=fallback, files=records, file_lines=file_lines, problems=(error,), notes=notes
+            config=fallback, files=records, file_lines=file_lines, problems=problems, notes=notes
         )
     _warn_except_collisions(config)
     return ConfigCheck(
@@ -326,6 +329,15 @@ def _check_config(
         problems=_config_problems(config),
         notes=(),
     )
+
+
+def _load_failure(
+    error: PratError, files: tuple[ConfigFile, ...]
+) -> tuple[Config, tuple[PratError, ...], tuple[Path, ...]]:
+    loaded = (file.path for file in files if file.loaded)
+    fallback, failures = load_config_files(loaded, base=files[0].path)
+    others = tuple(problem for _, problem in failures if str(problem) != str(error))
+    return fallback, (error, *others), tuple(path for path, _ in failures)
 
 
 def _warn_except_collisions(config: Config) -> None:

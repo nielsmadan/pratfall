@@ -1232,15 +1232,17 @@ def load_config(
     )
 
 
-def load_config_files(paths: Iterable[Path], *, base: Path) -> tuple[Config, tuple[Path, ...]]:
+def load_config_files(
+    paths: Iterable[Path], *, base: Path
+) -> tuple[Config, tuple[tuple[Path, PratError], ...]]:
     config = Config(path=base)
-    failed: list[Path] = []
+    failures: list[tuple[Path, PratError]] = []
     for path in paths:
         try:
             config = _merge_configs(config, _load_file(path, required=True))
-        except PratError:
-            failed.append(path)
-    return config, tuple(failed)
+        except PratError as error:
+            failures.append((path, error))
+    return config, tuple(failures)
 
 
 def _local_refusal(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str | None:
