@@ -73,6 +73,7 @@ from pratfall.config import (
     resolve_profile,
     revoke_directory,
     trust_directory,
+    untrustable,
     used_names,
 )
 from pratfall.consumer import ByteConsumer, CapturingConsumer
@@ -360,6 +361,8 @@ def _file_line(file: ConfigFile, environ: Mapping[str, str]) -> str:
         return f"{line} (not created; prat config init)"
     if file.trusted is False and home_relation(file.path.parent, environ) is not None:
         return f"{line} (untrusted, not loaded; move its settings to the global config)"
+    if file.trusted is False and (blocker := untrustable(file.path)) is not None:
+        return f"{line} (untrusted, not loaded; {blocker}; pass it with --config)"
     if file.trusted is False:
         return f"{line} (untrusted, not loaded; prat trust {shlex.quote(str(file.path.parent))})"
     return line

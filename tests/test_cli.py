@@ -760,6 +760,23 @@ def test_config_path_json_lists_each_file_with_its_load_state(
 
 
 @pytest.mark.usefixtures("real_trust")
+def test_config_path_points_a_pratfile_in_a_shared_folder_to_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o1777)
+    (shared / ".pratfile").write_text("version=1\n")
+    monkeypatch.chdir(shared)
+    assert main(["config", "path"]) == 0
+    assert capsys.readouterr().out == (
+        f"global  {global_path}\nlocal   {shared / '.pratfile'} (untrusted, not loaded; its "
+        "directory can be written by other users; pass it with --config)\n"
+    )
+
+
+@pytest.mark.usefixtures("real_trust")
 def test_config_path_names_an_untrusted_local_file_and_how_to_trust_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

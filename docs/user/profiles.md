@@ -192,6 +192,19 @@ there. For such a file the message points to the global config instead of `prat 
 prat: /home/me/.pratfile: local config is not trusted; a .pratfile in your home directory applies to every folder under it; move its settings to /home/me/.config/pratfall/config.toml
 ```
 
+Like git's `safe.directory`, Prat also checks who owns the file and who can write its folder:
+
+- A `.pratfile` owned by another user (not you and not root) is never loaded, even in a trusted
+  directory. It fails like an untrusted one, names the owner, and points to `--config`.
+- `prat trust DIR` refuses a directory owned by another user, or one that other users can write
+  to, such as a shared `/tmp`; anyone could put a `.pratfile` there later.
+- For an untrusted `.pratfile` in such a directory, the message and `config path` suggest
+  `--config PATH` instead of `prat trust`:
+
+```text
+prat: /tmp/.pratfile: local config is not trusted, and its directory can be written by other users; review it, then pass it with --config /tmp/.pratfile
+```
+
 Shell completion skips an untrusted `.pratfile` and still offers names from the global config.
 
 List and revoke trusted directories with:
@@ -447,7 +460,10 @@ local   /home/u/repo/.pratfile (untrusted, not loaded; prat trust /home/u/repo)
 The global line reads `(not created; prat config init)` when that file does not exist, and a
 `--config PATH` file shows as `local   PATH (--config)` beside the global line, since it merges
 over it. An untrusted `.pratfile` in your home directory or above it reads `(untrusted, not
-loaded; move its settings to the global config)` instead. There is no `local` line when no
+loaded; move its settings to the global config)` instead, and one that is owned by another user
+or sits in a folder other users can write reads `(untrusted, not loaded; it is owned by NAME; pass
+it with --config)` or `(untrusted, not loaded; its directory can be written by other users; pass it
+with --config)`. There is no `local` line when no
 `.pratfile` is found. `--json` returns `files`, one
 `{"scope", "path", "exists", "loaded", "trusted"}` record per line, with `trusted` null for the
 global and `--config` files. `config init` targets the global file unless `--local` or
@@ -553,6 +569,12 @@ agent is installed, where it used to exit 0. A script that runs `prat doctor && 
 broken setup. Its JSON renames each agent's `available` to `installed`, adds `files`, `problems`
 and `notes` in the `config validate --json` shape, and adds `status`, `exit_code` and `error` when
 there is a problem. Read `.agents[].installed` instead of `.agents[].available`.
+
+A `.pratfile` owned by another user is no longer loaded, even in a trusted directory, and `prat
+trust` now refuses a directory that another user owns or that other users can write to. On a
+shared machine, a run that relied on such a file now fails with the owner's name; review the file
+and pass it with `--config PATH`, or copy it to a folder you own. A directory trusted before this
+release stays in the trust store.
 
 ### Upgrading to 1.4.0
 

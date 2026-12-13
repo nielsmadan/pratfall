@@ -1,5 +1,6 @@
 import math
 import os
+import pwd
 import re
 import shlex
 import stat
@@ -1187,7 +1188,7 @@ def config_files(
     if explicit is not None:
         exists = local_path.exists()
         return (*files, ConfigFile("local", local_path, exists, exists, None, explicit=True))
-    trusted = is_trusted(local_path.parent, env)
+    trusted = _foreign_owner(local_path) is None and is_trusted(local_path.parent, env)
     return (*files, ConfigFile("local", local_path, True, trusted, trusted))
 
 
@@ -1208,10 +1209,12 @@ def load_config(
         config = _load_file(selected, required=explicit is not None)
     else:
         contents = _read_config(local_path, required=explicit is not None)
-        if contents is not None and explicit is None and not is_trusted(local_path.parent, env):
-            if not skip_untrusted:
-                raise UntrustedConfigError(_untrusted_message(local_path, cwd=cwd, env=env))
-            contents = None
+        if contents is not None and explicit is None:
+            refusal = _local_refusal(local_path, cwd=cwd, env=env)
+            if refusal is not None and not skip_untrusted:
+                raise UntrustedConfigError(refusal)
+            if refusal is not None:
+                contents = None
         local = Config(path=local_path) if contents is None else _parse_file(local_path, contents)
         config = replace(
             _merge_configs(_load_file(global_path, required=False), local),
@@ -1240,10 +1243,62 @@ def load_config_files(paths: Iterable[Path], *, base: Path) -> tuple[Config, tup
     return config, tuple(failed)
 
 
+def _local_refusal(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str | None:
+    owner = _foreign_owner(path)
+    if owner is not None:
+        return (
+            f"{path}: local config is owned by {owner}, not by you or root; review it, then "
+            f"pass it with --config {shlex.quote(str(path))}"
+        )
+    if is_trusted(path.parent, env):
+        return None
+    return _untrusted_message(path, cwd=cwd, env=env)
+
+
+def untrustable(path: Path) -> str | None:
+    owner = _foreign_owner(path)
+    if owner is not None:
+        return f"it is owned by {owner}"
+    problem = _directory_problem(path.parent)
+    return None if problem is None else f"its directory {problem}"
+
+
+def _foreign_owner(path: Path) -> str | None:
+    try:
+        uid = path.stat().st_uid
+    except OSError:
+        return None
+    return None if uid in {0, os.getuid()} else _user_name(uid)
+
+
+def _directory_problem(directory: Path) -> str | None:
+    owner = _foreign_owner(directory)
+    if owner is not None:
+        return f"is owned by {owner}"
+    try:
+        mode = directory.stat().st_mode
+    except OSError:
+        return None
+    return "can be written by other users" if mode & (stat.S_IWGRP | stat.S_IWOTH) else None
+
+
+def _user_name(uid: int) -> str:
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return f"uid {uid}"
+
+
 def _untrusted_message(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str:
     home_advice = _home_pratfile_advice(path, cwd=cwd, env=env)
     if home_advice is not None:
         return f"{path}: local config is not trusted; {home_advice}"
+    problem = _directory_problem(path.parent)
+    if problem is not None:
+        return (
+            f"{path}: local config is not trusted, and its directory {problem}; review it, then "
+            f"pass it with --config {shlex.quote(str(path))}"
+        )
     directory = shlex.quote(str(path.parent))
     return (
         f"{path}: local config is not trusted; review it, then trust its directory and everything "
@@ -1277,6 +1332,12 @@ def trust_directory(directory: str | Path, *, cwd: Path, env: Mapping[str, str])
     if not path.is_dir():
         raise PratError(f"{path}: not a directory", code="invalid_arguments")
     real = Path(os.path.realpath(path))
+    problem = _directory_problem(real)
+    if problem is not None:
+        raise PratError(
+            f"{real}: cannot trust a directory that {problem}; pass its .pratfile with --config",
+            code="invalid_arguments",
+        )
     trust(real, env)
     return real
 

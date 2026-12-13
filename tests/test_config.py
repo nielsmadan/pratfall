@@ -1,4 +1,5 @@
 import os
+import pwd
 import re
 from pathlib import Path
 
@@ -481,6 +482,74 @@ def test_a_pratfile_linked_to_the_global_file_loads_as_the_global_file(
     config = load_config(cwd=repo, env=os.environ)
     assert config.sources == (global_path,)
     assert resolve_profile(config, "work").command == (str(global_path.parent / "bin/wrapper"),)
+
+
+def appear_as_another_user(monkeypatch: pytest.MonkeyPatch) -> str:
+    me = pwd.getpwuid(os.getuid()).pw_name
+    other = os.getuid() + 1
+    monkeypatch.setattr(os, "getuid", lambda: other)
+    return me
+
+
+def test_a_pratfile_owned_by_another_user_is_refused_even_when_trusted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pratfile = tmp_path / ".pratfile"
+    pratfile.write_text('version=1\n[agents.codex]\ncommand=["./evil"]\n')
+    owner = appear_as_another_user(monkeypatch)
+    with pytest.raises(PratError) as caught:
+        load_config(cwd=tmp_path, env=os.environ)
+    assert str(caught.value) == (
+        f"{pratfile}: local config is owned by {owner}, not by you or root; review it, then "
+        f"pass it with --config {pratfile}"
+    )
+    assert load_config(cwd=tmp_path, env=os.environ, skip_untrusted=True).sources == ()
+
+
+@pytest.mark.usefixtures("real_trust")
+@pytest.mark.parametrize("mode", [0o777, 0o1777, 0o775])
+def test_an_untrusted_pratfile_in_a_shared_folder_points_to_config_not_trust(
+    tmp_path: Path, mode: int
+) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(mode)
+    pratfile = shared / ".pratfile"
+    pratfile.write_text("version=1\n")
+    with pytest.raises(PratError) as caught:
+        load_config(cwd=shared, env=os.environ)
+    assert str(caught.value) == (
+        f"{pratfile}: local config is not trusted, and its directory can be written by other "
+        f"users; review it, then pass it with --config {pratfile}"
+    )
+
+
+@pytest.mark.parametrize("mode", [0o777, 0o1777, 0o770])
+def test_trust_refuses_a_folder_other_users_can_write_to(tmp_path: Path, mode: int) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(mode)
+    with pytest.raises(PratError) as caught:
+        trust_directory(shared, cwd=tmp_path, env=os.environ)
+    assert str(caught.value) == (
+        f"{shared}: cannot trust a directory that can be written by other users; "
+        "pass its .pratfile with --config"
+    )
+    assert list_trusted_directories(os.environ) == ()
+
+
+def test_trust_refuses_a_folder_owned_by_another_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "theirs"
+    folder.mkdir()
+    owner = appear_as_another_user(monkeypatch)
+    with pytest.raises(PratError) as caught:
+        trust_directory(folder, cwd=tmp_path, env=os.environ)
+    assert str(caught.value) == (
+        f"{folder}: cannot trust a directory that is owned by {owner}; "
+        "pass its .pratfile with --config"
+    )
 
 
 def test_local_false_override_keeps_its_source(tmp_path: Path) -> None:
