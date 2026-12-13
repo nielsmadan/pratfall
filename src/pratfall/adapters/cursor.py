@@ -25,7 +25,6 @@ _ALLOWED: Mapping[str, Flag] = MappingProxyType(
             "--mode",
             "--plugin-dir",
             "--sandbox",
-            "--worktree-base",
         )
     }
 )
@@ -42,6 +41,7 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
             "--resume",
             "--workspace",
             "--worktree",
+            "--worktree-base",
             "-w",
         )
     }
