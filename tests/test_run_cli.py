@@ -27,7 +27,12 @@ from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
 from pratfall.cli.presentation import _presentation_error, colour_enabled
 from pratfall.config import init_config
-from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT, workflow_spec_bytes
+from pratfall.limits import (
+    ARGUMENT_PROMPT_LIMIT,
+    DEFAULT_MAX_PROMPT,
+    STDOUT_BYTES,
+    workflow_spec_bytes,
+)
 from pratfall.local_trust import digest
 from pratfall.models import ConsumedCapture, DecodedOutput, RawCapture, ResultError, Usage
 from pratfall.runner import ProcessResult, RunLimits
@@ -373,6 +378,32 @@ def test_trace_copies_streaming_native_stdout_to_stderr(
     assert (result["output"] if result is not None else captured.out.rstrip()) == "done"
     assert native_stdout in captured.err
     assert captured.err.index(native_stdout) < captured.err.index("finished in ")
+
+
+def test_trace_of_a_large_streaming_run_is_truncated_and_the_run_still_succeeds(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    filler = json.dumps({"type": "item.started", "item": {"id": "x", "type": "reasoning"}})
+    answer = {
+        "type": "item.completed",
+        "item": {"id": "answer", "type": "agent_message", "text": "done"},
+    }
+    completed = {
+        "type": "turn.completed",
+        "usage": {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1},
+    }
+    tail = "\n".join(json.dumps(event) for event in (answer, completed)) + "\n"
+    count = STDOUT_BYTES // (len(filler) + 1) + 1
+    config = write_agent(
+        tmp_path,
+        "codex",
+        "import sys\nsys.stdin.buffer.read()\n"
+        f"sys.stdout.write(({filler!r} + '\\n') * {count} + {tail!r})\n",
+    )
+    assert main(["cx", "prompt", "--trace", "--json", "--config", str(config)]) == 0
+    captured = capfd.readouterr()
+    assert json.loads(captured.out)["output"] == "done"
+    assert captured.err.endswith(f"\nprat: trace truncated at the {STDOUT_BYTES} byte limit\n")
 
 
 def test_trace_copies_whole_document_native_stdout_to_stderr(

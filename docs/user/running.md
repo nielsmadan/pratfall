@@ -547,12 +547,14 @@ decoded as it arrives. Other JSON and text adapters retain complete stdout.
 | --- | --- |
 | Individual streaming event and retained answer/protocol state | 8 MiB each |
 | Retained logical records | 16,384 |
-| Complete stdout for non-streaming adapters, or trace capture | 8 MiB |
+| Complete stdout for non-streaming adapters | 8 MiB |
+| Trace copy of a streaming adapter's stdout | 8 MiB, then truncated |
 | Native stderr | 2 MiB |
 
-Without `--trace`, discarded streaming events have no cumulative output limit, so a long run with
-many small events can exceed 8 MiB in total. Crossing a limit fails the run and cleans up the owned
-process group.
+Discarded streaming events have no cumulative output limit, so a long run with many small events
+can exceed 8 MiB in total. With `--trace`, the stderr copy stops at 8 MiB and ends with
+`prat: trace truncated at the 8388608 byte limit`; the run itself is unaffected. Crossing any other
+limit fails the run and cleans up the owned process group.
 
 ## Include extra directories
 

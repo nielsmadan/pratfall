@@ -49,15 +49,13 @@ class CapturingConsumer:
         self.consumer = consumer
         self.stdout = bytearray()
         self.limit = limit
+        self.truncated = False
 
     def feed(self, data: bytes) -> Activity | None:
         remaining = self.limit - len(self.stdout)
-        captured = data[:remaining]
-        self.stdout.extend(captured)
-        activity = self.consumer.feed(captured) if captured else None
-        if len(data) > remaining:
-            raise _limit_failure(f"agent stdout exceeded {self.limit} bytes")
-        return activity
+        self.stdout.extend(data[:remaining])
+        self.truncated = self.truncated or len(data) > remaining
+        return self.consumer.feed(data) if data else None
 
     def finish(self) -> DecodedOutput:
         return self.consumer.finish()

@@ -550,6 +550,9 @@ def _present_run(
     if native_stdout:
         try:
             diagnostics.bytes(native_stdout + (b"" if native_stdout.endswith(b"\n") else b"\n"))
+            if isinstance(plan.consumer, CapturingConsumer) and plan.consumer.truncated:
+                limit = plan.consumer.limit
+                diagnostics.line(f"prat: trace truncated at the {limit} byte limit")
         except diagnostics.write_errors as error:
             process = _after_run_presentation_failure(process, error)
             diagnostics.fail()

@@ -236,8 +236,9 @@ convenience decoder feeds the same state machine used during execution. The regi
 which adapters use incremental consumption.
 
 - Each physical event is limited to 8 MiB, excluding LF or CRLF. Whitespace and discarded events
-  still obey this bound, but discarded output has no cumulative cap unless `--trace` captures it.
-- `--trace` retains up to 8 MiB of complete native stdout while still feeding the adapter consumer.
+  still obey this bound, but discarded output has no cumulative cap.
+- `--trace` retains the first 8 MiB of native stdout and keeps feeding the adapter consumer past
+  it; the replay then ends with one `prat:` truncation line.
 - [`StateBudget`](../src/pratfall/consumer.py) allows 8 MiB of live retained state and 16,384
   logical records. Answer separators, identifiers, models, diagnostics, usage and cost snapshots
   count while retained. Replacement must refund the old payload. Numeric representations are
