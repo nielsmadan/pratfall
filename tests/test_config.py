@@ -437,7 +437,7 @@ def test_selecting_global_explicitly_loads_it_once() -> None:
     assert config.warnings == ()
 
 
-@pytest.mark.parametrize("alias_kind", ["file", "directory", "automatic"])
+@pytest.mark.parametrize("alias_kind", ["file", "directory"])
 def test_global_file_alias_loads_once_and_keeps_selected_command_base(
     tmp_path: Path, alias_kind: str
 ) -> None:
@@ -451,17 +451,36 @@ def test_global_file_alias_loads_once_and_keeps_selected_command_base(
         alias_dir.symlink_to(global_path.parent, target_is_directory=True)
         selected = alias_dir / "config.toml"
     else:
-        selected = tmp_path / (".pratfile" if alias_kind == "automatic" else "alias.toml")
+        selected = tmp_path / "alias.toml"
         selected.symlink_to(global_path)
-    config = load_config(
-        None if alias_kind == "automatic" else selected, cwd=Path.cwd(), env=os.environ
-    )
+    config = load_config(selected, cwd=Path.cwd(), env=os.environ)
     assert config.sources == (selected,)
     assert config.path == selected
     assert config.warnings == ()
     resolved = resolve_profile(config, "work")
     assert resolved.command == (str(selected.parent / "wrapper"),)
     assert resolved.options.timeout == 20
+
+
+@pytest.mark.parametrize("link", ["symlink", "hard link"])
+@pytest.mark.usefixtures("real_trust")
+def test_a_pratfile_linked_to_the_global_file_loads_as_the_global_file(
+    tmp_path: Path, link: str
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    global_path.write_text(
+        'version=1\n[agents.codex]\ncommand=["bin/wrapper"]\n[profiles.work]\nagent="codex"\n'
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    pratfile = repo / ".pratfile"
+    if link == "symlink":
+        pratfile.symlink_to(global_path)
+    else:
+        os.link(global_path, pratfile)
+    config = load_config(cwd=repo, env=os.environ)
+    assert config.sources == (global_path,)
+    assert resolve_profile(config, "work").command == (str(global_path.parent / "bin/wrapper"),)
 
 
 def test_local_false_override_keeps_its_source(tmp_path: Path) -> None:

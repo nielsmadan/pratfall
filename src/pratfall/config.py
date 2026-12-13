@@ -1204,7 +1204,8 @@ def load_config(
         explicit if explicit is not None else discovered or LOCAL_CONFIG_NAME, cwd=cwd, env=env
     )
     if _same_file(global_path, local_path):
-        config = _load_file(local_path, required=explicit is not None)
+        selected = local_path if explicit is not None else global_path
+        config = _load_file(selected, required=explicit is not None)
     else:
         contents = _read_config(local_path, required=explicit is not None)
         if contents is not None and explicit is None and not is_trusted(local_path.parent, env):
