@@ -25,8 +25,11 @@ JavaScript-trimmed by Pi. Tool filters do not sandbox the process.
 See [SDK selection](https://github.com/earendil-works/pi/blob/v0.85.1/packages/coding-agent/src/core/sdk.ts)
 and [session filtering](https://github.com/earendil-works/pi/blob/v0.85.1/packages/coding-agent/src/core/agent-session.ts).
 
-Native passthrough supports provider selection, system/append prompts, tool filters, disabling
-extensions/skills/prompt templates/context files, `--offline`, and `--no-session`. Prat reserves
+Native passthrough supports provider selection (refused while the profile sets `provider`),
+`--api-key`, system/append prompts, tool filters, `--extension`/`-e`, `--skill`,
+`--prompt-template`, `--theme`, `--name`/`-n`, disabling extensions/skills/prompt templates/context
+files, `--offline`, and `--no-session`. Pi v1.9.1 matches built-in flags exactly, so these take a
+separate value; `--skill=x` reaches Pi as two words. Prat reserves
 prompt, output, model, thinking and session-resumption controls. Other options pass as single
 tokens (Pi hands unknown `--NAME=VALUE` flags to extensions); positional arguments are rejected. Native session saving, authentication, extensions and permission behavior remain
 Pi's own; no automatic approval flag is added.

@@ -79,7 +79,7 @@ def test_pi_build_preserves_literal_stdin_and_separate_values() -> None:
         ("--model=x",),
         ("--thinking=high",),
         ("@secret",),
-        ("--extension", "x"),
+        ("--extension", "x", "y"),
         ("auth",),
         ("--provider",),
     ],
@@ -87,6 +87,50 @@ def test_pi_build_preserves_literal_stdin_and_separate_values() -> None:
 def test_pi_rejects_unsafe_native_modes(arguments: tuple[str, ...]) -> None:
     with pytest.raises(PratError):
         pi.validate(resolved("pi", Options(native_args=arguments)))
+
+
+def test_pi_takes_built_in_values_as_separate_arguments() -> None:
+    arguments = (
+        "--skill",
+        "review",
+        "-e=ext.ts",
+        "--extension",
+        "other.ts",
+        "--prompt-template=t.md",
+        "--theme",
+        "dark",
+        "-n",
+        "run",
+        "--api-key",
+        "sk-test",
+    )
+    profile = resolved("pi", Options(model="m", native_args=arguments))
+    pi.validate(profile)
+    assert pi.build(profile, b"").argv[-14:] == (
+        "--skill",
+        "review",
+        "-e",
+        "ext.ts",
+        "--extension",
+        "other.ts",
+        "--prompt-template",
+        "t.md",
+        "--theme",
+        "dark",
+        "-n",
+        "run",
+        "--api-key",
+        "sk-test",
+    )
+
+
+def test_pi_reserves_its_provider_flag_while_the_profile_sets_a_provider() -> None:
+    options = Options(model="m", provider="openrouter", native_args=("--provider", "other"))
+    with pytest.raises(PratError) as caught:
+        pi.validate(resolved("pi", options))
+    assert str(caught.value).startswith(
+        "Pi native argument '--provider': this option is controlled by prat"
+    )
 
 
 def test_pi_rejects_attachment_paths_with_unicode_spaces() -> None:

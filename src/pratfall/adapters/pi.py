@@ -25,6 +25,14 @@ _ALLOWED: Mapping[str, Flag] = MappingProxyType(
             "-t",
             "--exclude-tools",
             "-xt",
+            "--api-key",
+            "--extension",
+            "-e",
+            "--skill",
+            "--prompt-template",
+            "--theme",
+            "--name",
+            "-n",
         )
     }
     | {
@@ -131,7 +139,8 @@ def validate(resolved: ResolvedProfile) -> None:
                 code="invalid_arguments",
                 option="attachments",
             )
-    validate_flags("Pi", options.native_args or (), _ALLOWED, _RESERVED)
+    provider = {"--provider": _ALLOWED["--provider"]} if options.provider is not None else {}
+    validate_flags("Pi", options.native_args or (), _ALLOWED, {**_RESERVED, **provider})
 
 
 def decode(stdout: str) -> DecodedOutput:

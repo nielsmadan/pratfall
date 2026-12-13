@@ -116,7 +116,7 @@ The other agents read
 their own OpenRouter credentials. The key never appears in `--dry-run` output, JSON or errors; a
 preview lists the Claude variables by name. A Claude Code run through OpenRouter reports
 `cost_usd` as null, since its native figure assumes Anthropic pricing. While `provider` is set,
-Goose and Hermes refuse a native `--provider`, Codex refuses native `-c model_provider` and
+Goose, Hermes and Pi refuse a native `--provider`, Codex refuses native `-c model_provider` and
 `model_providers.*` keys, and a profile `env` entry for a variable prat sets fails the run.
 OpenRouter notes that Claude Code is only guaranteed to work with Anthropic's own models.
 
@@ -168,7 +168,9 @@ agent's saved settings, as when you type them yourself. The flags listed per age
 the ones Prat knows, with their value counts, so they also accept a value as the next word. Any
 other flag passes as one token, with its value joined by `=`.
 
-Every supported agent's parser accepts `--flag=value` (checked 2026-11-11). Short flags differ:
+Every supported agent's parser accepts `--flag=value` (checked 2026-11-11) except Pi's, whose
+built-in flags take their value only as the next word; Prat splits `--flag=value` into two words
+for the Pi flags it knows, and Pi hands any other `--flag=value` to its extensions. Short flags differ:
 Gemini, Qwen, Kilo, Cortex and OpenCode read `-xVALUE` as a group of short flags, so use the long
 form or `-x=VALUE` there. Antigravity's Go parser treats `-name` and `--name` as the same flag.
 `--help`, `-h` and `--version` are reserved for every agent, since they replace the run's output.
