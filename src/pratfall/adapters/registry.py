@@ -69,7 +69,7 @@ class Adapter:
         elif self.consumer is not None and self.whole_document is None:
             object.__setattr__(self, "decode", _whole_document(self.consumer))
         else:
-            raise TypeError("Adapter needs exactly one of whole_document or consumer.")
+            raise TypeError("adapter needs exactly one of whole_document or consumer")
 
 
 def _opencode_for_version(version: str) -> Adapter:
@@ -185,9 +185,6 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             schema_consumer=qwen.schema_consumer,
             validate_schema=qwen.validate_schema,
         ),
-        "pi": Adapter(
-            build=pi.build, validate=pi.validate, prompt_delivery="stdin", consumer=pi.consumer
-        ),
         "amp": Adapter(
             build=amp.build, validate=amp.validate, prompt_delivery="stdin", consumer=amp.consumer
         ),
@@ -232,6 +229,9 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             validate=grok.validate,
             prompt_delivery="argument",
             whole_document=grok.decode,
+        ),
+        "pi": Adapter(
+            build=pi.build, validate=pi.validate, prompt_delivery="stdin", consumer=pi.consumer
         ),
     }
 )

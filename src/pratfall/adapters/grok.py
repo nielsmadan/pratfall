@@ -59,7 +59,6 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
             "--single",
             "-v",
             "-V",
-            "--version",
         )
     }
     | {
@@ -94,7 +93,7 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
     }
     | {name: Flag(1) for name in ("--conversation-history-file",)}
 )
-_STOP_REASONS = {"end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"}
+_STOP_REASONS = frozenset({"end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"})
 _USAGE_FIELDS = (
     "input_tokens",
     "cache_read_input_tokens",
