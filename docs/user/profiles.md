@@ -189,7 +189,7 @@ applies to every folder under it, and trusting that folder would trust every rep
 there. For such a file the message points to the global config instead of `prat trust`:
 
 ```text
-prat: /home/me/.pratfile: local config is not trusted; a .pratfile in your home directory applies to every folder under it; move its settings to /home/me/.config/pratfall/config.toml
+prat: /home/me/.pratfile: local config is not trusted; a .pratfile in your home directory applies to every folder under it; use the global config instead: /home/me/.config/pratfall/config.toml
 ```
 
 Like git's `safe.directory`, Prat also checks who owns the file and who can write its folder:
@@ -238,10 +238,11 @@ prat config init --local
 `config init` creates the commented starter with mode `0600` and fails if the file already exists.
 `--local` writes `./.pratfile` instead of the global file. It refuses, exit 2, when a `.pratfile` in
 a folder above already applies here (`--local: PATH already applies here; edit it, or run from its
-folder`; for a `.pratfile` in your home directory or above it, the message says to move its settings
-to the global config and remove it), or when the current folder is your home directory or contains
-it (`--local: DIR is your home directory; …; use the global config instead: PATH (prat config
-init)`), and cannot be combined with `--config`. Unless the folder is already trusted, it prints the
+folder`; for a `.pratfile` in your home directory or above it, the message gives the same advice
+as an ordinary run: `a .pratfile in your home directory applies to every folder under it; use the
+global config instead: PATH`), or when the current folder is your home directory or contains it
+(`--local: DIR: a .pratfile in your home directory …; use the global config instead: PATH (prat
+config init)`), and cannot be combined with `--config`. Unless the folder is already trusted, it prints the
 `prat trust DIR` command to run once you have reviewed the file; it never trusts the folder itself.
 Ordinary runs never write configuration.
 
@@ -460,7 +461,8 @@ local   /home/u/repo/.pratfile (untrusted, not loaded; prat trust /home/u/repo)
 The global line reads `(not created; prat config init)` when that file does not exist, and a
 `--config PATH` file shows as `local   PATH (--config)` beside the global line, since it merges
 over it. An untrusted `.pratfile` in your home directory or above it reads `(untrusted, not
-loaded; move its settings to the global config)` instead, and one that is owned by another user
+loaded; a .pratfile in your home directory applies to every folder under it; use the global config
+instead: PATH)` instead, and one that is owned by another user
 or sits in a folder other users can write reads `(untrusted, not loaded; it is owned by NAME; pass
 it with --config)` or `(untrusted, not loaded; its directory can be written by other users; pass it
 with --config)`. There is no `local` line when no

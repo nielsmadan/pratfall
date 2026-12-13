@@ -62,7 +62,7 @@ from pratfall.config import (
     capability_problem,
     config_files,
     expand_env,
-    home_relation,
+    home_pratfile_advice,
     init_config,
     init_local_config,
     list_trusted_directories,
@@ -256,7 +256,7 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
         files = config_files(args.config, cwd=cwd, env=environ)
         _emit(
             {"files": [_file_record(file) for file in files]},
-            [_file_line(file, environ) for file in files],
+            [_file_line(file, cwd, environ) for file in files],
             json_mode=args.json,
         )
     elif args.command == "config" and args.config_command == "init":
@@ -325,7 +325,7 @@ def _check_config(
     explicit: str | None, files: tuple[ConfigFile, ...], cwd: Path, environ: Mapping[str, str]
 ) -> ConfigCheck:
     records = tuple(_file_record(file) for file in files)
-    file_lines = tuple(_file_line(file, environ) for file in files)
+    file_lines = tuple(_file_line(file, cwd, environ) for file in files)
     try:
         config = load_config(explicit, cwd=cwd, env=environ)
     except PratError as error:
@@ -386,18 +386,19 @@ def _file_record(file: ConfigFile) -> dict[str, object]:
     }
 
 
-def _file_line(file: ConfigFile, environ: Mapping[str, str]) -> str:
-    return _escape_controls(_file_note(file, environ))
+def _file_line(file: ConfigFile, cwd: Path, environ: Mapping[str, str]) -> str:
+    return _escape_controls(_file_note(file, cwd, environ))
 
 
-def _file_note(file: ConfigFile, environ: Mapping[str, str]) -> str:
+def _file_note(file: ConfigFile, cwd: Path, environ: Mapping[str, str]) -> str:
     line = f"{file.scope:<7} {file.path}"
     if file.explicit:
         return f"{line} (--config)"
     if not file.exists:
         return f"{line} (not created; prat config init)"
-    if file.trusted is False and home_relation(file.path.parent, environ) is not None:
-        return f"{line} (untrusted, not loaded; move its settings to the global config)"
+    advice = home_pratfile_advice(file.path.parent, cwd=cwd, env=environ)
+    if file.trusted is False and advice is not None:
+        return f"{line} (untrusted, not loaded; {advice})"
     if file.trusted is False and (blocker := untrustable(file.path)) is not None:
         return f"{line} (untrusted, not loaded; {blocker}; pass it with --config)"
     if file.trusted is False:

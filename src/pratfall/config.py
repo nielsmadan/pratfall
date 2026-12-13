@@ -1327,7 +1327,7 @@ def _user_name(uid: int) -> str:
 
 
 def _untrusted_message(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str:
-    home_advice = _home_pratfile_advice(path, cwd=cwd, env=env)
+    home_advice = home_pratfile_advice(path.parent, cwd=cwd, env=env)
     if home_advice is not None:
         return f"{path}: local config is not trusted; {home_advice}"
     problem = _directory_problem(path.parent)
@@ -1343,15 +1343,15 @@ def _untrusted_message(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str:
     )
 
 
-def _home_pratfile_advice(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str | None:
-    relation = home_relation(path.parent, env)
+def home_pratfile_advice(directory: Path, *, cwd: Path, env: Mapping[str, str]) -> str | None:
+    relation = home_relation(directory, env)
     if relation is None:
         return None
     where = (
         "in your home directory" if relation == "is" else "in a folder above your home directory"
     )
     return (
-        f"a .pratfile {where} applies to every folder under it; move its settings to "
+        f"a .pratfile {where} applies to every folder under it; use the global config instead: "
         f"{config_path(cwd=cwd, env=env)}"
     )
 
@@ -1480,21 +1480,17 @@ def init_config(explicit: str | Path | None = None, *, cwd: Path, env: Mapping[s
 
 
 def init_local_config(*, cwd: Path, env: Mapping[str, str]) -> tuple[Path, str | None]:
-    relation = home_relation(cwd, env)
-    if relation is not None:
-        raise PratError(
-            f"--local: {cwd} {relation} your home directory; a .pratfile there applies to every "
-            f"folder under it; use the global config instead: {config_path(cwd=cwd, env=env)} "
-            "(prat config init)",
-            code="invalid_arguments",
-        )
+    advice = home_pratfile_advice(cwd, cwd=cwd, env=env)
+    if advice is not None:
+        raise PratError(f"--local: {cwd}: {advice} (prat config init)", code="invalid_arguments")
     path = cwd / LOCAL_CONFIG_NAME
     applying = discover_local_config(cwd)
-    home_advice = None if applying is None else _home_pratfile_advice(applying, cwd=cwd, env=env)
+    home_advice = (
+        None if applying is None else home_pratfile_advice(applying.parent, cwd=cwd, env=env)
+    )
     if home_advice is not None:
         raise PratError(
-            f"--local: {applying} already applies here; {home_advice} and remove it",
-            code="invalid_arguments",
+            f"--local: {applying} already applies here; {home_advice}", code="invalid_arguments"
         )
     if applying is not None and applying != path:
         raise PratError(
