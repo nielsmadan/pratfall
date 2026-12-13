@@ -163,29 +163,41 @@ def validate_provider(value: object, origin: OptionOrigin) -> str:
     return value
 
 
+def _naming(label: str, value: object) -> str:
+    if isinstance(value, bool):
+        return f"{label} {'true' if value else 'false'}"
+    return f"{label} {value!r}" if isinstance(value, str | int | float) else label
+
+
+def _near(value: object, choices: tuple[str, ...]) -> str:
+    return did_you_mean(value, choices) if isinstance(value, str) else ""
+
+
 def _number(value: object, label: str) -> float:
+    expected = f"{_naming(label, value)}: expected a finite positive number"
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise PratError(f"{label}: expected a finite positive number")
+        raise PratError(expected)
     try:
         number = float(value)
     except OverflowError:
-        raise PratError(f"{label}: expected a finite positive number") from None
+        raise PratError(expected) from None
     if not math.isfinite(number) or number <= 0:
-        raise PratError(f"{label}: expected a finite positive number")
+        raise PratError(expected)
     return number
 
 
 def _timeout(value: object, label: str) -> float:
     if value == "none":
         return NO_TIMEOUT
+    expected = f'{_naming(label, value)}: expected a positive number, 0 or "none"'
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise PratError(f'{label}: expected a positive number, 0 or "none"')
+        raise PratError(expected)
     try:
         number = float(value)
     except OverflowError:
-        raise PratError(f'{label}: expected a positive number, 0 or "none"') from None
+        raise PratError(expected) from None
     if not math.isfinite(number) or number < 0:
-        raise PratError(f'{label}: expected a positive number, 0 or "none"')
+        raise PratError(expected)
     return number
 
 
@@ -208,33 +220,36 @@ def _size_value(value: object) -> int | None:
 
 def _integer(value: object, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= MAX_TURNS:
-        raise PratError(f"{label}: expected a positive integer within the native u32 range")
+        raise PratError(
+            f"{_naming(label, value)}: expected a positive integer within the native u32 range"
+        )
     return value
 
 
 def _boolean(value: object, label: str) -> bool:
     if not isinstance(value, bool):
-        raise PratError(f"{label}: expected a boolean")
+        raise PratError(f"{_naming(label, value)}: expected a boolean")
     return value
 
 
 def _nonnegative_number(value: object, label: str) -> float:
+    expected = f"{_naming(label, value)}: expected a finite non-negative number"
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise PratError(f"{label}: expected a finite non-negative number")
+        raise PratError(expected)
     try:
         number = float(value)
     except OverflowError:
-        raise PratError(f"{label}: expected a finite non-negative number") from None
+        raise PratError(expected) from None
     if not math.isfinite(number) or number < 0:
-        raise PratError(f"{label}: expected a finite non-negative number")
+        raise PratError(expected)
     return number
 
 
 def _notify_method(value: object, label: str) -> NotifyMethod:
     if not isinstance(value, str) or value not in NOTIFY_METHODS:
         allowed = ", ".join(NOTIFY_METHODS)
-        rejected = f"{label} {value!r}" if isinstance(value, str) else label
-        raise PratError(f"{rejected}: expected one of {allowed}")
+        suggestion = did_you_mean(value, NOTIFY_METHODS) if isinstance(value, str) else ""
+        raise PratError(f"{_naming(label, value)}: expected one of {allowed}{suggestion}")
     return value
 
 
@@ -729,7 +744,10 @@ def _max_parallel(settings: dict[str, object], step_label: str) -> int:
         return MAX_PARALLEL_LIMIT
     parallel = _bounded_integer(value, MAX_PARALLEL_LIMIT)
     if parallel is None:
-        raise PratError(f'{step_label}.max_parallel: expected an integer from 1 to 64 or "all"')
+        raise PratError(
+            f"{_naming(f'{step_label}.max_parallel', value)}: expected an integer from 1 to "
+            f'{MAX_PARALLEL_LIMIT} or "all"'
+        )
     return parallel
 
 
@@ -738,9 +756,8 @@ def _max_items(settings: dict[str, object], step_label: str) -> int:
         return WORKFLOW_EACH_ITEMS
     items = _bounded_integer(settings["max_items"], WORKFLOW_EACH_ITEMS)
     if items is None:
-        raise PratError(
-            f"{step_label}.max_items: expected an integer from 1 to {WORKFLOW_EACH_ITEMS}"
-        )
+        rejected = _naming(f"{step_label}.max_items", settings["max_items"])
+        raise PratError(f"{rejected}: expected an integer from 1 to {WORKFLOW_EACH_ITEMS}")
     return items
 
 
@@ -750,8 +767,11 @@ def _overflow(settings: dict[str, object], step_label: str) -> Literal["error", 
             return "error"
         case "truncate":
             return "truncate"
-        case _:
-            raise PratError(f'{step_label}.overflow: expected "error" or "truncate"')
+        case value:
+            raise PratError(
+                f'{_naming(f"{step_label}.overflow", value)}: expected "error" or "truncate"'
+                + _near(value, ("error", "truncate"))
+            )
 
 
 def _each_settings(settings: dict[str, object], step_label: str, no_input: bool) -> _EachSettings:
@@ -768,7 +788,10 @@ def _each_settings(settings: dict[str, object], step_label: str, no_input: bool)
         elif settings["split"] == "json":
             split = "json"
         else:
-            raise PratError(f'{step_label}.split: expected "lines" or "json"')
+            raise PratError(
+                f'{_naming(f"{step_label}.split", settings["split"])}: expected "lines" or "json"'
+                + _near(settings["split"], ("lines", "json"))
+            )
     as_parameter = _string(settings["as"], f"{step_label}.as") if "as" in settings else None
     max_parallel = _max_parallel(settings, step_label)
     max_items = _max_items(settings, step_label)
@@ -822,12 +845,16 @@ def _workflow_step(
             if item not in declared:
                 raise PratError(
                     f"{step_label}.after: {item!r} is not a step declared earlier in this workflow"
+                    + did_you_mean(item, declared)
                 )
     else:
         after = (previous[-1].name,) if previous else ()
     no_input = settings.get("input") == "none"
     if "input" in settings and not no_input:
-        raise PratError(f'{step_label}.input: expected "none"')
+        raise PratError(
+            f'{_naming(f"{step_label}.input", settings["input"])}: expected "none"'
+            + _near(settings["input"], ("none",))
+        )
     bind_table = _table(settings.get("bind", {}), f"{step_label}.bind")
     bind = {
         _string(key, f"{step_label}.bind"): _string(source, f"{step_label}.bind.{key}")
@@ -904,7 +931,10 @@ def _validate_each(
 ) -> None:
     if step.each is not None:
         if step.each not in ancestors:
-            raise PratError(f"{label}.each: {step.each!r} is not an ancestor of this step")
+            raise PratError(
+                f"{label}.each: {step.each!r} is not an ancestor of this step"
+                + did_you_mean(step.each, sorted(ancestors))
+            )
         source = next(item for item in workflow.steps if item.name == step.each)
         if source.each is not None:
             raise PratError(f"{label}.each: step {step.each!r} is itself an each step")
@@ -939,7 +969,10 @@ def _validate_workflow_step(
     ancestors = _ancestors(workflow, step)
     for parameter, source in step.bind.items():
         if source not in ancestors:
-            raise PratError(f"{label}.bind.{parameter}: {source!r} is not an ancestor of this step")
+            raise PratError(
+                f"{label}.bind.{parameter}: {source!r} is not an ancestor of this step"
+                + did_you_mean(source, sorted(ancestors))
+            )
         if parameter not in parameters:
             raise PratError(
                 f"{label}.bind.{parameter}: {step.selector!r} has no parameter {parameter!r}"
@@ -1038,7 +1071,7 @@ def _parse_file(path: Path, raw: bytes) -> Config:
         str(path),
     )
     if type(table.get("version")) is not int or table["version"] != 1:
-        raise PratError(f"{path}: version must be the integer 1")
+        raise PratError(f"{_naming(f'{path}: version', table.get('version'))}: expected 1")
     defaults = parse_options(
         _table(table.get("defaults", {}), f"{path}: defaults"),
         f"{path}: defaults",

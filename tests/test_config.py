@@ -28,7 +28,7 @@ from pratfall.config import (
 from pratfall.errors import PratError
 from pratfall.limits import CONFIG_BYTES, DEFAULT_MAX_PROMPT
 from pratfall.local_trust import digest, trust
-from pratfall.models import OptionOrigin, Options, PromptTemplate, WorkflowStep
+from pratfall.models import NOTIFY_METHODS, OptionOrigin, Options, PromptTemplate, WorkflowStep
 
 
 def write_config(tmp_path: Path, contents: str) -> Path:
@@ -676,11 +676,11 @@ native_args=["--profile", "$DATA", "--output-schema", "`literal`", "--add-dir", 
         ("version=1\n[defaults]\nmax_tokens=100", "unknown field 'max_tokens'"),
         (
             "version=1\n[defaults]\ntimeout=-1",
-            'defaults.timeout: expected a positive number, 0 or "none"',
+            'defaults.timeout -1: expected a positive number, 0 or "none"',
         ),
         (
             'version=1\n[defaults]\ntimeout="off"',
-            'defaults.timeout: expected a positive number, 0 or "none"',
+            "defaults.timeout 'off': expected a positive number, 0 or \"none\"",
         ),
         ("version=1\n[defaults]\ntimeout=true", "defaults.timeout"),
         ("version=1\n[defaults]\ntimeout=-1", "defaults.timeout"),
@@ -1534,7 +1534,7 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
         ),
         (
             '[workflows.w]\nparallel="yes"\nsteps=[{name="x",profile="a"}]\n',
-            r"workflows\.w\.parallel: expected a boolean",
+            r"workflows\.w\.parallel 'yes': expected a boolean",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",bogus=1}]\n',
@@ -1570,7 +1570,7 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",input="upstream"}]\n',
-            r"step 'x'\.input: expected \"none\"",
+            r"step 'x'\.input 'upstream': expected \"none\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",bind=1}]\n',
@@ -1616,7 +1616,7 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",split="xml"}]\n',
-            r"step 'y'\.split: expected \"lines\" or \"json\"",
+            r"step 'y'\.split 'xml': expected \"lines\" or \"json\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",split="json"}]\n',
@@ -1632,19 +1632,19 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel=0}]\n',
-            r"step 'y'\.max_parallel: expected an integer from 1 to 64 or .all.",
+            r"step 'y'\.max_parallel 0: expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel=65}]\n',
-            r"step 'y'\.max_parallel: expected an integer from 1 to 64 or .all.",
+            r"step 'y'\.max_parallel 65: expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel=true}]\n',
-            r"step 'y'\.max_parallel: expected an integer from 1 to 64 or .all.",
+            r"step 'y'\.max_parallel true: expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel=2.0}]\n',
-            r"step 'y'\.max_parallel: expected an integer from 1 to 64 or .all.",
+            r"step 'y'\.max_parallel 2\.0: expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",max_items=2}]\n',
@@ -1656,39 +1656,39 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items=0}]\n',
-            r"step 'y'\.max_items: expected an integer from 1 to 4096",
+            r"step 'y'\.max_items 0: expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items=4097}]\n',
-            r"step 'y'\.max_items: expected an integer from 1 to 4096",
+            r"step 'y'\.max_items 4097: expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items=true}]\n',
-            r"step 'y'\.max_items: expected an integer from 1 to 4096",
+            r"step 'y'\.max_items true: expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items=2.0}]\n',
-            r"step 'y'\.max_items: expected an integer from 1 to 4096",
+            r"step 'y'\.max_items 2\.0: expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items="all"}]\n',
-            r"step 'y'\.max_items: expected an integer from 1 to 4096",
+            r"step 'y'\.max_items 'all': expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",overflow="drop"}]\n',
-            r"step 'y'\.overflow: expected \"error\" or \"truncate\"",
+            r"step 'y'\.overflow 'drop': expected \"error\" or \"truncate\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",overflow=true}]\n',
-            r"step 'y'\.overflow: expected \"error\" or \"truncate\"",
+            r"step 'y'\.overflow true: expected \"error\" or \"truncate\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",overflow=1}]\n',
-            r"step 'y'\.overflow: expected \"error\" or \"truncate\"",
+            r"step 'y'\.overflow 1: expected \"error\" or \"truncate\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel="ALL"}]\n',
-            r"step 'y'\.max_parallel: expected an integer from 1 to 64 or .all.",
+            r"step 'y'\.max_parallel 'ALL': expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",input="none"}]\n',
@@ -1716,6 +1716,89 @@ def test_workflow_validation_errors(tmp_path: Path, body: str, message: str) -> 
     path = workflow_config(tmp_path, body)
     with pytest.raises(PratError, match=message):
         use_every_selector(path)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            (
+                '[workflows.w]\nsteps=[{name="review",profile="a"},'
+                '{name="y",profile="b",after=["reviw"]}]\n'
+            ),
+            (
+                "step 'y'.after: 'reviw' is not a step declared earlier in this workflow; "
+                "did you mean 'review'?"
+            ),
+        ),
+        (
+            (
+                '[workflows.w]\nsteps=[{name="review",profile="a"},'
+                '{name="y",profile="b",each="reviw",as="mode"}]\n'
+            ),
+            "step 'y'.each: 'reviw' is not an ancestor of this step; did you mean 'review'?",
+        ),
+        (
+            (
+                '[workflows.w]\nsteps=[{name="review",profile="a"},'
+                '{name="y",profile="b",bind={mode="reviw"}}]\n'
+            ),
+            "step 'y'.bind.mode: 'reviw' is not an ancestor of this step; did you mean 'review'?",
+        ),
+        (
+            (
+                '[workflows.w]\nsteps=[{name="x",profile="a"},'
+                '{name="y",profile="b",each="x",as="mode",overflow="truncat"}]\n'
+            ),
+            (
+                "step 'y'.overflow 'truncat': expected \"error\" or \"truncate\"; "
+                "did you mean 'truncate'?"
+            ),
+        ),
+        (
+            (
+                '[workflows.w]\nsteps=[{name="x",profile="a"},'
+                '{name="y",profile="b",each="x",as="mode",split="jsonl"}]\n'
+            ),
+            "step 'y'.split 'jsonl': expected \"lines\" or \"json\"; did you mean 'json'?",
+        ),
+    ],
+)
+def test_a_mistyped_workflow_value_suggests_the_near_match(
+    tmp_path: Path, body: str, message: str
+) -> None:
+    with pytest.raises(PratError) as caught:
+        use_every_selector(workflow_config(tmp_path, body))
+    assert str(caught.value).endswith(message)
+
+
+def test_a_mistyped_notify_method_names_the_value_and_suggests_the_near_match(
+    tmp_path: Path,
+) -> None:
+    path = write_config(tmp_path, 'version=1\n[defaults]\nnotify_method="osc8"\n')
+    with pytest.raises(PratError) as caught:
+        load_config(path, cwd=Path.cwd(), env=os.environ)
+    assert str(caught.value) == (
+        f"{path}: defaults.notify_method 'osc8': expected one of "
+        f"{', '.join(NOTIFY_METHODS)}; did you mean 'osc9'?"
+    )
+
+
+@pytest.mark.parametrize(
+    ("setting", "shown"),
+    [
+        ('timeout = "1h"', "timeout '1h'"),
+        ("notify = 1", "notify 1"),
+        ("notify_after = -1", "notify_after -1"),
+    ],
+)
+def test_a_rejected_config_value_is_named_before_what_is_allowed(
+    tmp_path: Path, setting: str, shown: str
+) -> None:
+    path = write_config(tmp_path, f'version=1\n[profiles.p]\nagent="codex"\n{setting}\n')
+    with pytest.raises(PratError) as caught:
+        load_config(path, cwd=Path.cwd(), env=os.environ)
+    assert str(caught.value).startswith(f"{path}: profiles.p.{shown}: expected")
 
 
 @pytest.mark.parametrize(
@@ -1873,7 +1956,7 @@ def test_parse_time_each_errors_come_before_ancestor_errors(tmp_path: Path) -> N
         '{name="y",profile="b",each="q",as="nope",input="none",max_parallel=0}]\n',
     )
     with pytest.raises(
-        PratError, match=r"step 'y'\.max_parallel: expected an integer from 1 to 64 or .all."
+        PratError, match=r"step 'y'\.max_parallel 0: expected an integer from 1 to 64 or .all."
     ):
         load_config(path, cwd=Path.cwd(), env=os.environ)
 

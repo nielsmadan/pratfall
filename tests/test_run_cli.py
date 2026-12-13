@@ -527,7 +527,7 @@ def test_invalid_local_config_fails_before_reading_prompt(
     assert main(["cx", "-", "--json"]) == 2
     result = json.loads(capsys.readouterr().out)
     assert result["error"]["code"] == "invalid_config"
-    assert ".pratfile: version must be the integer 1" in result["error"]["message"]
+    assert result["error"]["message"] == f"{tmp_path / '.pratfile'}: version 2: expected 1"
 
 
 def test_claude_native_zero_exit_provider_failure_is_normalized(
