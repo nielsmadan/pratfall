@@ -31,6 +31,8 @@ from pratfall.limits import (
 )
 from pratfall.local_trust import (
     digest,
+    expand_home,
+    home_directory,
     is_trusted,
     revoke,
     trust,
@@ -102,10 +104,10 @@ def config_path(explicit: str | Path | None = None, *, cwd: Path, env: Mapping[s
     xdg = env.get("XDG_CONFIG_HOME")
     try:
         if explicit is not None:
-            path = Path(explicit).expanduser()
+            path = expand_home(explicit, env)
         else:
-            xdg_root = Path(xdg or "").expanduser()
-            root = xdg_root if xdg_root.is_absolute() else _home(env) / ".config"
+            xdg_root = expand_home(xdg or "", env)
+            root = xdg_root if xdg_root.is_absolute() else home_directory(env) / ".config"
             path = root / "pratfall" / "config.toml"
     except RuntimeError as error:
         requested = explicit if explicit is not None else xdg
@@ -114,11 +116,6 @@ def config_path(explicit: str | Path | None = None, *, cwd: Path, env: Mapping[s
             "use an absolute path or a valid ~user path"
         ) from error
     return Path(os.path.abspath(cwd / path))
-
-
-def _home(env: Mapping[str, str]) -> Path:
-    home = env.get("HOME")
-    return Path(home) if home else Path.home()
 
 
 def _table(value: object, label: str) -> dict[str, object]:
@@ -1357,7 +1354,7 @@ def home_pratfile_advice(directory: Path, *, cwd: Path, env: Mapping[str, str]) 
 
 
 def home_relation(directory: Path, env: Mapping[str, str]) -> Literal["is", "contains"] | None:
-    home = Path(os.path.realpath(_home(env)))
+    home = Path(os.path.realpath(home_directory(env)))
     real = Path(os.path.realpath(directory))
     if real == home:
         return "is"
@@ -1365,7 +1362,7 @@ def home_relation(directory: Path, env: Mapping[str, str]) -> Literal["is", "con
 
 
 def trust_directory(directory: str | Path, *, cwd: Path, env: Mapping[str, str]) -> Path:
-    path = _trust_path(directory, cwd)
+    path = _trust_path(directory, cwd, env)
     if not path.is_dir():
         raise PratError(f"{path}: not a directory", code="invalid_arguments")
     real = Path(os.path.realpath(path))
@@ -1382,7 +1379,7 @@ def trust_directory(directory: str | Path, *, cwd: Path, env: Mapping[str, str])
 def revoke_directory(
     directory: str | Path, *, cwd: Path, env: Mapping[str, str]
 ) -> tuple[Path, bool]:
-    real = Path(os.path.realpath(_trust_path(directory, cwd)))
+    real = Path(os.path.realpath(_trust_path(directory, cwd, env)))
     if revoke(real, env):
         return real, True
     through = trusted_through(real, env)
@@ -1399,9 +1396,9 @@ def list_trusted_directories(env: Mapping[str, str]) -> tuple[tuple[Path, bool],
     return tuple((path, path.is_dir()) for path in trusted_directories(env))
 
 
-def _trust_path(directory: str | Path, cwd: Path) -> Path:
+def _trust_path(directory: str | Path, cwd: Path, env: Mapping[str, str]) -> Path:
     try:
-        return Path(os.path.abspath(cwd / Path(directory).expanduser()))
+        return Path(os.path.abspath(cwd / expand_home(directory, env)))
     except RuntimeError as error:
         raise PratError(
             f"{directory}: cannot expand user path ({error}); "

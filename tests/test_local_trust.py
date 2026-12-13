@@ -114,6 +114,11 @@ def test_store_defaults_to_local_state_unless_xdg_is_absolute(
     assert store_path(env) == tmp_path / "home" / ".local" / "state" / "pratfall" / "trusted.json"
 
 
+def test_a_tilde_state_home_expands_from_the_home_it_is_given(tmp_path: Path) -> None:
+    env = {"HOME": str(tmp_path / "envhome"), "XDG_STATE_HOME": "~/state"}
+    assert store_path(env) == tmp_path / "envhome" / "state" / "pratfall" / "trusted.json"
+
+
 @pytest.mark.parametrize(
     "contents",
     [

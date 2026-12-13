@@ -108,6 +108,15 @@ def test_tilde_xdg_expands_to_home(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert config_path(cwd=Path.cwd(), env=os.environ) == tmp_path / "xdg/pratfall/config.toml"
 
 
+def test_tilde_paths_expand_from_the_home_they_are_given(tmp_path: Path) -> None:
+    home = tmp_path / "envhome"
+    (home / "work").mkdir(parents=True)
+    env = {"HOME": str(home), "XDG_CONFIG_HOME": "~/cfg", "XDG_STATE_HOME": str(tmp_path / "s")}
+    assert config_path(cwd=tmp_path, env=env) == home / "cfg/pratfall/config.toml"
+    assert config_path("~/other.toml", cwd=tmp_path, env=env) == home / "other.toml"
+    assert trust_directory("~/work", cwd=tmp_path, env=env) == Path(os.path.realpath(home / "work"))
+
+
 def test_relative_xdg_cannot_make_a_repo_config_global(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

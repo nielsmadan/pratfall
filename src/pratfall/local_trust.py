@@ -16,12 +16,23 @@ def digest(contents: bytes) -> str:
     return hashlib.sha256(contents).hexdigest()
 
 
+def home_directory(env: Mapping[str, str]) -> Path:
+    home = env.get("HOME")
+    return Path(home) if home else Path.home()
+
+
+def expand_home(value: str | Path, env: Mapping[str, str]) -> Path:
+    text = str(value)
+    if text == "~" or text.startswith("~/"):
+        return home_directory(env) / text[2:]
+    return Path(text).expanduser()
+
+
 def store_path(env: Mapping[str, str]) -> Path:
     state = env.get("XDG_STATE_HOME", "")
-    home = env.get("HOME")
     try:
-        xdg = Path(state).expanduser()
-        root = xdg if xdg.is_absolute() else (Path(home) if home else Path.home()) / ".local/state"
+        xdg = expand_home(state, env)
+        root = xdg if xdg.is_absolute() else home_directory(env) / ".local/state"
     except RuntimeError as error:
         raise PratError(
             f"{state or 'trust store path'}: cannot expand user path ({error}); "
