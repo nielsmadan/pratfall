@@ -231,6 +231,7 @@ def test_validate_rejects_owned_native_arguments(name: str, flag: str) -> None:
     with pytest.raises(PratError, match="controlled by prat") as owned:
         adapter.validate(resolved(agent, Options(native_args=(flag,))))
     assert owned.value.code == "invalid_arguments"
+    assert str(owned.value).startswith(f"{BY_NAME[agent].label} native argument {flag!r}: ")
 
 
 @pytest.mark.parametrize(
@@ -1034,7 +1035,7 @@ _UNUSED_FIELD = '"unused":null'
 _WHOLE_JSON_DECODERS: dict[str, tuple[AdapterModule, str, str]] = {
     "claude": (
         claude,
-        "Claude",
+        "Claude Code",
         (
             '{"type":"result","subtype":"success","is_error":false,"result":"answer",'
             '"usage":{"input_tokens":1,"output_tokens":1},"unused":null}'
@@ -1061,7 +1062,7 @@ _WHOLE_JSON_DECODERS: dict[str, tuple[AdapterModule, str, str]] = {
     ),
     "grok": (
         grok,
-        "Grok",
+        "Grok Build",
         '{"text":"answer","stopReason":"end_turn","sessionId":"session","requestId":"request","unused":null}',
     ),
     "openclaw": (
@@ -1076,7 +1077,7 @@ _WHOLE_JSON_DECODERS: dict[str, tuple[AdapterModule, str, str]] = {
     ),
     "vibe": (
         vibe,
-        "Vibe",
+        "Mistral Vibe",
         (
             '[{"type":"message","role":"assistant",'
             '"content":[{"type":"text","text":"answer"}],"unused":null}]'

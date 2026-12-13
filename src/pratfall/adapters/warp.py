@@ -100,7 +100,7 @@ class _Consumer(JsonlConsumer):
         if event_type == "agent":
             text = event.get("text")
             if not isinstance(text, str):
-                self.malformed("malformed Warp agent text")
+                self.malformed("Warp agent text is malformed")
                 return None
             slot = f"answer:{len(self._texts)}"
             separator = int(bool(self._texts))

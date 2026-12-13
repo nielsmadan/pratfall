@@ -23,8 +23,8 @@ The [schema](https://github.com/Kilo-Org/kilocode/blob/main/packages/schema/src/
 and run emitter match the [OpenCode streaming contract](opencode.md): completed text parts,
 step-finish reasons, native errors, per-step token counts and native USD cost. Only root-session
 parts are emitted. Kilo and OpenCode share the bounded
-[protocol consumer](../../src/pratfall/adapters/opencode_stream.py), including its OpenCode
-protocol diagnostics. They retain separate builders and native argument allowlists.
+[protocol consumer](../../src/pratfall/adapters/opencode_stream.py); its protocol diagnostics
+name Kilo for a Kilo run. They retain separate builders and native argument allowlists.
 Native nonzero exits and error records fail even after an answer; a stop step is required for
 success. Usage snapshots replace the same step's earlier snapshot. Model metadata is not currently
 normalized, and no session ID is reported by this shared consumer.

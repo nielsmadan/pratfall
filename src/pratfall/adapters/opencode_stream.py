@@ -1,6 +1,7 @@
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import partial
 
 from pratfall.adapters.accounting import cost
 from pratfall.consumer import (
@@ -15,8 +16,6 @@ from pratfall.models import Activity, DecodedOutput, ResultError, Usage
 
 _FAILURE_REASONS = frozenset({"length", "content-filter", "error", "unknown"})
 _MESSAGELESS_ERRORS = frozenset({"MessageOutputLengthError"})
-_MALFORMED_ERROR = "OpenCode error event is malformed"
-_GENERIC_ERROR = "OpenCode reported an error"
 
 
 @dataclass
@@ -31,23 +30,26 @@ class _State:
     recognized: bool = False
 
 
-def decode(stdout: str) -> DecodedOutput:
-    return decode_with(consumer, stdout)
+def decode(stdout: str, label: str = "OpenCode") -> DecodedOutput:
+    return decode_with(partial(consumer, label=label), stdout)
 
 
-def consumer(limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> JsonlConsumer:
-    return _Consumer(limits, final_finish_optional=False)
+def consumer(
+    limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS, label: str = "OpenCode"
+) -> JsonlConsumer:
+    return _Consumer(limits, label, final_finish_optional=False)
 
 
 def unfinished_final_step_consumer(
     limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS,
 ) -> JsonlConsumer:
-    return _Consumer(limits, final_finish_optional=True)
+    return _Consumer(limits, "OpenCode", final_finish_optional=True)
 
 
 class _Consumer(JsonlConsumer):
-    def __init__(self, limits: ConsumerLimits, *, final_finish_optional: bool) -> None:
-        super().__init__("OpenCode", limits)
+    def __init__(self, limits: ConsumerLimits, label: str, *, final_finish_optional: bool) -> None:
+        super().__init__(label, limits)
+        self.label = label
         self.state = _State()
         self.final_finish_optional = final_finish_optional
 
@@ -57,8 +59,8 @@ class _Consumer(JsonlConsumer):
     def result(self) -> DecodedOutput:
         state = self.state
         output = b"\n".join(state.texts[item] for item in state.text_order).decode("utf-8")
-        usage, usage_error = _total_usage(state.usage_parts.values())
-        cost_usd, cost_error = _total_cost(state.cost_parts.values())
+        usage, usage_error = _total_usage(state.usage_parts.values(), self.label)
+        cost_usd, cost_error = _total_cost(state.cost_parts.values(), self.label)
         accounting_error = None if self.failed else usage_error or cost_error
         failure = state.provider_error or self.protocol_error or accounting_error
         if failure is not None:
@@ -69,7 +71,7 @@ class _Consumer(JsonlConsumer):
             if self.failed:
                 return DecodedOutput(output=output, usage=usage, cost_usd=cost_usd)
             suffix = "" if state.recognized else " (only unknown events were received)"
-            message = f"OpenCode stream ended without a stop finish{suffix}"
+            message = f"{self.label} stream ended without a stop finish{suffix}"
             return DecodedOutput(
                 output=output,
                 usage=usage,
@@ -115,7 +117,7 @@ def _text(consumer: _Consumer, event: dict[str, object]) -> None:
     state = consumer.state
     part = _part(event, "text")
     if part is None:
-        consumer.malformed("OpenCode text event is malformed")
+        consumer.malformed(f"{consumer.label} text event is malformed")
         return
     part_id = part.get("id")
     text = part.get("text")
@@ -126,7 +128,7 @@ def _text(consumer: _Consumer, event: dict[str, object]) -> None:
         or not isinstance(time, dict)
         or "end" not in time
     ):
-        consumer.malformed("OpenCode completed text part is malformed")
+        consumer.malformed(f"{consumer.label} completed text part is malformed")
         return
     encoded = retained_utf8(text)
     _record(consumer, part_id)
@@ -144,7 +146,7 @@ def _finish(consumer: _Consumer, event: dict[str, object]) -> None:
     part = _part(event, "step-finish")
     part_id = part.get("id") if part is not None else None
     if part is None or not isinstance(part_id, str):
-        consumer.malformed("OpenCode step_finish event is malformed")
+        consumer.malformed(f"{consumer.label} step_finish event is malformed")
         return
     _record(consumer, part_id)
     reason = part.get("reason")
@@ -156,19 +158,19 @@ def _finish(consumer: _Consumer, event: dict[str, object]) -> None:
         "error",
         "unknown",
     }:
-        consumer.malformed("OpenCode step_finish reason is malformed")
+        consumer.malformed(f"{consumer.label} step_finish reason is malformed")
     elif reason == "stop":
         state.completed = True
     elif reason == "tool-calls":
         state.completed = False
     elif reason in _FAILURE_REASONS:
-        _provider(consumer, f"OpenCode stopped with finish reason {reason!r}")
-    part_cost, cost_error = cost(part.get("cost"), "OpenCode step_finish cost")
+        _provider(consumer, f"{consumer.label} stopped with finish reason {reason!r}")
+    part_cost, cost_error = cost(part.get("cost"), f"{consumer.label} step_finish cost")
     consumer.retain.numbers(f"cost:{part_id}", (part_cost,))
     state.cost_parts[part_id] = part_cost
     if cost_error is not None:
         consumer.malformed(cost_error.message)
-    usage = _usage(part.get("tokens"))
+    usage = _usage(part.get("tokens"), consumer.label)
     if isinstance(usage, ResultError):
         consumer.malformed(usage.message)
     else:
@@ -178,7 +180,7 @@ def _finish(consumer: _Consumer, event: dict[str, object]) -> None:
 
 def _error(consumer: _Consumer, value: object) -> None:
     if not isinstance(value, dict):
-        consumer.malformed(_MALFORMED_ERROR)
+        consumer.malformed(f"{consumer.label} error event is malformed")
     elif "name" not in value and isinstance(value.get("type"), str):
         _typed_error(consumer, value)
     else:
@@ -188,9 +190,9 @@ def _error(consumer: _Consumer, value: object) -> None:
 def _typed_error(consumer: _Consumer, value: dict[str, object]) -> None:
     message = value.get("message")
     if not isinstance(message, str):
-        consumer.malformed(_MALFORMED_ERROR)
+        consumer.malformed(f"{consumer.label} error event is malformed")
         return
-    _provider(consumer, message or _GENERIC_ERROR)
+    _provider(consumer, message or f"{consumer.label} reported an error")
 
 
 def _named_error(consumer: _Consumer, value: dict[str, object]) -> None:
@@ -203,14 +205,16 @@ def _named_error(consumer: _Consumer, value: dict[str, object]) -> None:
         or (message is None and name not in _MESSAGELESS_ERRORS)
         or (message is not None and not isinstance(message, str))
     ):
-        consumer.malformed(_MALFORMED_ERROR)
+        consumer.malformed(f"{consumer.label} error event is malformed")
         return
-    _provider(consumer, name if message is None else message or _GENERIC_ERROR)
+    _provider(
+        consumer, name if message is None else message or f"{consumer.label} reported an error"
+    )
 
 
-def _usage(value: object) -> Usage | ResultError:
+def _usage(value: object, label: str) -> Usage | ResultError:
     if not isinstance(value, dict) or not isinstance(value.get("cache"), dict):
-        return ResultError("protocol_error", "OpenCode token statistics are malformed")
+        return ResultError("protocol_error", f"{label} token statistics are malformed")
     cache = value["cache"]
     sources = {
         "input": value.get("input"),
@@ -220,9 +224,9 @@ def _usage(value: object) -> Usage | ResultError:
         "reasoning": value.get("reasoning"),
     }
     if any(not _token_count(item) for item in sources.values()):
-        return ResultError("protocol_error", "OpenCode token statistics are malformed")
+        return ResultError("protocol_error", f"{label} token statistics are malformed")
     if "total" in value and not _token_count(value["total"]):
-        return ResultError("protocol_error", "OpenCode token statistics are malformed")
+        return ResultError("protocol_error", f"{label} token statistics are malformed")
     return Usage(
         input_tokens=sources["input"],
         cached_input_tokens=sources["cached"],
@@ -236,7 +240,7 @@ def _token_count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _total_usage(parts: Iterable[Usage]) -> tuple[Usage | None, ResultError | None]:
+def _total_usage(parts: Iterable[Usage], label: str) -> tuple[Usage | None, ResultError | None]:
     total: Usage | None = None
     for part in parts:
         total = _add_usage(total or Usage(), part)
@@ -248,7 +252,7 @@ def _total_usage(parts: Iterable[Usage]) -> tuple[Usage | None, ResultError | No
             total.reasoning_output_tokens,
         )
         if any(len(str(value)) > NUMERIC_BYTES for value in values):
-            return None, ResultError("protocol_error", "OpenCode aggregate usage is malformed")
+            return None, ResultError("protocol_error", f"{label} aggregate usage is malformed")
     return total, None
 
 
@@ -265,7 +269,7 @@ def _add_usage(left: Usage, right: Usage) -> Usage:
 
 
 def _total_cost(
-    parts: Iterable[int | float | None],
+    parts: Iterable[int | float | None], label: str
 ) -> tuple[int | float | None, ResultError | None]:
     total: int | float | None = None
     unknown = False
@@ -279,7 +283,7 @@ def _total_cost(
         except OverflowError:
             finite = False
         if not finite:
-            return None, ResultError("protocol_error", "OpenCode aggregate cost is malformed")
+            return None, ResultError("protocol_error", f"{label} aggregate cost is malformed")
     return (None if unknown else total), None
 
 

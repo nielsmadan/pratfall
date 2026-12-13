@@ -73,9 +73,10 @@ def validate(resolved: ResolvedProfile) -> None:
     require_model(resolved.options, "OpenClaw")
     arguments = resolved.options.native_args or ()
     validate_flags("OpenClaw", arguments, _ALLOWED, _RESERVED)
-    if _has_fallback(arguments) and resolved.options.model is None:
+    fallback = _fallback(arguments)
+    if fallback is not None and resolved.options.model is None:
         raise PratError(
-            "OpenClaw native --fallback requires an explicit model override",
+            f"OpenClaw native argument {fallback!r}: needs a model; set --model or model",
             code="invalid_arguments",
         )
 
@@ -163,9 +164,14 @@ def _accounting(
     return reported_models, cost_usd, model_error or provider_error or cost_error
 
 
-def _has_fallback(arguments: tuple[str, ...]) -> bool:
-    return any(
-        argument == "--fallback" or argument.startswith("--fallback=") for argument in arguments
+def _fallback(arguments: tuple[str, ...]) -> str | None:
+    return next(
+        (
+            argument
+            for argument in arguments
+            if argument == "--fallback" or argument.startswith("--fallback=")
+        ),
+        None,
     )
 
 

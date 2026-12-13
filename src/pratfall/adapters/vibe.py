@@ -54,30 +54,30 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
 
 
 def validate(resolved: ResolvedProfile) -> None:
-    validate_flags("Vibe", resolved.options.native_args or (), _ALLOWED, _RESERVED)
+    validate_flags("Mistral Vibe", resolved.options.native_args or (), _ALLOWED, _RESERVED)
 
 
 def decode(stdout: str) -> DecodedOutput:
-    value = parse(stdout, "Vibe")
+    value = parse(stdout, "Mistral Vibe")
     if isinstance(value, ResultError):
         return DecodedOutput(error=value)
     if not isinstance(value, list):
-        return DecodedOutput(error=_protocol("Vibe history must be a JSON array"))
+        return DecodedOutput(error=_protocol("Mistral Vibe history must be a JSON array"))
     texts = [_assistant_text(entry) for entry in value]
     error = next((text for text in texts if isinstance(text, ResultError)), None)
     output = next((text for text in reversed(texts) if isinstance(text, str) and text), "")
-    return DecodedOutput(output=output, error=error or document_error(value, "Vibe"))
+    return DecodedOutput(output=output, error=error or document_error(value, "Mistral Vibe"))
 
 
 def _assistant_text(entry: object) -> str | ResultError | None:
     if not isinstance(entry, dict) or not isinstance(entry.get("type"), str):
-        return _protocol("malformed Vibe history entry")
+        return _protocol("Mistral Vibe history entry is malformed")
     if entry["type"] in _IGNORED:
         return None
     if entry["type"] != "message":
-        return _protocol("unknown Vibe history entry type")
+        return _protocol("unknown Mistral Vibe history entry type")
     if entry.get("role") not in ("system", "user", "assistant"):
-        return _protocol("malformed Vibe message role")
+        return _protocol("Mistral Vibe message role is malformed")
     text = _content_text(entry.get("content"))
     if isinstance(text, ResultError):
         return text
@@ -86,15 +86,15 @@ def _assistant_text(entry: object) -> str | ResultError | None:
 
 def _content_text(content: object) -> str | ResultError:
     if not isinstance(content, list):
-        return _protocol("malformed Vibe message content")
+        return _protocol("Mistral Vibe message content is malformed")
     texts = []
     for block in content:
         if not isinstance(block, dict) or block.get("type") not in ("text", "image", "resource"):
-            return _protocol("malformed Vibe content block")
+            return _protocol("Mistral Vibe content block is malformed")
         if block["type"] == "text":
             text = block.get("text")
             if not isinstance(text, str):
-                return _protocol("malformed Vibe text block")
+                return _protocol("Mistral Vibe text block is malformed")
             try:
                 text.encode("utf-8")
             except UnicodeEncodeError:

@@ -1111,7 +1111,7 @@ def test_qwen_reported_model_with_an_unpaired_surrogate_reports_protocol_error()
             },
         },
     )
-    message = "Qwen assistant model is malformed"
+    message = "Qwen Code assistant model is malformed"
     assert _retained(incremental) == (len(message.encode()), 0)
     decoded = incremental.finish()
     assert decoded.error == ResultError("protocol_error", message)

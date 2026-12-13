@@ -74,8 +74,8 @@ def validate(resolved: ResolvedProfile) -> None:
 
 
 def decode(stdout: str) -> DecodedOutput:
-    return decode_stream(stdout)
+    return decode_stream(stdout, "Kilo")
 
 
 def consumer(limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> JsonlConsumer:
-    return stream_consumer(limits)
+    return stream_consumer(limits, "Kilo")

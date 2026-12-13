@@ -80,7 +80,7 @@ def decode(stdout: str) -> DecodedOutput:
             return DecodedOutput(error=ResultError("provider_error", stdout.strip()))
         return DecodedOutput(error=value)
     if not isinstance(value, dict):
-        return DecodedOutput(error=_protocol("Goose result must be an object"))
+        return DecodedOutput(error=_protocol("Goose result must be a JSON object"))
     messages, metadata = value.get("messages"), value.get("metadata")
     if not isinstance(messages, list) or not isinstance(metadata, dict):
         return DecodedOutput(error=_protocol("Goose messages or metadata are malformed"))

@@ -63,7 +63,10 @@ def test_openclaw_serializes_native_timeout_as_ceiling_plain_integer(
 
 
 def test_openclaw_explicit_fallback_requires_model() -> None:
-    with pytest.raises(PratError, match="fallback requires an explicit model"):
+    with pytest.raises(
+        PratError,
+        match=r"^OpenClaw native argument '--fallback': needs a model; set --model or model$",
+    ):
         openclaw.validate(
             resolved("openclaw", Options(native_args=("--fallback", "provider/backup")))
         )

@@ -749,7 +749,9 @@ def test_config_validation_checks_openclaw_fallback_model_dependency(
     result = json.loads(capsys.readouterr().out)
     assert result["error"]["code"] == "invalid_arguments"
     assert "profiles.bad.native_args" in result["error"]["message"]
-    assert "fallback requires an explicit model" in result["error"]["message"]
+    assert result["error"]["message"].endswith(
+        "OpenClaw native argument '--fallback': needs a model; set --model or model"
+    )
 
 
 def test_stdin_prompt_is_read_once_as_utf8(
@@ -1084,7 +1086,11 @@ def test_prompt_source_conflicts_are_normalized_without_opening_input(
     [
         ("codex", ["--cwd=missing"], "--cwd: not a directory: "),
         ("codex", ["--", "--model", "x"], "this option is controlled by prat"),
-        ("openclaw", ["--", "--fallback", "x"], "requires an explicit model override"),
+        (
+            "openclaw",
+            ["--", "--fallback", "x"],
+            "'--fallback': needs a model; set --model or model",
+        ),
     ],
 )
 def test_invalid_run_options_are_rejected_before_reading_stdin(

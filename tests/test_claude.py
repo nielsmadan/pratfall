@@ -202,7 +202,9 @@ def test_claude_malformed_envelope_preserves_valid_accounting(
     decoded = claude.decode(json.dumps(value))
     assert decoded.reported_models == ("model-a", "model-b")
     assert decoded.cost_usd == 1.25
-    assert decoded.error == ResultError("protocol_error", "Claude result envelope is malformed")
+    assert decoded.error == ResultError(
+        "protocol_error", "Claude Code result envelope is malformed"
+    )
 
 
 def test_claude_rejects_huge_cost_without_numeric_conversion_failure() -> None:
@@ -269,7 +271,7 @@ def test_claude_schema_missing_answer_preserves_partial_text_and_accounting() ->
     assert not decoded.structured_output_present
     assert decoded.usage == Usage(input_tokens=7, output_tokens=9)
     assert decoded.error == ResultError(
-        "protocol_error", "Claude success is missing structured_output"
+        "protocol_error", "Claude Code success is missing structured_output"
     )
 
 

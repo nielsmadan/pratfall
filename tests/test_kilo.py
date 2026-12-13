@@ -10,7 +10,7 @@ from adapter_helpers import opencode_usage, resolved
 from pratfall.adapters import kilo
 from pratfall.cli import main
 from pratfall.errors import PratError
-from pratfall.models import Options, Usage
+from pratfall.models import Options, ResultError, Usage
 from pratfall.output import normalize
 from pratfall.runner import raw_stdout, run
 
@@ -74,6 +74,15 @@ def test_kilo_shared_stream_contract_retains_native_usage() -> None:
     assert decoded.error is None
     assert decoded.cost_usd == 0.5
     assert decoded.usage == Usage(10, 3, 1, 4, 2)
+
+
+def test_kilo_protocol_errors_name_kilo() -> None:
+    text = {"type": "text", "part": {"type": "text", "id": "1", "text": "ok", "time": {"end": 1}}}
+    decoded = kilo.decode(json.dumps(text) + "\n")
+    assert decoded.output == "ok"
+    assert decoded.error == ResultError("protocol_error", "Kilo stream ended without a stop finish")
+    malformed = kilo.decode(json.dumps({"type": "text", "part": {"type": "text"}}) + "\n")
+    assert malformed.error == ResultError("protocol_error", "Kilo completed text part is malformed")
 
 
 def test_kilo_independent_native_contract(
