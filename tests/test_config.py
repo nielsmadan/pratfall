@@ -1527,7 +1527,7 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
     [
         ("[workflows.w]\n", r"workflows\.w\.steps: expected a nonempty array of step tables"),
         ("[workflows.w]\nsteps=[]\n", r"workflows\.w\.steps: expected a nonempty array"),
-        ("[workflows.w]\nsteps=[1]\n", r"workflow 'w'\.steps\[0\]: expected a TOML table"),
+        ("[workflows.w]\nsteps=[1]\n", r"workflows\.w\.steps\[0\]: expected a TOML table"),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"}]\nextra=1\n',
             r"workflows\.w: unknown field 'extra'",
@@ -1538,7 +1538,7 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",bogus=1}]\n',
-            r"workflow 'w' step 'x': unknown field 'bogus'",
+            r"workflows\.w\.steps\[0\]: unknown field 'bogus'",
         ),
         (
             '[workflows.w]\nsteps=[{profile="a"}]\n',
@@ -1546,169 +1546,169 @@ def test_workflow_default_after_is_the_previous_step(tmp_path: Path) -> None:
         ),
         (
             '[workflows.w]\nsteps=[{name="x"}]\n',
-            r"workflow 'w' step 'x'\.profile: expected a nonempty string",
+            r"workflows\.w\.steps\[0\]\.profile: expected a nonempty string",
         ),
         (
             '[workflows.w]\nsteps=[{name="1x",profile="a"}]\n',
-            r"workflow 'w' step '1x': use letters, digits, underscores or hyphens in step names",
+            r"workflows\.w\.steps\[0\]\.name '1x': use letters, digits, underscores or hyphens in step names",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="x",profile="a"}]\n',
-            r"workflow 'w' step 'x': duplicate step name",
+            r"workflows\.w\.steps\[1\]\.name 'x': duplicate step name",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",after=["y"]},{name="y",profile="a"}]\n',
-            r"step 'x'\.after: 'y' is not a step declared earlier in this workflow",
+            r"workflows\.w\.steps\[0\]\.after: 'y' is not a step declared earlier in this workflow",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="a",after=["x","x"]}]\n',
-            r"step 'y'\.after: duplicate step names",
+            r"workflows\.w\.steps\[1\]\.after: duplicate step names",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",after="y"}]\n',
-            r"step 'x'\.after: expected an array of strings",
+            r"workflows\.w\.steps\[0\]\.after: expected an array of strings",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",input="upstream"}]\n',
-            r"step 'x'\.input 'upstream': expected \"none\"",
+            r"workflows\.w\.steps\[0\]\.input 'upstream': expected \"none\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",bind=1}]\n',
-            r"step 'x'\.bind: expected a TOML table",
+            r"workflows\.w\.steps\[0\]\.bind: expected a TOML table",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a",bind={mode=1}}]\n',
-            r"step 'x'\.bind\.mode: expected a nonempty string",
+            r"workflows\.w\.steps\[0\]\.bind\.mode: expected a nonempty string",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="nope"}]\n',
-            r"step 'x'\.profile: unknown selector 'nope'",
+            r"workflows\.w\.steps\[0\]\.profile: unknown selector 'nope'",
         ),
         (
             (
                 '[workflows.w]\nsteps=[{name="x",profile="a"}]\n'
                 '[workflows.v]\nsteps=[{name="y",profile="w"}]\n'
             ),
-            r"workflow 'v' step 'y'\.profile: 'w' is a workflow, not a profile or agent",
+            r"workflows\.v\.steps\[0\]\.profile: 'w' is a workflow, not a profile or agent",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",bind={mode="z"}}]\n',
-            r"step 'y'\.bind\.mode: 'z' is not an ancestor of this step",
+            r"workflows\.w\.steps\[1\]\.bind\.mode: 'z' is not an ancestor of this step",
         ),
         (
             (
                 '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="a",after=[]},'
                 '{name="z",profile="b",after=["y"],bind={mode="x"}}]\n'
             ),
-            r"step 'z'\.bind\.mode: 'x' is not an ancestor of this step",
+            r"workflows\.w\.steps\[2\]\.bind\.mode: 'x' is not an ancestor of this step",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",bind={nope="x"}}]\n',
-            r"step 'y'\.bind\.nope: 'b' has no parameter 'nope'",
+            r"workflows\.w\.steps\[1\]\.bind\.nope: 'b' has no parameter 'nope'",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="bare",input="none"}]\n',
-            r"step 'y': 'bare' has no prompt and input is \"none\", so the step can never receive",
+            r"workflows\.w\.steps\[1\]: 'bare' has no prompt and input is \"none\", so the step can never receive",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="cx",input="none"}]\n',
-            r"step 'x': 'cx' has no prompt and input is \"none\"",
+            r"workflows\.w\.steps\[0\]: 'cx' has no prompt and input is \"none\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",split="xml"}]\n',
-            r"step 'y'\.split 'xml': expected \"lines\" or \"json\"",
+            r"workflows\.w\.steps\[1\]\.split 'xml': expected \"lines\" or \"json\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",split="json"}]\n',
-            r"step 'y'\.split: only valid together with each",
+            r"workflows\.w\.steps\[1\]\.split: only valid together with each",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",as="mode"}]\n',
-            r"step 'y'\.as: only valid together with each",
+            r"workflows\.w\.steps\[1\]\.as: only valid together with each",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",max_parallel=2}]\n',
-            r"step 'y'\.max_parallel: only valid together with each",
+            r"workflows\.w\.steps\[1\]\.max_parallel: only valid together with each",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel=0}]\n',
-            r"step 'y'\.max_parallel 0: expected an integer from 1 to 64 or .all.",
+            r"workflows\.w\.steps\[1\]\.max_parallel 0: expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel=65}]\n',
-            r"step 'y'\.max_parallel 65: expected an integer from 1 to 64 or .all.",
+            r"workflows\.w\.steps\[1\]\.max_parallel 65: expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel=true}]\n',
-            r"step 'y'\.max_parallel true: expected an integer from 1 to 64 or .all.",
+            r"workflows\.w\.steps\[1\]\.max_parallel true: expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel=2.0}]\n',
-            r"step 'y'\.max_parallel 2\.0: expected an integer from 1 to 64 or .all.",
+            r"workflows\.w\.steps\[1\]\.max_parallel 2\.0: expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",max_items=2}]\n',
-            r"step 'y'\.max_items: only valid together with each",
+            r"workflows\.w\.steps\[1\]\.max_items: only valid together with each",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",overflow="truncate"}]\n',
-            r"step 'y'\.overflow: only valid together with each",
+            r"workflows\.w\.steps\[1\]\.overflow: only valid together with each",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items=0}]\n',
-            r"step 'y'\.max_items 0: expected an integer from 1 to 4096",
+            r"workflows\.w\.steps\[1\]\.max_items 0: expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items=4097}]\n',
-            r"step 'y'\.max_items 4097: expected an integer from 1 to 4096",
+            r"workflows\.w\.steps\[1\]\.max_items 4097: expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items=true}]\n',
-            r"step 'y'\.max_items true: expected an integer from 1 to 4096",
+            r"workflows\.w\.steps\[1\]\.max_items true: expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items=2.0}]\n',
-            r"step 'y'\.max_items 2\.0: expected an integer from 1 to 4096",
+            r"workflows\.w\.steps\[1\]\.max_items 2\.0: expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_items="all"}]\n',
-            r"step 'y'\.max_items 'all': expected an integer from 1 to 4096",
+            r"workflows\.w\.steps\[1\]\.max_items 'all': expected an integer from 1 to 4096",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",overflow="drop"}]\n',
-            r"step 'y'\.overflow 'drop': expected \"error\" or \"truncate\"",
+            r"workflows\.w\.steps\[1\]\.overflow 'drop': expected \"error\" or \"truncate\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",overflow=true}]\n',
-            r"step 'y'\.overflow true: expected \"error\" or \"truncate\"",
+            r"workflows\.w\.steps\[1\]\.overflow true: expected \"error\" or \"truncate\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",overflow=1}]\n',
-            r"step 'y'\.overflow 1: expected \"error\" or \"truncate\"",
+            r"workflows\.w\.steps\[1\]\.overflow 1: expected \"error\" or \"truncate\"",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",max_parallel="ALL"}]\n',
-            r"step 'y'\.max_parallel 'ALL': expected an integer from 1 to 64 or .all.",
+            r"workflows\.w\.steps\[1\]\.max_parallel 'ALL': expected an integer from 1 to 64 or .all.",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",input="none"}]\n',
-            r"step 'y'\.input: \"none\" needs as when each is set",
+            r"workflows\.w\.steps\[1\]\.input: \"none\" needs as when each is set",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="q"}]\n',
-            r"step 'y'\.each: 'q' is not an ancestor of this step",
+            r"workflows\.w\.steps\[1\]\.each: 'q' is not an ancestor of this step",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",as="nope"}]\n',
-            r"step 'y'\.as: 'b' has no parameter 'nope'",
+            r"workflows\.w\.steps\[1\]\.as: 'b' has no parameter 'nope'",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x",as="mode",bind={mode="x"}}]\n',
-            r"step 'y'\.as: 'mode' is also bound in bind",
+            r"workflows\.w\.steps\[1\]\.as: 'mode' is also bound in bind",
         ),
         (
             '[workflows.w]\nsteps=[{name="x",profile="a"},{name="y",profile="b",each="x"},{name="z",profile="b",each="y"}]\n',
-            r"step 'z'\.each: step 'y' is itself an each step",
+            r"workflows\.w\.steps\[2\]\.each: step 'y' is itself an each step",
         ),
     ],
 )
@@ -1727,7 +1727,7 @@ def test_workflow_validation_errors(tmp_path: Path, body: str, message: str) -> 
                 '{name="y",profile="b",after=["reviw"]}]\n'
             ),
             (
-                "step 'y'.after: 'reviw' is not a step declared earlier in this workflow; "
+                "workflows.w.steps[1].after: 'reviw' is not a step declared earlier in this workflow; "
                 "did you mean 'review'?"
             ),
         ),
@@ -1736,14 +1736,14 @@ def test_workflow_validation_errors(tmp_path: Path, body: str, message: str) -> 
                 '[workflows.w]\nsteps=[{name="review",profile="a"},'
                 '{name="y",profile="b",each="reviw",as="mode"}]\n'
             ),
-            "step 'y'.each: 'reviw' is not an ancestor of this step; did you mean 'review'?",
+            "workflows.w.steps[1].each: 'reviw' is not an ancestor of this step; did you mean 'review'?",
         ),
         (
             (
                 '[workflows.w]\nsteps=[{name="review",profile="a"},'
                 '{name="y",profile="b",bind={mode="reviw"}}]\n'
             ),
-            "step 'y'.bind.mode: 'reviw' is not an ancestor of this step; did you mean 'review'?",
+            "workflows.w.steps[1].bind.mode: 'reviw' is not an ancestor of this step; did you mean 'review'?",
         ),
         (
             (
@@ -1751,7 +1751,7 @@ def test_workflow_validation_errors(tmp_path: Path, body: str, message: str) -> 
                 '{name="y",profile="b",each="x",as="mode",overflow="truncat"}]\n'
             ),
             (
-                "step 'y'.overflow 'truncat': expected \"error\" or \"truncate\"; "
+                'workflows.w.steps[1].overflow \'truncat\': expected "error" or "truncate"; '
                 "did you mean 'truncate'?"
             ),
         ),
@@ -1760,7 +1760,7 @@ def test_workflow_validation_errors(tmp_path: Path, body: str, message: str) -> 
                 '[workflows.w]\nsteps=[{name="x",profile="a"},'
                 '{name="y",profile="b",each="x",as="mode",split="jsonl"}]\n'
             ),
-            "step 'y'.split 'jsonl': expected \"lines\" or \"json\"; did you mean 'json'?",
+            "workflows.w.steps[1].split 'jsonl': expected \"lines\" or \"json\"; did you mean 'json'?",
         ),
     ],
 )
@@ -1956,7 +1956,8 @@ def test_parse_time_each_errors_come_before_ancestor_errors(tmp_path: Path) -> N
         '{name="y",profile="b",each="q",as="nope",input="none",max_parallel=0}]\n',
     )
     with pytest.raises(
-        PratError, match=r"step 'y'\.max_parallel 0: expected an integer from 1 to 64 or .all."
+        PratError,
+        match=r"workflows\.w\.steps\[1\]\.max_parallel 0: expected an integer from 1 to 64 or .all.",
     ):
         load_config(path, cwd=Path.cwd(), env=os.environ)
 
@@ -2050,7 +2051,7 @@ def test_local_workflow_replaces_global_and_checks_global_profiles(
         ),
         (
             'version=1\n[workflows.w]\nsteps=[{name="a", profile="if"}]',
-            "step 'a'.profile: agent 'if' was removed in 1.2.0; run 'prat list agents' to list choices",
+            "workflows.w.steps[0].profile: agent 'if' was removed in 1.2.0; run 'prat list agents' to list choices",
         ),
         (
             'version=1\n[defaults]\nnotify_method="osc8"',

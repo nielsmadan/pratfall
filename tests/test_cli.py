@@ -2427,7 +2427,7 @@ def test_config_validate_reports_workflow_errors(
         'version=1\n[workflows.w]\nsteps=[{name="x",profile="nope"}]\n', encoding="utf-8"
     )
     assert main(["config", "validate", "--config", str(path)]) != 0
-    assert "workflow 'w' step 'x'.profile: unknown selector 'nope'" in capsys.readouterr().err
+    assert "workflows.w.steps[0].profile: unknown selector 'nope'" in capsys.readouterr().err
 
 
 def test_doctor_inventory_reports_paths_from_the_given_lookup() -> None:
@@ -3515,7 +3515,7 @@ def test_a_broken_profile_leaves_other_commands_running(
         (
             "ghost",
             (
-                "{config}: workflow 'ghost' step 'a'.profile: unknown selector 'nope'; "
+                "{config}: workflows.ghost.steps[0].profile: unknown selector 'nope'; "
                 "run 'prat list' to list choices"
             ),
         ),
@@ -3545,7 +3545,7 @@ def test_a_broken_profile_fails_the_run_that_uses_it(
 
 @pytest.mark.parametrize(
     ("selector", "problem"),
-    [("bad", "profiles.bad."), ("orphan", "profiles.orphan."), ("ghost", "workflow 'ghost'")],
+    [("bad", "profiles.bad."), ("orphan", "profiles.orphan."), ("ghost", "workflows.ghost.")],
 )
 def test_help_for_a_broken_profile_or_workflow_reports_its_problem(
     broken_config: Path, capsys: pytest.CaptureFixture[str], selector: str, problem: str
@@ -3570,7 +3570,7 @@ def test_config_validate_reports_every_problem_in_file_order(
         ),
         f"{broken_config}: profiles.fastgem.fast: Gemini does not support a fast-mode override",
         (
-            f"{broken_config}: workflow 'ghost' step 'a'.profile: unknown selector 'nope'; "
+            f"{broken_config}: workflows.ghost.steps[0].profile: unknown selector 'nope'; "
             "run 'prat list' to list choices"
         ),
     ]

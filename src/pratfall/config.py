@@ -808,7 +808,7 @@ def _workflow_step(
 ) -> WorkflowStep:
     settings = _table(value, f"{label}.steps[{index}]")
     name = _string(settings.get("name"), f"{label}.steps[{index}].name")
-    step_label = f"{label} step {name!r}"
+    step_label = f"{label}.steps[{index}]"
     _known_keys(
         settings,
         frozenset(
@@ -829,9 +829,11 @@ def _workflow_step(
         step_label,
     )
     if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", name) is None:
-        raise PratError(f"{step_label}: use letters, digits, underscores or hyphens in step names")
+        raise PratError(
+            f"{step_label}.name {name!r}: use letters, digits, underscores or hyphens in step names"
+        )
     if any(step.name == name for step in previous):
-        raise PratError(f"{step_label}: duplicate step name")
+        raise PratError(f"{step_label}.name {name!r}: duplicate step name")
     selector = _string(settings.get("profile"), f"{step_label}.profile")
     declared = {step.name for step in previous}
     if "after" in settings:
@@ -893,7 +895,7 @@ def _workflows(table: dict[str, object], path: Path) -> dict[str, Workflow]:
             raise PratError(f"{label}.steps: expected a nonempty array of step tables")
         steps: tuple[WorkflowStep, ...] = ()
         for index, raw in enumerate(raw_steps):
-            steps = (*steps, _workflow_step(raw, f"{path}: workflow {name!r}", index, steps))
+            steps = (*steps, _workflow_step(raw, label, index, steps))
         workflows[name] = Workflow(
             steps=steps,
             source=path,
@@ -993,8 +995,8 @@ def _workflow_problem(config: Config, name: str, workflow: Workflow) -> str | No
             "choose a different workflow name"
         )
     try:
-        for step in workflow.steps:
-            label = f"{workflow.source}: workflow {name!r} step {step.name!r}"
+        for index, step in enumerate(workflow.steps):
+            label = f"{workflow.source}: workflows.{name}.steps[{index}]"
             _validate_workflow_step(config, workflow, step, label)
     except PratError as error:
         return str(error)
