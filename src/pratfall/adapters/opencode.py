@@ -146,13 +146,13 @@ def validate_v2(resolved: ResolvedProfile) -> None:
         return
     if model is None:
         raise PratError(
-            "OpenCode 2 selects effort as a model variant; set a model as well",
+            "OpenCode 2 selects effort as a model variant; set --model or model",
             code="invalid_arguments",
             option="effort",
         )
     if "#" in model:
         raise PratError(
-            "OpenCode 2 model already names a #variant; remove it or the effort",
+            f"OpenCode 2 model {model!r} already names a #variant; remove it or the effort",
             code="invalid_arguments",
             option="effort",
         )

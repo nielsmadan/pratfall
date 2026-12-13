@@ -161,12 +161,12 @@ def _fail(agent: str, argument: str, reason: str) -> NoReturn:
     raise PratError(f"{agent} native argument {argument!r}: {reason}", code="invalid_arguments")
 
 
-def validate_directory_values(paths: tuple[str, ...]) -> None:
+def validate_directory_values(agent: str, paths: tuple[str, ...]) -> None:
     for value in paths:
         if "," in value or value != value.strip(_ECMASCRIPT_TRIM_CHARACTERS):
             raise PratError(
                 f"directory path {value!r} cannot contain commas or surrounding whitespace "
-                "with this agent",
+                f"with {agent}",
                 code="invalid_arguments",
                 option="add_dirs",
             )

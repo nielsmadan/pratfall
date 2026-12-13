@@ -22,6 +22,7 @@ from adapter_helpers import DURATION, timeless
 from pratfall import cli as cli_module
 from pratfall import runner as runner_module
 from pratfall.adapters.registry import ADAPTERS
+from pratfall.catalog import BY_SELECTOR
 from pratfall.cli import dispatch as dispatch_module
 from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
@@ -4370,6 +4371,7 @@ def test_extra_directories_reject_native_path_rewriting_before_input(
     assert error["code"] == "invalid_arguments"
     assert error["message"].startswith("--add-dir: ")
     assert "commas or surrounding whitespace" in error["message"]
+    assert error["message"].endswith(f" with {BY_SELECTOR[agent].label}")
 
 
 @pytest.mark.parametrize("agent", ["gemini", "qwen"])

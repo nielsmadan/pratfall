@@ -1095,7 +1095,7 @@ _WHOLE_JSON_DOCUMENT_GUARDS: tuple[tuple[str, Callable[[], str], Code, str], ...
         "oversized-document",
         lambda: "a" * (STDOUT_BYTES + 1),
         "stdout_limit_exceeded",
-        "{label} JSON exceeds 8 MiB",
+        f"{{label}} JSON exceeds {STDOUT_BYTES} bytes",
     ),
 )
 _WHOLE_JSON_FIELD_GUARDS: tuple[tuple[str, str, str, Code, str], ...] = (

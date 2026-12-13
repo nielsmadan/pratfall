@@ -278,5 +278,5 @@ def get_agent(selector: str) -> AgentSpec:
         raise PratError(
             removed_agent(selector)
             or f"unknown agent {selector!r}"
-            + did_you_mean(selector, BY_SELECTOR, "run 'prat list agents' to list agents")
+            + did_you_mean(selector, BY_SELECTOR, "run 'prat list agents' to list choices")
         ) from None

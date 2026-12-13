@@ -132,8 +132,14 @@ def test_opencode_two_passes_model_without_effort_unchanged(
 @pytest.mark.parametrize(
     ("options", "message"),
     [
-        (Options(effort="high"), "set a model as well"),
-        (Options(model="provider/model#max", effort="high"), "already names a #variant"),
+        (
+            Options(effort="high"),
+            "^OpenCode 2 selects effort as a model variant; set --model or model$",
+        ),
+        (
+            Options(model="provider/model#max", effort="high"),
+            "^OpenCode 2 model 'provider/model#max' already names a #variant; remove it or the effort$",
+        ),
     ],
 )
 def test_opencode_two_rejects_effort_it_cannot_express(options: Options, message: str) -> None:

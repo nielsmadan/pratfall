@@ -11,7 +11,7 @@ def parse(stdout: str, agent: str) -> object:
     except UnicodeEncodeError:
         return encoding_error()
     if size > STDOUT_BYTES:
-        return ResultError("stdout_limit_exceeded", f"{agent} JSON exceeds 8 MiB")
+        return ResultError("stdout_limit_exceeded", f"{agent} JSON exceeds {STDOUT_BYTES} bytes")
     try:
         return json.loads(
             stdout, parse_int=_integer, parse_float=_number, object_pairs_hook=_object

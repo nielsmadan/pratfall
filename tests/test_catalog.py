@@ -49,6 +49,12 @@ def test_agent_names_and_aliases_resolve(name: str, aliases: tuple[str, ...]) ->
         assert get_agent(alias) == agent
 
 
+def test_an_unknown_agent_with_no_near_match_points_to_the_list_of_choices() -> None:
+    with pytest.raises(PratError) as caught:
+        get_agent("zzzz")
+    assert str(caught.value) == "unknown agent 'zzzz'; run 'prat list agents' to list choices"
+
+
 def test_registry_has_completed_agents_and_unique_selectors() -> None:
     assert len(AGENTS) == 24
     assert set(ADAPTERS) == set(BY_NAME)

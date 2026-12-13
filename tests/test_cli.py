@@ -3441,7 +3441,7 @@ def test_config_validate_notes_an_opencode_profile_that_opencode_2_would_refuse(
     )
     note = (
         f"OpenCode 2 would refuse profile 'open': {path}: profiles.open.effort: OpenCode 2 "
-        "selects effort as a model variant; set a model as well"
+        "selects effort as a model variant; set --model or model"
     )
     assert main(["config", "validate"]) == 0
     assert capsys.readouterr().err == f"prat: note: {note}\n"

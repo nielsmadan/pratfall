@@ -108,7 +108,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
 
 
 def validate(resolved: ResolvedProfile) -> None:
-    validate_directory_values(resolved.options.add_dirs or ())
+    validate_directory_values(resolved.agent.label, resolved.options.add_dirs or ())
     reserved = dict(_RESERVED) | (
         {
             "--include-directories": _ALLOWED["--include-directories"],

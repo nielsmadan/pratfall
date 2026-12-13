@@ -11,11 +11,11 @@ from pratfall.errors import did_you_mean
     ("value", "otherwise", "expected"),
     [
         ("clade", "", "; did you mean 'claude'?"),
-        ("clade", "run 'prat list agents' to list agents", "; did you mean 'claude'?"),
+        ("clade", "run 'prat list agents' to list choices", "; did you mean 'claude'?"),
         (
             "zzzz",
-            "run 'prat list agents' to list agents",
-            "; run 'prat list agents' to list agents",
+            "run 'prat list agents' to list choices",
+            "; run 'prat list agents' to list choices",
         ),
         ("zzzz", "", ""),
     ],
