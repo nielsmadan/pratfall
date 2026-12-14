@@ -498,9 +498,9 @@ Input-signal checks wait for handler readiness through a harness-only bootstrap;
 observe stderr while the native fake still waits for release. Fixed startup sleeps and observations
 made after emergency cleanup cannot establish these properties.
 Editor timing tests wait for editor readiness, hold the editor open beyond the agent timeout, and
-leave enough agent startup time for a busy host. Editor PTY subprocesses are not instrumented by
-the current `just coverage` run; assess their behavioral assertions separately from the reported
-module coverage.
+leave enough agent startup time for a busy host. `just coverage` also measures Python
+subprocesses (`patch = ["subprocess"]` in pyproject.toml), so editor PTY children and CLI runs
+count toward module coverage.
 
 OpenCode and Kilo import their common JSONL protocol from `adapters/opencode_stream.py`, while
 keeping native argument validation and invocation construction separate. Kilo sets only its child

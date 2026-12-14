@@ -133,7 +133,7 @@ uninstall:
     @uv tool uninstall pratfall
 
 clean:
-    @rm -rf dist build .pytest_cache htmlcov .coverage coverage.xml
+    @rm -rf dist build .pytest_cache htmlcov .coverage .coverage.* coverage.xml
 
 # Run the demo's commands with real agents and save their output to demo/takes
 demo-record:
