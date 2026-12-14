@@ -61,11 +61,14 @@ In `~/.bashrc`:
 eval "$(prat completion bash)"
 ```
 
-In `~/.config/fish/config.fish`:
+For fish, write the script to fish's completions folder once; fish loads it when you first
+complete `prat`:
 
 ```fish
-prat completion fish | source
+prat completion fish > ~/.config/fish/completions/prat.fish
 ```
+
+Run it again after upgrading Prat.
 
 Without an argument, `prat completion` picks the shell from `$SHELL` and falls back to bash. Only
 bash, fish and zsh are supported, and the command rejects `--json`.

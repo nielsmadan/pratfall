@@ -48,8 +48,8 @@ You need at least one installed, authenticated agent CLI. See
 [getting started](docs/user/getting-started.md) for pinning a release or running from a checkout.
 
 Homebrew installs tab completion for bash, zsh and fish. With uv, add
-`eval "$(prat completion zsh)"`, `eval "$(prat completion bash)"` or
-`prat completion fish | source` to your shell rc file; see
+`eval "$(prat completion zsh)"` or `eval "$(prat completion bash)"` to your shell rc file, or
+write `prat completion fish > ~/.config/fish/completions/prat.fish`; see
 [shell completion](docs/user/getting-started.md#enable-shell-completion).
 
 ## Agents

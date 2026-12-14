@@ -75,7 +75,10 @@ _COMMAND_EXAMPLES: Mapping[tuple[str, ...], tuple[str, ...]] = MappingProxyType(
         ("config", "init"): ("prat config init --local", "prat config init --config ./team.toml"),
         ("config", "validate"): ("prat config validate --config .pratfile",),
         ("trust",): ("prat trust ~/src/team-repo",),
-        ("completion",): ('eval "$(prat completion zsh)"', "prat completion fish | source"),
+        ("completion",): (
+            'eval "$(prat completion zsh)"',
+            "prat completion fish > ~/.config/fish/completions/prat.fish",
+        ),
         ("help",): ("prat help cc",),
         ("version",): ("prat version --json",),
     }

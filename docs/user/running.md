@@ -75,7 +75,9 @@ set in `[defaults]` or a profile (see [profiles](profiles.md#create-a-profile)).
 accidental input such as a binary or a wrong file; the agent enforces its own context window.
 Agents that read the prompt from stdin use `max_prompt` as is. Gemini, Copilot, Cursor, Kiro, Kimi
 Code, Warp, Devin, and Grok receive it as a command argument and use the smaller of `max_prompt` and
-1 MiB (1,048,576 bytes); the operating system's argument-size limit may be lower still.
+1 MiB (1,048,576 bytes); the operating system's argument-size limit may be lower still. A prompt
+in an argument, context files and templates included, is visible to other local processes through
+the process list (`ps`); keep secrets out of prompts sent to these agents.
 `prat help NAME` and `--dry-run` show `max_prompt` and where it was set. An oversized prompt fails
 before launch with its size and the limit: `prompt is 5242880 bytes; the limit is 4194304 (4 MiB);
 raise max_prompt to send more`, or, where the argument limit applies, `prompt is 1100001 bytes; the
@@ -613,8 +615,9 @@ filesystem semantics. Shell syntax and variables in instruction text are literal
 Only the selected winning file is read; see [override rules](profiles.md#appended-instructions).
 `--dry-run` reads and validates it and displays the native argument containing its contents.
 
-All four adapters pass the prepared content in native argv. Operating-system argument-size
-limits can be lower than Prat's input limit, including when using `--instructions-file`.
+All four adapters pass the prepared content in native argv, so other local processes can read
+it through the process list (`ps`), including the contents of `--instructions-file`.
+Operating-system argument-size limits can be lower than Prat's input limit.
 The append flags in existing Claude/Qwen `native_args` remain available when neither public
 instruction form is active; combining them with public instructions is an error.
 

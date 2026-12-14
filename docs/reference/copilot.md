@@ -24,8 +24,9 @@ The published 1.0.97 CLI source confirms that its own terminal event is `type: r
 deduplicates deltas and full messages by message ID, and excludes messages with subagent markers.
 A root `session.error` of type `model_call` is recoverable; other root session errors and native
 terminal policy warnings are failures. Child errors and warnings do not fail the root run. The terminal summary has credits, durations, and code-change counts
-but no tokens, so normalized usage is null. The prompt uses documented `--prompt=VALUE` and remains
-subject to the operating system's argv-size limit.
+but no tokens, so normalized usage is null. The prompt uses documented `--prompt=VALUE`, remains
+subject to the operating system's argv-size limit, and is visible to other local processes in the
+process list.
 Root completed `assistant.message.data.model` identifies an observed model. Prat keeps distinct IDs
 in order and excludes model fields on deltas, subagent messages, and unrelated request/config data.
 The terminal credits metric is not exposed as `cost_usd`. GitHub's

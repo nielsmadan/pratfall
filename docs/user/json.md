@@ -186,7 +186,9 @@ Every declared step appears in `steps`, in declared order. A step that ran carri
 [run result](#run-results) fields after `step`; a step that never started is
 `{"step": NAME, "status": "skipped"}`. A step Prat could not launch or whose child returned an
 unusable result carries a synthesized result with `output: ""`, null `usage` and `cost_usd`, and
-an `error`. A workflow `status` and `exit_code` are the first failed step's; on interruption they
+an `error`. It has only `schema_version`, `status`, `exit_code`, `output`, `duration_ms`, `usage`,
+`cost_usd` and `error`: the run-result keys `agent`, `profile`, `model`, `native_exit_code`,
+`native_signal`, `reported_models`, `native_session_id` and `structured_output` are absent. A workflow `status` and `exit_code` are the first failed step's; on interruption they
 are `interrupted` and `128 + signal`, with error code `interrupted`. An error that stops the
 workflow before any step launches, such as a bad parameter, reports `steps: []` and
 `duration_ms: 0`. When a step fails the [checks before the first
@@ -278,7 +280,7 @@ stable error codes and their exit codes:
 | --- | --- | --- |
 | `invalid_config` | 2 | Configuration file is unreadable, malformed, or rejected. |
 | `invalid_arguments` | 2 | Command line, prompt source, or native option is rejected. |
-| `executable_not_found` | 127 | Configured command does not exist. |
+| `executable_not_found` | 127 | Configured command does not exist, or `prat doctor` found no installed agent. |
 | `executable_not_executable` | 126 | Configured command exists but cannot be executed. |
 | `timeout` | 124 | Run deadline elapsed, or the native CLI reported its own timeout. |
 | `interrupted` | `128 + signal` | Prat received SIGINT, SIGTERM or SIGHUP; a signal inherited as ignored stays ignored. The message names it, such as `interrupted by SIGHUP (signal 1)`. |
