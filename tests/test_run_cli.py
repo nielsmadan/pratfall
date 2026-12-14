@@ -2094,6 +2094,7 @@ def test_a_failed_run_on_a_terminal_ends_with_one_closing_line(
         ({"CLICOLOR_FORCE": "1"}, False, True),
         ({"CLICOLOR_FORCE": "0"}, False, False),
         ({"CLICOLOR_FORCE": "1", "NO_COLOR": "1"}, False, False),
+        ({"CLICOLOR_FORCE": "1", "TERM": "dumb"}, False, False),
     ],
 )
 def test_colour_follows_the_terminal_no_color_term_and_clicolor_force(

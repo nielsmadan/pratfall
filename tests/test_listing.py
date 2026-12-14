@@ -34,6 +34,11 @@ def test_table_counts_wide_characters_as_two_cells() -> None:
     assert {display_width(line.split("  ")[0].rstrip()) for line in lines[1:]} == {4, 6}
 
 
+def test_table_counts_combining_marks_as_zero_cells() -> None:
+    lines = render_table([("NAME", "FROM"), ("cafe\u0301", "global"), ("weekly", "local")])
+    assert lines == ["NAME    FROM", "cafe\u0301    global", "weekly  local"]
+
+
 def test_table_escapes_control_characters_and_tabs() -> None:
     assert render_table([("NAME", "SETS"), ("a", "x\ty\nz\x1b")]) == [
         "NAME  SETS",
