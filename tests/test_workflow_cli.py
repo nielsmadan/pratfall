@@ -1037,7 +1037,7 @@ def test_oversized_child_result_exceeds_the_workflow_budget(
     exit_code = exit_code_for(STDOUT_LIMIT_EXCEEDED)
     assert main(["chain", "--prompt=x", "--json", "--config", str(config)]) == exit_code
     result = json_result(capsys)
-    message = "step results exceeded the workflow budget of 1024 bytes"
+    message = "step results exceeded the 1024 byte workflow budget"
     assert result["error"] == {"code": STDOUT_LIMIT_EXCEEDED, "message": f"step 'a': {message}"}
     assert steps_of(result) == [
         failed_step("a", "error", exit_code, STDOUT_LIMIT_EXCEEDED, message),
@@ -1060,7 +1060,7 @@ def test_each_instances_share_one_workflow_result_budget(
     exit_code = exit_code_for(STDOUT_LIMIT_EXCEEDED)
     assert main(["fan", "--json", "--config", str(config)]) == exit_code
     result = json_result(capsys)
-    message = "step results exceeded the workflow budget of 6000 bytes"
+    message = "step results exceeded the 6000 byte workflow budget"
     assert result["error"] == {
         "code": STDOUT_LIMIT_EXCEEDED,
         "message": f"step 'w': item 'c': {message}",
@@ -1099,7 +1099,7 @@ def test_an_overflowed_child_releases_its_bytes_for_a_running_sibling(
         driver.join()
     assert exit_code == exit_code_for(STDOUT_LIMIT_EXCEEDED)
     result = json_result(capsys)
-    message = "item '@big 4000': step results exceeded the workflow budget of 3000 bytes"
+    message = "item '@big 4000': step results exceeded the 3000 byte workflow budget"
     assert result["error"] == {"code": STDOUT_LIMIT_EXCEEDED, "message": f"step 'w': {message}"}
     items = items_of(steps_of(result)[1])
     assert [(item["label"], item["status"]) for item in items] == [
@@ -1176,7 +1176,7 @@ def test_backstop_tears_down_a_hung_child(
     assert exit_code == 124
     result = json_result(capsys)
     assert steps_of(result)[0] == failed_step(
-        "a", "timeout", 124, "timeout", "exceeded the workflow backstop of 0.4 seconds"
+        "a", "timeout", 124, "timeout", "exceeded the 0.4 second workflow backstop"
     )
 
 

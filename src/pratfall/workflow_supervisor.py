@@ -519,7 +519,7 @@ def _wait_all(processes: list[subprocess.Popen[bytes]], grace: float) -> None:
 
 def _backstop(timeout: float) -> StepResult:
     seconds = timeout + 2 * TERMINATE_GRACE + BACKSTOP_SLACK
-    message = f"exceeded the workflow backstop of {seconds:g} seconds"
+    message = f"exceeded the {seconds:g} second workflow backstop"
     return synthesized_result("timeout", TIMEOUT, message)
 
 
@@ -527,7 +527,7 @@ def _child_result(
     overflow: bool, stdout: bytes, returncode: int, interrupting: int | None
 ) -> StepResult:
     if overflow:
-        message = f"step results exceeded the workflow budget of {WORKFLOW_RESULT_BYTES} bytes"
+        message = f"step results exceeded the {WORKFLOW_RESULT_BYTES} byte workflow budget"
         return synthesized_result("error", STDOUT_LIMIT_EXCEEDED, message)
     try:
         result = _parse_result(stdout)
