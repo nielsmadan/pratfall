@@ -13,9 +13,9 @@ from pratfall.cli.parsing import (
     selector_help,
     selector_usage,
 )
-from pratfall.cli.presentation import _escape_controls, _limit_text, display_width, render_table
+from pratfall.cli.presentation import _escape_controls, display_width, each_options, render_table
 from pratfall.config import option_origins, reject_blocked, resolve_profile, supports_setting
-from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PARALLEL
+from pratfall.limits import ARGUMENT_PROMPT_LIMIT
 from pratfall.models import (
     NO_TIMEOUT,
     AgentSpec,
@@ -426,16 +426,7 @@ def _step_options(step: WorkflowStep) -> list[str]:
     options = ["input=none"] if step.input == "none" else []
     if step.bind:
         options.append("bind=" + ",".join(f"{key}:{source}" for key, source in step.bind.items()))
-    if step.each is None:
-        return options
-    options.append(f"each={step.each}")
-    if step.split != "lines":
-        options.append(f"split={step.split}")
-    if step.as_parameter is not None:
-        options.append(f"as={step.as_parameter}")
-    if step.max_parallel != DEFAULT_MAX_PARALLEL:
-        options.append(f"max_parallel={step.max_parallel}")
-    return options + _limit_text(step).split()
+    return options + each_options(step)
 
 
 def _selected_agent(config: Config, selector: str) -> AgentSpec:

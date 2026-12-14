@@ -21,11 +21,11 @@ from pratfall.cli.presentation import (
     _emit_stdout,
     _guard,
     _internal_message,
-    _limit_text,
     _print_diagnostic,
     _status_lines,
     _stderr_is_tty,
     _StdoutLatch,
+    each_options,
 )
 from pratfall.codes import (
     INTERNAL_ERROR,
@@ -381,22 +381,13 @@ def _dry_run_line(prepared: PreparedWorkflow, step: WorkflowStep) -> str:
     )
     if step.bind:
         line += " bind=" + ",".join(f"{key}:{source}" for key, source in step.bind.items())
-    line += _each_text(step)
+    line += "".join(f" {option}" for option in each_options(step))
     parameters = _step_parameters(prepared, step)
     if parameters:
         line += " parameters=" + ",".join(
             f"{key}={json.dumps(value, ensure_ascii=False)}" for key, value in parameters.items()
         )
     return line
-
-
-def _each_text(step: WorkflowStep) -> str:
-    if step.each is None:
-        return ""
-    text = f" each={step.each} split={step.split}"
-    text += "" if step.as_parameter is None else f" as={step.as_parameter}"
-    text += f" max_parallel={step.max_parallel}"
-    return text + _limit_text(step)
 
 
 def _emit_workflow(payload: dict[str, object], latch: _StdoutLatch, *, json_mode: bool) -> None:

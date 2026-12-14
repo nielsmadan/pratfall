@@ -348,8 +348,9 @@ output, including a `bind` value, and `<item of STEP>` for an `each` item. A ste
 several steps shows the real join, with a `## STEP` heading and a marker for each one, as if every
 upstream output were non-empty. Parameters are filled with their values, a first step gets the
 real input, and a step with `input = "none"` gets none. An `each` step is shown once, with the item
-marker, and its line also shows `each=`, `split=` and `max_parallel=` always, `as=` when set, and
-`max_items=` and `overflow=truncate` when they differ from the defaults:
+marker, and its line shows the same `each` options as `prat help NAME`: `each=` always, and
+`split=`, `as=`, `max_parallel=`, `max_items=` and `overflow=truncate` when they differ from the
+defaults:
 
 ```sh
 prat write "tide pools" --dry-run

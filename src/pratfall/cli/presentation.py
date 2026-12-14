@@ -12,7 +12,7 @@ from types import MappingProxyType
 from typing import ClassVar, Literal, NamedTuple, Protocol, TextIO
 
 from pratfall.errors import PratError
-from pratfall.limits import WORKFLOW_EACH_ITEMS
+from pratfall.limits import DEFAULT_MAX_PARALLEL, WORKFLOW_EACH_ITEMS
 from pratfall.models import (
     Activity,
     Config,
@@ -67,9 +67,18 @@ def _emit(payload: dict[str, object], lines: list[str], *, json_mode: bool) -> N
 _DEVNULL_STREAMS: dict[str, TextIO] = {}
 
 
-def _limit_text(step: WorkflowStep) -> str:
-    text = "" if step.max_items == WORKFLOW_EACH_ITEMS else f" max_items={step.max_items}"
-    return text + (" overflow=truncate" if step.overflow == "truncate" else "")
+def each_options(step: WorkflowStep) -> list[str]:
+    if step.each is None:
+        return []
+    candidates = (
+        (f"each={step.each}", True),
+        (f"split={step.split}", step.split != "lines"),
+        (f"as={step.as_parameter}", step.as_parameter is not None),
+        (f"max_parallel={step.max_parallel}", step.max_parallel != DEFAULT_MAX_PARALLEL),
+        (f"max_items={step.max_items}", step.max_items != WORKFLOW_EACH_ITEMS),
+        ("overflow=truncate", step.overflow == "truncate"),
+    )
+    return [option for option, shown in candidates if shown]
 
 
 _CONTROL_ESCAPES = (

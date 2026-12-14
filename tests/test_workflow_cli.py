@@ -2381,7 +2381,7 @@ def test_dry_run_text_shows_each_keys(tmp_path: Path, capsys: pytest.CaptureFixt
         + "\nw: profile=work after=l input=upstream each=l split=json as=name max_parallel=2"
         ' parameters=folder="src"\n'
         + claude_block(tmp_path, "Do <item of l> for src")
-        + "\ne: profile=echo after=l input=upstream each=l split=lines max_parallel=4\n"
+        + "\ne: profile=echo after=l input=upstream each=l\n"
         + claude_block(tmp_path, "E: <item of l>")
     )
 
@@ -2437,10 +2437,10 @@ def test_dry_run_shows_item_limits_in_text_and_json(
     assert step_lines(capsys.readouterr().out) == [
         "l: profile=items after=none input=upstream",
         (
-            "w: profile=work after=l input=upstream each=l split=lines max_parallel=64"
+            "w: profile=work after=l input=upstream each=l max_parallel=64"
             " max_items=7 overflow=truncate"
         ),
-        "e: profile=work after=l input=upstream each=l split=lines max_parallel=4 max_items=9",
+        "e: profile=work after=l input=upstream each=l max_items=9",
     ]
     assert main(["fan", "--dry-run", "--json", "--config", str(config)]) == 0
     steps = steps_of(json_result(capsys))
