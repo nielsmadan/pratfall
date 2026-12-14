@@ -939,7 +939,7 @@ def _finish_run(
     *,
     step: bool,
 ) -> None:
-    payload = result_dict(result, summary=step)
+    payload = result_dict(result, include_summary=step)
     _emit_result(payload, state.stdout, json_mode=state.json_mode)
     _guard(lambda: _notify_after_run(resolved, result, environ), lambda _: None)
 

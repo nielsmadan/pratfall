@@ -158,12 +158,12 @@ def _result(
     )
 
 
-def result_dict(result: NormalizedResult, *, summary: bool = False) -> dict[str, object]:
+def result_dict(result: NormalizedResult, *, include_summary: bool = False) -> dict[str, object]:
     validate_json(result.structured_output)
     payload = asdict(result)
     payload.pop("structured_output_present")
     error = payload["error"]
-    if error is not None and (not summary or error["summary"] is None):
+    if error is not None and (not include_summary or error["summary"] is None):
         del error["summary"]
     return {"schema_version": 1, **payload}
 
