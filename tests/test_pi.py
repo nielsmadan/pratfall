@@ -327,6 +327,37 @@ def test_pi_malformed_message_is_protocol_failure(fields: dict[str, object]) -> 
     assert decoded.error is not None and decoded.error.code == "protocol_error"
 
 
+_HUGE_COST_USAGE = {
+    "input": 1,
+    "output": 2,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": {"total": 1e308},
+}
+
+
+@pytest.mark.parametrize(
+    ("events", "error_message"),
+    [
+        ([end([]), end(message())], "Pi message is malformed"),
+        ([end({"role": 1}), end(message())], "Pi message is malformed"),
+        (
+            [end(message("partial", stopReason="error", errorMessage=5)), end(message())],
+            "Pi assistant error is malformed",
+        ),
+        (
+            [end(message(usage=_HUGE_COST_USAGE)), end(message(usage=_HUGE_COST_USAGE))],
+            "Pi total USD cost is malformed",
+        ),
+    ],
+)
+def test_pi_malformed_records_fail_despite_a_settled_answer(
+    events: list[dict[str, object]], error_message: str
+) -> None:
+    decoded = pi.decode(stream(*events, SETTLED))
+    assert decoded.error == ResultError("protocol_error", error_message)
+
+
 def test_pi_empty_success_clears_prior_text_and_ignores_thinking() -> None:
     decoded = pi.decode(
         stream(

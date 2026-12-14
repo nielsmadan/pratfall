@@ -192,29 +192,61 @@ def test_codex_provider_failure_outranks_protocol_failure_and_preserves_answer()
     assert decoded.error.message == "provider failed"
 
 
+_COMPLETED: dict[str, object] = {"type": "turn.completed", "usage": codex_usage()}
+
+
 @pytest.mark.parametrize(
-    "stream",
+    ("stream", "message"),
     [
-        "",
-        "{\n",
-        codex_stream({"type": "future.event"}),
-        codex_stream({"type": "thread.started"}),
-        codex_stream({"type": "item.completed", "item": {"id": "x"}}),
-        codex_stream(
-            {
-                "type": "item.completed",
-                "item": {"id": "x", "type": "agent_message", "text": 3},
-            }
+        ("", "Codex stream ended without turn.completed"),
+        (
+            "{\n" + codex_stream(_COMPLETED),
+            "invalid Codex JSONL on line 1: Expecting property name enclosed in double quotes",
         ),
-        codex_stream({"type": "turn.completed", "usage": codex_usage(output_tokens=-1)}),
-        codex_stream({"type": "turn.failed", "error": {}}),
-        codex_stream({"message": "missing type"}),
+        (codex_stream({"type": "future.event"}), "Codex stream ended without turn.completed"),
+        (
+            codex_stream({"type": "thread.started"}, _COMPLETED),
+            "Codex thread.started event is malformed",
+        ),
+        (
+            codex_stream({"type": "item.completed", "item": {"id": "x"}}, _COMPLETED),
+            "Codex item.completed event is malformed",
+        ),
+        (
+            codex_stream(
+                {
+                    "type": "item.completed",
+                    "item": {"id": "x", "type": "agent_message", "text": 3},
+                },
+                _COMPLETED,
+            ),
+            "Codex agent_message item is malformed",
+        ),
+        (
+            codex_stream(
+                {"type": "turn.completed", "usage": codex_usage(output_tokens=-1)}, _COMPLETED
+            ),
+            "Codex usage field 'output_tokens' is malformed",
+        ),
+        (
+            codex_stream({"type": "turn.completed", "usage": []}, _COMPLETED),
+            "Codex turn.completed usage is malformed",
+        ),
+        (
+            codex_stream({"type": "turn.failed", "error": {}}, _COMPLETED),
+            "Codex failure event is malformed",
+        ),
+        (
+            codex_stream({"message": "missing type"}, _COMPLETED),
+            "malformed Codex event on line 1",
+        ),
     ],
 )
-def test_codex_rejects_malformed_truncated_and_unknown_only_streams(stream: str) -> None:
+def test_codex_rejects_malformed_truncated_and_unknown_only_streams(
+    stream: str, message: str
+) -> None:
     decoded = codex.decode(stream)
-    assert decoded.error is not None
-    assert decoded.error.code == "protocol_error"
+    assert decoded.error == ResultError("protocol_error", message)
 
 
 def test_codex_top_level_error_is_provider_failure() -> None:
@@ -222,6 +254,16 @@ def test_codex_top_level_error_is_provider_failure() -> None:
     assert decoded.error is not None
     assert decoded.error.code == "provider_error"
     assert decoded.error.message == "API unavailable"
+
+
+def test_codex_first_provider_failure_wins() -> None:
+    decoded = codex.decode(
+        codex_stream(
+            {"type": "turn.failed", "error": {"message": "first failure"}},
+            {"type": "error", "message": "second failure"},
+        )
+    )
+    assert decoded.error == ResultError("provider_error", "first failure")
 
 
 def schema_message(text: str, identifier: str = "answer") -> dict[str, object]:
@@ -350,12 +392,63 @@ def test_codex_schema_replacement_refunds_and_charges_both_representations() -> 
     [
         '{"type":"item.completed","item":{"id":"x","type":"agent_message","text":"null","text":"0"}}',
         '{"type":"future","payload":NaN}',
-        '{"type":"future","payload":' + "[" * 65 + "0" + "]" * 65 + "}",
+        '{"type":"future","payload":' + "[" * 66 + "0" + "]" * 66 + "}",
     ],
 )
 def test_codex_schema_strict_event_json(record: str) -> None:
-    decoded = codex.decode_schema(record)
-    assert decoded.error is not None and decoded.error.code == "protocol_error"
+    decoded = codex.decode_schema(record + "\n" + codex_stream(schema_message("null"), _COMPLETED))
+    assert decoded.error == ResultError(
+        "protocol_error",
+        "invalid Codex JSONL on line 1: numeric value is too large or nesting is excessive",
+    )
+
+
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        (
+            [schema_message("null"), {"type": "turn.completed", "usage": []}, _COMPLETED],
+            "Codex turn.completed usage is malformed",
+        ),
+        (
+            [
+                {"type": "item.completed", "item": {"type": "agent_message", "text": "null"}},
+                schema_message("null"),
+                _COMPLETED,
+            ],
+            "Codex agent_message item is malformed",
+        ),
+        (
+            [
+                {"type": "item.completed", "item": {"id": "x", "type": "agent_message"}},
+                schema_message("null"),
+                _COMPLETED,
+            ],
+            "Codex agent_message item is malformed",
+        ),
+    ],
+)
+def test_codex_schema_malformed_records_fail_despite_completion(
+    events: list[dict[str, object]], message: str
+) -> None:
+    decoded = codex.decode_schema(codex_stream(*events))
+    assert decoded.error == ResultError("protocol_error", message)
+
+
+def test_codex_schema_answer_survives_later_non_message_items() -> None:
+    decoded = codex.decode_schema(
+        codex_stream(
+            schema_message('{"done":true}'),
+            {
+                "type": "item.completed",
+                "item": {"id": "reasoning", "type": "reasoning", "text": "private"},
+            },
+            _COMPLETED,
+        )
+    )
+    assert decoded.error is None
+    assert decoded.structured_output == {"done": True}
+    assert decoded.output == '{"done":true}'
 
 
 def test_codex_schema_invalid_unicode_answer() -> None:

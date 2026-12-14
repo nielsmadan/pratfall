@@ -620,68 +620,137 @@ def test_opencode_accepts_authentic_message_less_output_length_error() -> None:
     assert decoded.error == ResultError("provider_error", "MessageOutputLengthError")
 
 
+def _step_finish(reason: object = "stop", **changes: object) -> dict[str, object]:
+    part: dict[str, object] = {
+        "id": "x",
+        "type": "step-finish",
+        "reason": reason,
+        "cost": 0.01,
+        "tokens": opencode_usage(),
+    }
+    part.update(changes)
+    return {"type": "step_finish", "part": part}
+
+
+_UNKNOWN_ONLY = ResultError(
+    "protocol_error",
+    "OpenCode stream ended without a stop finish (only unknown events were received)",
+)
+
+
 @pytest.mark.parametrize(
-    "stream",
+    ("stream", "error"),
     [
-        "",
-        "{\n",
-        codex_stream({"type": "future"}),
-        codex_stream({"type": "text", "part": {"id": "x", "type": "text", "text": "partial"}}),
-        codex_stream(
-            {
-                "type": "step_finish",
-                "part": {
-                    "id": "x",
-                    "type": "step-finish",
-                    "reason": "tool-calls",
-                    "cost": 0.01,
-                    "tokens": opencode_usage(),
-                },
-            }
+        ("", _UNKNOWN_ONLY),
+        (
+            "{\n" + codex_stream(_step_finish()),
+            ResultError(
+                "protocol_error",
+                "invalid OpenCode JSONL on line 1: "
+                "Expecting property name enclosed in double quotes",
+            ),
         ),
-        codex_stream(
-            {
-                "type": "step_finish",
-                "part": {
-                    "id": "x",
-                    "type": "step-finish",
-                    "reason": "length",
-                    "cost": 0.01,
-                    "tokens": opencode_usage(),
-                },
-            }
+        (codex_stream({"type": "future"}), _UNKNOWN_ONLY),
+        (
+            codex_stream(
+                {"type": "text", "part": {"id": "x", "type": "text", "text": "partial"}},
+                _step_finish(),
+            ),
+            ResultError("protocol_error", "OpenCode completed text part is malformed"),
         ),
-        codex_stream(
-            {
-                "type": "step_finish",
-                "part": {
-                    "id": "x",
-                    "type": "step-finish",
-                    "reason": "stop",
-                    "cost": 0.01,
-                    "tokens": opencode_usage(output=-1),
+        (
+            codex_stream(
+                {
+                    "type": "text",
+                    "part": {"id": "x", "type": "text", "text": "partial", "time": {"start": 1}},
                 },
-            }
+                _step_finish(),
+            ),
+            ResultError("protocol_error", "OpenCode completed text part is malformed"),
         ),
-        codex_stream(
-            {
-                "type": "step_finish",
-                "part": {
-                    "id": "x",
-                    "type": "step-finish",
-                    "reason": [],
-                    "cost": 0.01,
-                    "tokens": opencode_usage(),
-                },
-            }
+        (
+            codex_stream(
+                {"type": "text", "part": {"id": "x", "type": "reasoning", "text": "partial"}},
+                _step_finish(),
+            ),
+            ResultError("protocol_error", "OpenCode text event is malformed"),
         ),
-        codex_stream({"type": "error", "error": {}}),
+        (
+            codex_stream({"type": "text", "part": "partial"}, _step_finish()),
+            ResultError("protocol_error", "OpenCode text event is malformed"),
+        ),
+        (
+            codex_stream(_step_finish("tool-calls")),
+            ResultError("protocol_error", "OpenCode stream ended without a stop finish"),
+        ),
+        (
+            codex_stream(_step_finish("length"), _step_finish()),
+            ResultError("provider_error", "OpenCode stopped with finish reason 'length'"),
+        ),
+        (
+            codex_stream(_step_finish(tokens=opencode_usage(output=-1)), _step_finish()),
+            ResultError("protocol_error", "OpenCode token statistics are malformed"),
+        ),
+        (
+            codex_stream(_step_finish(tokens=opencode_usage(total=-1)), _step_finish()),
+            ResultError("protocol_error", "OpenCode token statistics are malformed"),
+        ),
+        (
+            codex_stream(_step_finish(tokens=opencode_usage(cache=[])), _step_finish()),
+            ResultError("protocol_error", "OpenCode token statistics are malformed"),
+        ),
+        (
+            codex_stream(_step_finish(tokens=[]), _step_finish()),
+            ResultError("protocol_error", "OpenCode token statistics are malformed"),
+        ),
+        (
+            codex_stream(_step_finish([]), _step_finish()),
+            ResultError("protocol_error", "OpenCode step_finish reason is malformed"),
+        ),
+        (
+            codex_stream(_step_finish(id=1), _step_finish()),
+            ResultError("protocol_error", "OpenCode step_finish event is malformed"),
+        ),
+        (
+            codex_stream({"type": "step_finish", "part": []}, _step_finish()),
+            ResultError("protocol_error", "OpenCode step_finish event is malformed"),
+        ),
+        (
+            codex_stream({"type": "error", "error": {}}, _step_finish()),
+            ResultError("protocol_error", "OpenCode error event is malformed"),
+        ),
+        (
+            codex_stream({"type": "error", "error": "failed"}, _step_finish()),
+            ResultError("protocol_error", "OpenCode error event is malformed"),
+        ),
     ],
 )
-def test_opencode_rejects_incomplete_and_malformed_streams(stream: str) -> None:
+def test_opencode_rejects_incomplete_and_malformed_streams(stream: str, error: ResultError) -> None:
     decoded = opencode.decode(stream)
-    assert decoded.error is not None
-    assert decoded.error.code in {"protocol_error", "provider_error"}
+    assert decoded.error == error
+
+
+def test_opencode_first_provider_failure_wins() -> None:
+    decoded = opencode.decode(
+        codex_stream(
+            {"type": "error", "error": {"type": "unknown", "message": "first failure"}},
+            _step_finish("error"),
+        )
+    )
+    assert decoded.error == ResultError("provider_error", "first failure")
+
+
+def test_opencode_rejects_aggregate_integer_cost_too_large_for_a_float() -> None:
+    consumer = opencode.consumer(ConsumerLimits(numeric_bytes=400))
+    consumer.feed(
+        codex_stream(
+            _step_finish("tool-calls", id="one", cost=10**308),
+            _step_finish(id="two", cost=10**308),
+        ).encode()
+    )
+    decoded = consumer.finish()
+    assert decoded.cost_usd is None
+    assert decoded.error == ResultError("protocol_error", "OpenCode aggregate cost is malformed")
 
 
 @pytest.mark.parametrize(

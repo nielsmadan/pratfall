@@ -142,21 +142,103 @@ def test_copilot_terminal_error_beats_protocol_error_and_preserves_text() -> Non
     assert decoded.error == ResultError("provider_error", "blocked by policy")
 
 
+_UNKNOWN_ONLY = (
+    "Copilot stream ended without a successful result event (only unknown events were received)"
+)
+
+
 @pytest.mark.parametrize(
-    "stream",
+    ("stream", "message"),
     [
-        "",
-        "{\n",
-        codex_stream({"type": "future.event"}),
-        codex_stream({"type": "assistant.message", "data": {}}),
-        codex_stream({**copilot_result(), "usage": {}}),
-        codex_stream(copilot_result(exit_code=True)),
+        ("", _UNKNOWN_ONLY),
+        (
+            "{\n" + codex_stream(copilot_result()),
+            "invalid Copilot JSONL on line 1: Expecting property name enclosed in double quotes",
+        ),
+        (codex_stream({"type": "future.event"}), _UNKNOWN_ONLY),
+        (
+            codex_stream({"type": "assistant.message", "data": {}}, copilot_result()),
+            "Copilot assistant.message event is malformed",
+        ),
+        (
+            codex_stream({"type": "assistant.message", "data": []}, copilot_result()),
+            "Copilot assistant.message event is malformed",
+        ),
+        (
+            codex_stream(
+                {
+                    "type": "assistant.message_delta",
+                    "agentId": 5,
+                    "data": {"messageId": "one", "deltaContent": "answer"},
+                },
+                copilot_result(),
+            ),
+            "Copilot assistant.message_delta event is malformed",
+        ),
+        (
+            codex_stream(
+                {
+                    "type": "assistant.message",
+                    "data": {"messageId": "one", "content": "answer", "model": []},
+                },
+                copilot_result(),
+            ),
+            "Copilot assistant model is malformed",
+        ),
+        (
+            codex_stream({**copilot_result(), "usage": {}}, copilot_result()),
+            "Copilot result event is malformed",
+        ),
+        (
+            codex_stream(copilot_result(exit_code=True), copilot_result()),
+            "Copilot result event is malformed",
+        ),
     ],
 )
-def test_copilot_rejects_malformed_truncated_and_unknown_only_streams(stream: str) -> None:
+def test_copilot_rejects_malformed_truncated_and_unknown_only_streams(
+    stream: str, message: str
+) -> None:
     decoded = copilot.decode(stream)
-    assert decoded.error is not None
-    assert decoded.error.code == "protocol_error"
+    assert decoded.error == ResultError("protocol_error", message)
+
+
+def test_copilot_root_session_error_is_a_provider_failure() -> None:
+    decoded = copilot.decode(
+        codex_stream(
+            {"type": "assistant.message", "data": {"messageId": "one", "content": "partial"}},
+            {"type": "session.error", "data": {"errorType": "fatal", "message": "quota exhausted"}},
+            copilot_result(),
+        )
+    )
+    assert decoded.output == "partial"
+    assert decoded.error == ResultError("provider_error", "quota exhausted")
+
+
+def test_copilot_first_provider_failure_wins() -> None:
+    decoded = copilot.decode(
+        codex_stream(
+            {"type": "session.error", "data": {"errorType": "fatal", "message": "first failure"}},
+            {
+                "type": "session.warning",
+                "data": {"warningType": "policy_blocked", "message": "second failure"},
+            },
+            copilot_result(),
+        )
+    )
+    assert decoded.error == ResultError("provider_error", "first failure")
+
+
+@pytest.mark.parametrize(
+    ("event_type", "activity"),
+    [
+        ("assistant.reasoning", "reasoning"),
+        ("assistant.reasoning_delta", "reasoning"),
+        ("tool.execution_start", "tool"),
+        ("tool.execution_complete", "tool"),
+    ],
+)
+def test_copilot_reports_reasoning_and_tool_activity(event_type: str, activity: str) -> None:
+    assert copilot.consumer().apply({"type": event_type, "data": {}}) == activity
 
 
 def test_copilot_many_tiny_and_empty_deltas_share_one_logical_record() -> None:

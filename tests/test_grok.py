@@ -11,7 +11,7 @@ from pratfall.catalog import BY_NAME
 from pratfall.cli import main
 from pratfall.config import load_config, resolve_profile
 from pratfall.errors import PratError
-from pratfall.models import Options, ResolvedProfile, Usage
+from pratfall.models import Options, ResolvedProfile, ResultError, Usage
 
 
 def result(**fields: object) -> dict[str, object]:
@@ -293,6 +293,41 @@ def test_grok_malformed_fields_keep_answer(fields: dict[str, object]) -> None:
     if isinstance(fields.get("text"), str) or "text" not in fields:
         assert decoded.output == "answer"
     assert decoded.error is not None and decoded.error.code == "protocol_error"
+
+
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        (
+            {"type": "error"},
+            ResultError("protocol_error", "Grok Build error result is missing a string message"),
+        ),
+        (
+            {"type": "error", "message": ""},
+            ResultError("protocol_error", "Grok Build error result is missing a string message"),
+        ),
+        (
+            {"type": "error", "message": "\ud800"},
+            ResultError("output_encoding", "agent output contains invalid Unicode text"),
+        ),
+        (
+            result(usage_is_incomplete="yes"),
+            ResultError("protocol_error", "Grok Build usage_is_incomplete is malformed"),
+        ),
+        (
+            result(cost_is_partial=1),
+            ResultError("protocol_error", "Grok Build cost_is_partial is malformed"),
+        ),
+        (
+            result(total_cost_usd=0.1, total_cost_usd_ticks=-1),
+            ResultError("protocol_error", "Grok Build total_cost_usd_ticks is malformed"),
+        ),
+    ],
+)
+def test_grok_malformed_records_report_the_field(
+    payload: dict[str, object], error: ResultError
+) -> None:
+    assert grok.decode(json.dumps(payload)).error == error
 
 
 @pytest.mark.parametrize(
