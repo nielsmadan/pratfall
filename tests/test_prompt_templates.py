@@ -74,9 +74,13 @@ def test_input_case_near_miss_fails_validation(prompt: str, identifier: str) -> 
     )
 
 
-@pytest.mark.parametrize("prompt", ["Clean $folder", "${_x9} $other $input $$"])
-def test_named_parameters_pass_validation(prompt: str) -> None:
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [("Clean $folder", ("folder",)), ("${_x9} $other $input $$", ("_x9", "other"))],
+)
+def test_named_parameters_pass_validation(prompt: str, expected: tuple[str, ...]) -> None:
     validate_template(prompt, "template")
+    assert template_parameters(prompt) == expected
 
 
 @pytest.mark.parametrize(

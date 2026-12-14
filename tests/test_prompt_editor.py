@@ -41,6 +41,10 @@ if request.get('immediate'):
         process.wait(timeout=3)
         return process
     subprocess.Popen = spawn
+if request.get('lingering_group'):
+    import pratfall.prompt_editor as editor_module
+    editor_module._group_exists = lambda group: True
+    editor_module.TERMINATE_GRACE = editor_module.FINAL_DRAIN_GRACE = 0
 try:
     if 'args' in request:
         report['code'] = main(request['args'])
@@ -270,10 +274,27 @@ def test_editor_defaults_to_vi_without_editor_variables() -> None:
     assert prompt_editor._editor_command({}) == ["vi"]
 
 
-@pytest.mark.parametrize("command", ['"', "''"])
-def test_invalid_editor_command_is_normalized(tmp_path: Path, command: str) -> None:
-    with pytest.raises(PratError):
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ('"', "cannot edit prompt: No closing quotation"),
+        ("''", "editor command must contain a valid executable"),
+    ],
+)
+def test_invalid_editor_command_is_normalized(tmp_path: Path, command: str, message: str) -> None:
+    with pytest.raises(PratError) as caught:
         prompt_editor.edit_prompt(b"draft", tmp_path, {"VISUAL": command})
+    assert (str(caught.value), caught.value.code) == (message, "invalid_arguments")
+
+
+@pytest.mark.parametrize("command", ["''", '"" --wait', "vi\0", "vi 'a\0b'"])
+def test_editor_command_needs_a_named_executable_without_nul(command: str) -> None:
+    with pytest.raises(PratError) as caught:
+        prompt_editor._editor_command({"VISUAL": command})
+    assert (str(caught.value), caught.value.code) == (
+        "editor command must contain a valid executable",
+        "invalid_arguments",
+    )
 
 
 @pytest.mark.parametrize(
@@ -374,6 +395,20 @@ def test_editor_immediate_exit_restores_foreground(tmp_path: Path, code: int) ->
         assert "status 9" in report["error"]
     else:
         assert report["value"] == "draft"
+
+
+def test_editor_group_that_outlives_cleanup_fails_and_restores_terminal(tmp_path: Path) -> None:
+    with editor_session(
+        tmp_path, "path.write_text('edited')", {"lingering_group": True}
+    ) as session:
+        report, _, _ = session.finish()
+    assert report == {
+        "code": 2,
+        "error": "could not clean up editor process group",
+        "foreground_restored": True,
+        "attributes_restored": True,
+        "handlers_restored": True,
+    }
 
 
 def test_edited_prompt_accepts_exact_byte_limit(tmp_path: Path) -> None:
@@ -485,11 +520,14 @@ def test_editor_resumes_terminal_stop_after_handoff(tmp_path: Path, chosen: sign
     assert report["value"] == "resumed"
 
 
-def test_suspending_the_editor_suspends_prat_and_resumes_the_edit(tmp_path: Path) -> None:
-    code = """
+@pytest.mark.parametrize("chosen", [signal.SIGTSTP, signal.SIGSTOP])
+def test_suspending_the_editor_suspends_prat_and_resumes_the_edit(
+    tmp_path: Path, chosen: signal.Signals
+) -> None:
+    code = f"""
 path.write_text('before')
-os.kill(0, signal.SIGTSTP)
-path.write_text(f'resumed in foreground: {os.tcgetpgrp(0) == os.getpgrp()}')
+os.kill(0, {int(chosen)})
+path.write_text(f'resumed in foreground: {{os.tcgetpgrp(0) == os.getpgrp()}}')
 """
     with editor_session(tmp_path, code, controller=_JOB_SHELL) as session:
         _, stderr = session.process.communicate(timeout=15)

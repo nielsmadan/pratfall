@@ -53,6 +53,21 @@ def test_schema_reads_valid_schema_without_dialect_restriction(tmp_path: Path, t
 
 
 @pytest.mark.parametrize(
+    "data",
+    [
+        b"{}" + b" " * (SCHEMA_BYTES - 2),
+        b'{"enum":[' + b"1" * 128 + b"]}",
+        b'{"enum":[0.' + b"1" * 126 + b"]}",
+    ],
+)
+def test_schema_accepts_input_at_exactly_the_limits(tmp_path: Path, data: bytes) -> None:
+    path = tmp_path / "schema"
+    path.write_bytes(data)
+    with prepare_schema(str(path), ORIGIN, "inline") as prepared:
+        assert prepared.value == json.loads(data)
+
+
+@pytest.mark.parametrize(
     "data, message",
     [
         (b'{"type":"object","type":"array"}', "duplicate"),
@@ -65,7 +80,7 @@ def test_schema_reads_valid_schema_without_dialect_restriction(tmp_path: Path, t
         (b'{"\\udfff":true}', "surrogate"),
         (b"\xff", "schema file is not valid UTF-8$"),
         (b'{"a":' + b"[" * JSON_DEPTH + b"0" + b"]" * JSON_DEPTH + b"}", "nesting"),
-        (b'{"a":' + b"[" * 2000 + b"0" + b"]" * 2000 + b"}", "nesting"),
+        (b'{"a":' + b"[" * 100_000 + b"0" + b"]" * 100_000 + b"}", "JSON nesting is excessive"),
         (b"{}" + b" " * SCHEMA_BYTES, "byte limit"),
         (b"[]", "object or boolean"),
         (b"null", "object or boolean"),
@@ -274,12 +289,30 @@ def test_structured_retention_counts_both_representations_and_refunds() -> None:
     assert retain_answer({"a": 1}, retain).value == {"a": 1}
 
 
+INVALID_UNICODE = ResultError("output_encoding", "structured answer contains invalid Unicode text")
+
+
 @pytest.mark.parametrize(
-    "value", [float("nan"), float("inf"), "\ud800", {"\ud800": 1}, {1: True}, (1,), 10**129]
+    ("value", "error"),
+    [
+        (float("nan"), ResultError("protocol_error", "JSON contains a nonfinite number")),
+        (float("inf"), ResultError("protocol_error", "JSON contains a nonfinite number")),
+        ("\ud800", INVALID_UNICODE),
+        ({"\ud800": 1}, INVALID_UNICODE),
+        ({1: True}, ResultError("protocol_error", "JSON object keys must be strings")),
+        ((1,), ResultError("protocol_error", "JSON contains an unsupported value")),
+        (10**129, ResultError("protocol_error", "JSON numeric value exceeds 128 bytes")),
+    ],
 )
-def test_structured_output_rejects_non_json_values(value: object) -> None:
-    with pytest.raises(ConsumerFailure):
+def test_structured_output_rejects_non_json_values(value: object, error: ResultError) -> None:
+    with pytest.raises(ConsumerFailure) as caught:
         retain_answer(value, Retention(StateBudget(ConsumerLimits())))
+    assert caught.value.error == error
+
+
+def test_structured_output_accepts_a_number_at_exactly_the_width_limit() -> None:
+    answer = retain_answer(10**127, Retention(StateBudget(ConsumerLimits())))
+    assert answer.output == "1" + "0" * 127
 
 
 def test_deep_output_is_guarded_before_copy_and_serialization() -> None:

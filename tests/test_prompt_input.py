@@ -1,8 +1,11 @@
+import errno
 import io
 import os
+import select
 import signal
+import threading
 from pathlib import Path
-from typing import BinaryIO, cast
+from typing import Any, BinaryIO, cast
 
 import pytest
 
@@ -199,13 +202,76 @@ def test_optional_base_accepts_absent_input(
     assert acquire_prompt(None, tmp_path, stdin_stream, allow_absent=True) == b""
 
 
-@pytest.mark.parametrize("stdin", [b" \n", b"\xff", b"\0"])
+@pytest.mark.parametrize(
+    ("stdin", "message"),
+    [
+        (b" \n", "standard input is empty or whitespace-only"),
+        (b"\xff", "standard input is not valid UTF-8"),
+        (b"\0", "standard input must not contain NUL bytes"),
+    ],
+)
 def test_optional_base_still_validates_provided_implicit_input(
-    stdin: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    stdin: bytes, message: str, tmp_path: Path
 ) -> None:
     stdin_stream = io.BytesIO(stdin)
-    with pytest.raises(PratError):
+    with pytest.raises(PratError) as caught:
         acquire_prompt(None, tmp_path, stdin_stream, allow_absent=True)
+    assert (str(caught.value), caught.value.code) == (message, "invalid_arguments")
+
+
+def test_stdin_descriptor_is_read_across_chunks_and_retried_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read_end, write_end = os.pipe()
+    polled, first_read = threading.Event(), threading.Event()
+    failures: list[OSError] = [BlockingIOError(), OSError(errno.EINTR, "Interrupted system call")]
+    real_select, real_read = select.select, os.read
+
+    def polling(*args: Any) -> Any:
+        polled.set()
+        return real_select(*args)
+
+    def reading(descriptor: int, count: int) -> bytes:
+        if failures:
+            raise failures.pop(0)
+        chunk = real_read(descriptor, count)
+        first_read.set()
+        return chunk
+
+    def write() -> None:
+        polled.wait(10)
+        os.write(write_end, b"first ")
+        first_read.wait(10)
+        os.write(write_end, b"second")
+        os.close(write_end)
+
+    monkeypatch.setattr(select, "select", polling)
+    monkeypatch.setattr(os, "read", reading)
+    writer = threading.Thread(target=write)
+    writer.start()
+    with os.fdopen(read_end, "rb") as stdin:
+        assert acquire_prompt(None, tmp_path, stdin) == b"first second"
+    writer.join(10)
+    assert failures == []
+
+
+def test_stdin_descriptor_read_error_is_an_input_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read_end, write_end = os.pipe()
+    os.write(write_end, b"prompt")
+    os.close(write_end)
+
+    def failing(_descriptor: int, _count: int) -> bytes:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(os, "read", failing)
+    with os.fdopen(read_end, "rb") as stdin, pytest.raises(PratError) as caught:
+        acquire_prompt(None, tmp_path, stdin)
+    assert (str(caught.value), caught.value.code) == (
+        "cannot read standard input: Input/output error",
+        "invalid_arguments",
+    )
 
 
 @pytest.mark.parametrize("path", ['notes "one"\\two\n雪😀\x7f.md', "./-", "empty.md"])

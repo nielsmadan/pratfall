@@ -66,7 +66,6 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
             "fences",
             "limits",
             "models",
-            "prompt_input",
             "prompt_templates",
         }
     ),
