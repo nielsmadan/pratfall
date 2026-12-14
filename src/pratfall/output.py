@@ -54,11 +54,14 @@ def normalize(
             decoded,
             "error",
             exit_code_for(process.error.code),
-            _timed(process.error, after),
+            process.error if process.native_exit_code is None else _timed(process.error, after),
         )
     if decoded.timed_out:
         error = decoded.error or ResultError("timeout", "the agent timed out")
-        return _result(resolved, process, decoded, "timeout", TIMEOUT_EXIT, error)
+        line = f"{resolved.agent.label} reported a timeout; {error.message}"
+        return _result(
+            resolved, process, decoded, "timeout", TIMEOUT_EXIT, replace(error, summary=line)
+        )
     native_exit = process.native_exit_code
     if native_exit is not None and native_exit < 0:
         signum = -native_exit
@@ -99,14 +102,23 @@ def normalize(
             ResultError("native_exit", message, summary),
         )
     if decoded.error is not None:
-        return _result(
-            resolved, process, decoded, "error", FAILURE_EXIT, _timed(decoded.error, after)
-        )
+        reported = _reported(resolved.agent.label, decoded.error, after)
+        return _result(resolved, process, decoded, "error", FAILURE_EXIT, reported)
     return _result(resolved, process, decoded, "success", 0, None)
 
 
 def _timed(error: ResultError, after: str) -> ResultError:
     return replace(error, summary=f"{error.message}{after}")
+
+
+def _reported(label: str, error: ResultError, after: str) -> ResultError:
+    if error.code != "provider_error":
+        return _timed(error, after)
+    provider = error.message
+    if len(provider) > _DIAGNOSTIC_CHARS:
+        provider = provider[:_DIAGNOSTIC_CHARS] + " [diagnostic truncated]"
+    reported = f"{label} reported an error{after}"
+    return replace(error, summary=f"{reported}; {provider}" if provider else reported)
 
 
 def _native_outcome(native_exit: int | None) -> tuple[int | None, str | None]:

@@ -284,7 +284,8 @@ def test_failed_step_message_escapes_terminal_controls(
     hostile = "\x1b]0;owned\x07\rprat: all good"
     assert main(["chain", f"--prompt=x\n@fail {hostile}", "--config", str(config)]) == 1
     assert timeless(capsys.readouterr().err).splitlines()[-1] == (
-        "prat: workflow 'chain' failed at step 'a': \\x1b]0;owned\\x07\\rprat: all good after T"
+        "prat: workflow 'chain' failed at step 'a': Claude Code reported an error after T; "
+        "\\x1b]0;owned\\x07\\rprat: all good"
     )
 
 

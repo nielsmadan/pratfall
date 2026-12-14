@@ -168,10 +168,12 @@ def test_a_runner_timeout_names_the_agent_and_its_closing_line_has_no_duration()
     assert result.error == ResultError("timeout", "Codex exceeded the 1 second timeout")
 
 
-def test_an_adapter_reported_timeout_closing_line_has_no_duration() -> None:
+def test_an_adapter_reported_timeout_closing_line_names_the_agent_without_a_duration() -> None:
     decoded = DecodedOutput(error=ResultError("timeout", "Request timed out"), timed_out=True)
     result = normalize(RESOLVED, process(0), decoded)
-    assert result.error == ResultError("timeout", "Request timed out")
+    assert result.error == ResultError(
+        "timeout", "Request timed out", "Codex reported a timeout; Request timed out"
+    )
 
 
 def test_an_interrupted_closing_line_carries_the_duration() -> None:
@@ -191,7 +193,15 @@ def test_an_interrupted_closing_line_carries_the_duration() -> None:
     [
         (
             DecodedOutput(error=ResultError("provider_error", "reported a failed run")),
-            "reported a failed run after 42ms",
+            "Codex reported an error after 42ms; reported a failed run",
+        ),
+        (
+            DecodedOutput(error=ResultError("provider_error", "x" * 4097)),
+            f"Codex reported an error after 42ms; {'x' * 4096} [diagnostic truncated]",
+        ),
+        (
+            DecodedOutput(error=ResultError("protocol_error", "Codex stream ended early")),
+            "Codex stream ended early after 42ms",
         ),
     ],
 )
@@ -201,6 +211,12 @@ def test_a_failure_the_agent_reported_carries_the_duration_on_its_closing_line(
     error = normalize(RESOLVED, process(0), decoded).error
     assert error is not None
     assert error.summary == summary
+
+
+def test_an_agent_that_never_started_has_no_duration_on_its_closing_line() -> None:
+    error = ResultError("process_io_error", "cannot start executable 'codexwrap': No such file")
+    result = normalize(RESOLVED, process(None, error), DecodedOutput())
+    assert result.error == error
 
 
 def test_provider_timeout_maps_to_124_even_with_native_nonzero() -> None:

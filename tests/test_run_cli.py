@@ -2866,7 +2866,7 @@ def test_final_diagnostic_and_flush_failures_preserve_results(
         flushes = 0
 
         def write(self, value: str) -> int:
-            if failure_at == "error" and value.startswith("prat: native failed"):
+            if failure_at == "error" and value.startswith("prat: Codex reported an error"):
                 raise OSError("diagnostic write failed")
             return super().write(value)
 
@@ -3640,7 +3640,9 @@ def test_surrogate_provider_message_in_text_mode_keeps_the_native_diagnostic(
     assert completed.returncode == 1
     assert completed.stdout == b""
     assert b"Traceback" not in completed.stderr
-    assert "prat: bad\\ud800 after T\n" in timeless(completed.stderr.decode())
+    assert "prat: Gemini reported an error after T; bad\\ud800\n" in timeless(
+        completed.stderr.decode()
+    )
 
 
 def _colliding_profiles(tmp_path: Path, count: int) -> Path:
@@ -3845,8 +3847,8 @@ def test_native_error_diagnostic_escapes_terminal_controls(
     config = write_agent(tmp_path, "claude", CLAUDE_HOSTILE_ERROR)
     assert main(["--config", str(config), "cc", "hello"]) == 1
     assert timeless(capsys.readouterr().err).splitlines()[-1] == (
-        "prat: \\x1b]52;c;ZWNobyBoaQ==\\x07\\x1b[31mfake\\x9b\\u202e\\u2066\\r\\nprat: all good\tok "
-        "after T"
+        "prat: Claude Code reported an error after T; "
+        "\\x1b]52;c;ZWNobyBoaQ==\\x07\\x1b[31mfake\\x9b\\u202e\\u2066\\r\\nprat: all good\tok"
     )
 
 
