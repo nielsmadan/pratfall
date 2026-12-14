@@ -55,7 +55,7 @@ from pratfall.cli.presentation import (
     preview_parts,
 )
 from pratfall.cli.shell_completion import _completion_script
-from pratfall.cli.workflow_run import WorkflowSetup, run_workflow
+from pratfall.cli.workflow_run import StepPreparer, WorkflowSetup, run_workflow
 from pratfall.codes import INTERNAL_ERROR, SIGNAL_EXIT_BASE, Code, exit_code_for
 from pratfall.config import (
     ConfigFile,
@@ -647,6 +647,7 @@ class _RunState:
     stdout: _StdoutLatch = field(default_factory=_StdoutLatch)
     resolved: ResolvedProfile | None = None
     process: ProcessResult | None = None
+    resources: ExitStack = field(default_factory=ExitStack)
 
 
 def _run_warnings(config: Config, parsed: RunArguments) -> Config:
@@ -997,20 +998,32 @@ class _BuiltRun(NamedTuple):
 def _build_run(
     parsed: RunArguments,
     config: Config,
-    resolved: ResolvedProfile,
     invocation_cwd: Path,
     environ: Mapping[str, str],
-    resources: ExitStack,
+    state: _RunState,
+    *,
+    check_limit: bool = True,
 ) -> _BuiltRun:
+    resolved = resolve_profile(
+        config, parsed.selector, parsed.options, option_flags(parsed.options)
+    )
+    state.resolved = resolved
     origins = option_origins(config, parsed.selector)
     env = expand_env(resolved.options.env or (), origins, environ)
-    prepared = _prepare_run(parsed, config, resolved, invocation_cwd, resources, env)
+    prepared = _prepare_run(parsed, config, resolved, invocation_cwd, state.resources, env)
     _check_provider_key(
         prepared.resolved,
         option_origins(config, parsed.selector, parsed.options, option_flags(parsed.options)),
         _agent_environ(environ, env),
     )
-    prompt = _run_prompt(parsed, prepared, invocation_cwd, environ, _agent_environ(environ, env))
+    prompt = _run_prompt(
+        parsed,
+        prepared,
+        invocation_cwd,
+        environ,
+        _agent_environ(environ, env),
+        check_limit=check_limit,
+    )
     invocation = _with_env(
         prepared.adapter.build(prepared.resolved, prompt), env, origins, resolved.agent, environ
     )
@@ -1024,26 +1037,18 @@ def _build_run(
 
 def _step_preparer(
     config: Config, invocation_cwd: Path, environ: Mapping[str, str]
-) -> Callable[[tuple[str, ...], str | None, bool], PreviewParts]:
-    def prepare(arguments: tuple[str, ...], text: str | None, sized: bool) -> PreviewParts:
+) -> StepPreparer:
+    def prepare(arguments: tuple[str, ...], text: str | None, *, check_limit: bool) -> PreviewParts:
         step = _StepRun(text, config.local_digest)
         parsed = _resolve_run_paths(_with_step(_parse_run(list(arguments)), step), invocation_cwd)
         _validate_selected_native_arguments(config, parsed.selector)
-        resolved = resolve_profile(
-            config, parsed.selector, parsed.options, option_flags(parsed.options)
-        )
-        unlimited = replace(resolved, options=replace(resolved.options, max_prompt=sys.maxsize))
-        with _without_stdin(), ExitStack() as resources:
+        state = _RunState()
+        with _without_stdin(), state.resources:
             built = _build_run(
-                parsed, config, resolved if sized else unlimited, invocation_cwd, environ, resources
+                parsed, config, invocation_cwd, environ, state, check_limit=check_limit
             )
-            invocation = built.invocation
-            limit = _prompt_limit(built.prepared.adapter, resolved)
             return preview_parts(
-                built.prepared.resolved,
-                invocation,
-                built.prepared.cwd,
-                built.prompt._replace(limit=limit),
+                built.prepared.resolved, built.invocation, built.prepared.cwd, built.prompt
             )
 
     return prepare
@@ -1090,9 +1095,15 @@ def _run_prompt(
     invocation_cwd: Path,
     environ: Mapping[str, str],
     agent_environ: Mapping[str, str],
+    *,
+    check_limit: bool,
 ) -> bytes:
     template = prepared.template
-    limit = _prompt_limit(prepared.adapter, prepared.resolved)
+    limit = (
+        _prompt_limit(prepared.adapter, prepared.resolved)
+        if check_limit
+        else PromptLimit(sys.maxsize)
+    )
     stdin_context = STDIN_CONTEXT in parsed.contexts
     prompt = acquire_prompt(
         prepared.bound.source,
@@ -1202,12 +1213,11 @@ def _run_selected(
     state: _RunState,
     step: _StepRun | None = None,
 ) -> int:
-    resolved: ResolvedProfile | None = None
     try:
         parsed = _with_step(_parse_run(arguments), step)
         state.json_mode = parsed.json
         with (
-            ExitStack() as resources,
+            state.resources,
             closing(_diagnostics_for(progress=parsed.progress)) as diagnostics,
         ):
             parsed = _resolve_run_paths(parsed, invocation_cwd)
@@ -1225,11 +1235,7 @@ def _run_selected(
                     prepare = _step_preparer(config, invocation_cwd, environ)
                     setup = WorkflowSetup(config, invocation_cwd, prepare)
                     return run_workflow(arguments, parsed, setup, state.stdout)
-            resolved = resolve_profile(
-                config, parsed.selector, parsed.options, option_flags(parsed.options)
-            )
-            state.resolved = resolved
-            built = _build_run(parsed, config, resolved, invocation_cwd, environ, resources)
+            built = _build_run(parsed, config, invocation_cwd, environ, state)
             prepared, invocation = built.prepared, built.invocation
             if parsed.dry_run:
                 _preview(
@@ -1264,7 +1270,7 @@ def _run_selected(
     except InputInterrupted as error:
         exit_code = SIGNAL_EXIT_BASE + error.signum
         payload = validation_error(
-            error, "interrupted", exit_code, status="interrupted", resolved=resolved
+            error, "interrupted", exit_code, status="interrupted", resolved=state.resolved
         )
         if state.json_mode:
             print(json.dumps(payload, ensure_ascii=False))
@@ -1273,7 +1279,7 @@ def _run_selected(
         return exit_code
     except PratError as error:
         payload = validation_error(
-            error, error.code, error.exit_code, status="error", resolved=resolved
+            error, error.code, error.exit_code, status="error", resolved=state.resolved
         )
         if state.json_mode:
             print(json.dumps(payload, ensure_ascii=False))

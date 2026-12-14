@@ -3,11 +3,11 @@ import os
 import shlex
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
 from types import MappingProxyType
-from typing import NamedTuple, cast
+from typing import NamedTuple, Protocol, cast
 
 from pratfall.cli.parsing import (
     _OPTION_SETTINGS,
@@ -64,10 +64,16 @@ from pratfall.workflow_supervisor import PreparedWorkflow, supervise
 LAUNCHER: tuple[str, ...] = (sys.executable, "-P", "-m", "pratfall", "__step")
 
 
+class StepPreparer(Protocol):
+    def __call__(
+        self, arguments: tuple[str, ...], text: str | None, *, check_limit: bool
+    ) -> PreviewParts: ...
+
+
 class WorkflowSetup(NamedTuple):
     config: Config
     invocation_cwd: Path
-    prepare_step: Callable[[tuple[str, ...], str | None, bool], PreviewParts]
+    prepare_step: StepPreparer
 
 
 def run_workflow(
@@ -268,7 +274,7 @@ def _emit_early(payload: dict[str, object], latch: _StdoutLatch, *, json_mode: b
 def _prepared_steps(
     prepared: PreparedWorkflow,
     config: Config,
-    prepare_step: Callable[[tuple[str, ...], str | None, bool], PreviewParts],
+    prepare_step: StepPreparer,
 ) -> tuple[dict[str, PreviewParts], list[tuple[WorkflowStep, PratError]]]:
     previews: dict[str, PreviewParts] = {}
     problems: list[tuple[WorkflowStep, PratError]] = []
@@ -284,7 +290,7 @@ def _prepared_steps(
 def _prepare_step(
     prepared: PreparedWorkflow,
     step: WorkflowStep,
-    prepare_step: Callable[[tuple[str, ...], str | None, bool], PreviewParts],
+    prepare_step: StepPreparer,
 ) -> PreviewParts:
     outputs = {entry.name: f"<output of {entry.name}>" for entry in prepared.workflow.steps}
     prompt = prepared.prompts[step.selector]
@@ -301,7 +307,7 @@ def _prepare_step(
     if problem is not None:
         raise PratError(problem, code=INVALID_ARGUMENTS)
     marked = item is not None or bool(step.bind) or (step.input == "upstream" and bool(step.after))
-    return prepare_step(arguments, text, not marked)
+    return prepare_step(arguments, text, check_limit=not marked)
 
 
 def _emit_cannot_start(
