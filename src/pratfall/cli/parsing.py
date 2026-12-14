@@ -758,21 +758,21 @@ def _parse_run(arguments: list[str]) -> RunArguments:
         values, tri_state["fast"], tri_state["notify"], repeated, scan.native_arguments
     )
     return RunArguments(
-        selector,
-        prompt_source,
-        _text_option(values.get("config"), "--config"),
-        _text_option(values.get("cwd"), "--cwd"),
-        "--json" in switches,
-        dry_run,
-        options,
-        "--progress" in switches,
-        "--trace" in switches,
-        _text_option(values.get("template"), "--template"),
-        tuple(contexts),
-        _typed_flag(scan, "-x", "--extract"),
-        edit is not None,
-        tuple(words),
-        tuple(repeated["parameters"]),
+        selector=selector,
+        prompt_source=prompt_source,
+        config=_text_option(values.get("config"), "--config"),
+        cwd=_text_option(values.get("cwd"), "--cwd"),
+        json="--json" in switches,
+        dry_run=dry_run,
+        options=options,
+        progress="--progress" in switches,
+        trace="--trace" in switches,
+        template=_text_option(values.get("template"), "--template"),
+        contexts=tuple(contexts),
+        extract=_typed_flag(scan, "-x", "--extract"),
+        edit=edit is not None,
+        words=tuple(words),
+        parameters=tuple(repeated["parameters"]),
     )
 
 
@@ -947,11 +947,7 @@ def help_request(arguments: list[str]) -> HelpRequest | None:
     tokens = _scan_run(arguments).tokens
     if not any(token.argument in {"-h", "--help"} for token in tokens):
         return None
-    words = [
-        token.argument
-        for token in tokens
-        if token.name not in _RUN_VALUE_FLAGS and token.argument[:1] != "-"
-    ]
+    words = [token.argument for token in tokens if token.argument[:1] != "-"]
     config = next((token.value for token in tokens if token.name == "--config"), None)
     json = any(token.argument == "--json" for token in tokens)
     return HelpRequest(words[0] if words else None, config, json)
@@ -962,11 +958,7 @@ def json_help_path(arguments: list[str]) -> tuple[str, ...] | None:
     flags = {token.argument for token in tokens}
     if "--json" not in flags or not flags & {"-h", "--help"}:
         return None
-    words = [
-        token.argument
-        for token in tokens
-        if token.name not in _RUN_VALUE_FLAGS and token.argument[:1] != "-"
-    ]
+    words = [token.argument for token in tokens if token.argument[:1] != "-"]
     return tuple(words[:2] if words[:1] == ["config"] else words[:1])
 
 
