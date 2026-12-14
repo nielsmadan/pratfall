@@ -163,7 +163,9 @@ def _doctor_result(
         ),
     )
     verdict = (
-        f"{len(problems)} problem{'s' if len(problems) > 1 else ''} found"
+        "check interrupted"
+        if interrupted is not None
+        else f"{len(problems)} problem{'s' if len(problems) > 1 else ''} found"
         if problems
         else "no problems found"
     )
@@ -175,12 +177,12 @@ def _doctor_result(
             if not isinstance(problem, UntrustedConfigError)
         ),
     ]
+    agent_lines = _agent_lines(records, versions=versions, complete=len(records) == len(AGENTS))
     lines = [
         "Config",
         *map(_escape_controls, config_lines),
         "",
-        *_agent_lines(records, versions=versions),
-        "",
+        *([*agent_lines, ""] if agent_lines else []),
         verdict,
     ]
     payload: dict[str, object] = {
@@ -203,7 +205,7 @@ def _doctor_result(
     return payload, lines, 0, None
 
 
-def _agent_lines(records: list[dict[str, object]], *, versions: bool) -> list[str]:
+def _agent_lines(records: list[dict[str, object]], *, versions: bool, complete: bool) -> list[str]:
     installed = [record for record in records if record["installed"]]
     header = ("NAME", "PATH", *(("VERSION",) if versions else ()))
     rows = [
@@ -215,8 +217,9 @@ def _agent_lines(records: list[dict[str, object]], *, versions: bool) -> list[st
         for record in installed
     ]
     missing = [_missing_name(record) for record in records if not record["installed"]]
+    heading = f"Agents: {len(installed)} installed" if installed else "Agents: none installed"
     return [
-        f"Agents: {len(installed)} installed" if installed else "Agents: none installed",
+        *([heading] if installed or complete else []),
         *(render_table([header, *rows]) if rows else []),
         *([f"not installed: {', '.join(missing)}"] if missing else []),
     ]

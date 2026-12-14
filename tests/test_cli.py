@@ -1850,6 +1850,41 @@ def test_doctor_version_interruption_during_probe_stops_and_restores_handlers(
         os.kill(pid, 0)
 
 
+def test_interrupted_text_doctor_versions_ends_with_check_interrupted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = "import os,signal,time;os.kill(os.getppid(),signal.SIGINT);time.sleep(30)"
+    config = _version_config(tmp_path, {"codex": [sys.executable, "-c", code]})
+    loaded = load_config(config, cwd=tmp_path, env=os.environ)
+    checked = _unchecked(loaded)
+    assert _doctor(checked, False, versions=True, cwd=tmp_path, which=_absolute_only) == 130
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert lines[:2] == ["Config", ""]
+    assert lines[2] == "Agents: 1 installed"
+    assert lines[-2:] == ["", "check interrupted"]
+    assert captured.err == "prat: interrupted by SIGINT (signal 2)\n"
+
+
+def test_text_doctor_interrupted_during_discovery_shows_no_agent_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _version_config(tmp_path, {"codex": [sys.executable, "-c", "print('later')"]})
+    loaded = load_config(config, cwd=tmp_path, env=os.environ)
+    lookups: list[str] = []
+
+    def interrupt_after_one(executable: str) -> None:
+        lookups.append(executable)
+        if len(lookups) == 2:
+            os.kill(os.getpid(), signal.SIGINT)
+
+    checked = _unchecked(loaded)
+    assert _doctor(checked, False, versions=True, cwd=tmp_path, which=interrupt_after_one) == 130
+    captured = capsys.readouterr()
+    assert captured.out == "Config\n\ncheck interrupted\n"
+    assert captured.err == "prat: interrupted by SIGINT (signal 2)\n"
+
+
 @pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM])
 def test_doctor_version_interruption_during_discovery_is_normalized(
     tmp_path: Path,
@@ -2026,12 +2061,14 @@ def test_doctor_version_interruption_during_result_preparation_is_normalized(
         launches += 1
         return run_process(invocation, cwd, timeout, limits=limits)
 
-    def interrupt_agent_lines(records: list[dict[str, object]], *, versions: bool) -> list[str]:
+    def interrupt_agent_lines(
+        records: list[dict[str, object]], *, versions: bool, complete: bool
+    ) -> list[str]:
         nonlocal agent_lines_calls
         agent_lines_calls += 1
         if agent_lines_calls == 1:
             os.kill(os.getpid(), signal.SIGINT)
-        return real_agent_lines(records, versions=versions)
+        return real_agent_lines(records, versions=versions, complete=complete)
 
     monkeypatch.setattr(doctor_module, "run", counting_run)
     monkeypatch.setattr(doctor_module, "_agent_lines", interrupt_agent_lines)

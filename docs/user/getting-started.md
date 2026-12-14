@@ -107,7 +107,8 @@ This runs each installed agent's configured command with its version arguments: 
 limit per output stream. Configured wrappers run too, so their normal side effects apply.
 
 Probe failures appear in the report; they do not fail the inventory command. An interruption
-stops the remaining probes. Version checks do not verify authentication.
+stops the remaining probes, and the report ends with `check interrupted`. Version checks do not
+verify authentication.
 
 ## Next steps
 
