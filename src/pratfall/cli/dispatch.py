@@ -155,9 +155,7 @@ class _NativeLabels:
 def _validate_native_arguments(
     resolved: ResolvedProfile, labels: _NativeLabels, origins: Mapping[str, OptionOrigin]
 ) -> None:
-    adapter = ADAPTERS.get(resolved.agent.name)
-    if adapter is not None:
-        _validate_adapter_arguments(adapter, resolved, labels, origins)
+    _validate_adapter_arguments(ADAPTERS[resolved.agent.name], resolved, labels, origins)
 
 
 def _validate_adapter_arguments(
@@ -872,10 +870,13 @@ def _prepare_run_schema(
 ) -> ResolvedProfile:
     if resolved.options.schema is None:
         return resolved
+    origin = origins.get("schema", OptionOrigin("schema"))
     transport = adapter.schema_transport
     if transport is None:
-        raise PratError("agent does not support schema output", code="invalid_arguments")
-    origin = origins.get("schema", OptionOrigin("schema"))
+        raise PratError(
+            f"{origin.label}: {resolved.agent.label} does not support schema output",
+            code=origin.code,
+        )
     prepared = resources.enter_context(prepare_schema(resolved.options.schema, origin, transport))
     if adapter.validate_schema is not None:
         try:
