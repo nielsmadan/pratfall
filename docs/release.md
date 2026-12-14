@@ -87,8 +87,8 @@ covering template listings, composed prompt previews, extraction with native fai
 raw traces, and a fake editor on a controlling terminal. Editor scenarios verify terminal
 reads/writes, foreground ownership and attribute restoration, and temporary-file cleanup after
 accepted and rejected edits. Q18 checks the bash, zsh and fish completion scripts, and that
-the hidden completion callback offers agents, aliases, configured profiles and the `workflows`
-command without launching an agent. F01 runs a parallel fan-out and merge workflow through the
+the hidden completion callback offers agents, aliases, the management commands and configured
+profiles without launching an agent. F01 runs a parallel fan-out and merge workflow through the
 installed command, and F02 runs `each` steps over lines with `as` and over a JSON array with
 `max_parallel = 2`, checking item results and the joined merge input.
 W04–W07 also run both installations through all four public control families: exact native argv and composed prompts across eight agents, CLI/config path origins under a different

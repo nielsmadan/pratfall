@@ -43,10 +43,14 @@ the [agent references](reference/overview.md).
   `extends` is flattened once after that merge, so a `.pratfile` child can extend a base defined
   in the global config; chains resolve nearest-ancestor-first and a cycle is an error. Invocation
   options override profile options, the profile's inherited options, local defaults, global
-  defaults, and built-in defaults; all effective profiles are validated. Command paths, profile fields, and inherited defaults retain their defining file's
-  location. Aliases of the global file load once through the selected local path, preserving that
-  path's command base. The CLI selects one diagnostics writer per invocation and sends
-  duplicate-profile warnings through it, before reading the prompt or launching an agent.
+  defaults, and built-in defaults. A profile or workflow that fails to resolve is recorded in
+  `Config.blocked` with its error instead of failing the load; the error is raised only when a
+  command selects that name, while `config validate` and `doctor` report every entry. Command
+  paths, profile fields, and inherited defaults retain their defining file's location. Aliases
+  of the global file load once through the selected local path, preserving that path's command
+  base. The CLI selects one diagnostics writer per invocation and sends a note
+  that a local profile, workflow or template replaces a global one through it, only on runs that
+  use that name, before reading the prompt or launching an agent.
 - [option_paths.py](../src/pratfall/option_paths.py) resolves auxiliary directory paths from their
   defining config file or invocation directory without filesystem inspection or lexical `..`
   normalization. Dispatch canonicalizes and checks selected directory targets before native
@@ -114,8 +118,11 @@ the [agent references](reference/overview.md).
   restrictions only where verified. No full schema validator or network `$ref` access is added.
   `Adapter.for_schema()` binds optional schema decoder/consumer implementations once, retaining the
   same direct, convenience and incremental seams and leaving the runner schema-neutral.
-  Codex and Qwen use private file snapshots. Their schema JSONL consumers override only the record
-  parser with strict JSON validation; ordinary protocol parsing stays compatible. Schema events
+  Codex and Qwen use private file snapshots. Their schema JSONL consumers parse records with strict
+  JSON validation; ordinary protocol parsing stays compatible. They also override more than the
+  parser: Codex's handles `turn.started`, `turn.completed` and `item.completed` itself, and Qwen's
+  overrides its text, success and result handling, so a change to either adapter's turn handling
+  belongs in both of its consumers. Schema events
   allow two additional envelope containers, while answers independently retain the 64-container
   limit. Configured consumer numeric widths apply to event literals and Codex's answer JSON.
   Codex replaces the last valid structured partial without joining turns; the last completed
@@ -182,9 +189,10 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   results: steps started, and per `each` step the instances launched, running and finished, plus a
   `failed` flag set where outcomes are recorded. `ready_work` takes those counts and starts the next
   items in order while fewer than `max_parallel` are running, so a pass costs the same at 4096
-  items as at ten. An `each` step's aggregate is computed once, when its last instance finishes;
-  a failed instance stops new launches, and a split or limit error fails the step before any
-  instance starts.
+  items as at ten. The supervisor treats an `each` step as finished when every item has an
+  outcome and passes its output downstream then; the workflow result recomputes the aggregate from
+  the recorded outcomes. A failed instance stops new launches, and a split or limit error fails
+  the step before any instance starts.
 - **The `__step` protocol.** The hidden `__step` command is intercepted like `__complete`. With a
   terminal on stdin it fails at once with `'__step' is internal; workflows run it` (exit 2), since
   only a person typing it leaves stdin a terminal. The parent writes a JSON spec to an unlinked temporary file that becomes the child's stdin: `version`
@@ -195,7 +203,9 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   child whose loaded local config has a different digest fails with `invalid_config` before
   validating native options. The spec is bounded by `workflow_spec_bytes` of the largest `max_prompt` among the workflow's
   steps, which the parent passes in `PRAT_STEP_SPEC_BYTES` and the child removes from its
-  environment before reading. The parent raises its own soft `RLIMIT_NOFILE` for the run and
+  environment before reading. The parent raises its own soft `RLIMIT_NOFILE` for the run (on
+  macOS up to `kern.maxfilesperproc`, read through `ctypes`; every command imports the supervisor,
+  so prat needs a Python built with `_ctypes`, as standard builds are) and
   passes the soft limit it started with in `PRAT_STEP_OPEN_FILES`; the child removes it and
   restores that limit first, so the agent inherits it. The child moves the spec off fd 0, points
   fd 0 and `sys.stdin` at nothing, runs the ordinary run path with the step's input as its base
@@ -206,7 +216,8 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   the child's working directory, cannot shadow standard-library modules the child imports.
 - **Results.** The parent accepts a child's stdout only as one JSON object with the documented
   run-result fields and a matching exit code. Anything else, an oversized result, or a failed
-  spawn becomes a synthesized step result with the full key set, null usage and cost, and the
+  spawn becomes a synthesized step result with only the common keys (`schema_version`, `status`,
+  `exit_code`, `output`, `duration_ms`, `usage`, `cost_usd`, `error`), null usage and cost, and the
   matching error code. A hung child is torn down after its timeout plus two termination graces and
   a fixed slack, as `timeout`. The parent relays child stderr line by line with a `[STEP] ` prefix
   through a nonblocking sink, capping each line at 64 KiB.
