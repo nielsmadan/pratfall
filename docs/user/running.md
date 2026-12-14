@@ -433,8 +433,11 @@ lines.
 
 Progress updates contain category labels only, with at most one update per second and a heartbeat
 at least every five seconds. `--progress` applies to one run and cannot be saved in a profile.
-A slow stderr reader can cause progress, trace, and diagnostic writes to be dropped in this mode,
-so they do not delay the agent deadline. Trace can show only what the native CLI emits.
+A slow stderr reader can cause progress lines to be dropped in this mode, so they do not delay the
+agent deadline. After the agent exits, its stderr, the trace and the closing line wait up to a
+second for the reader; whatever still does not fit is dropped, and stderr ends with
+`prat: stderr output truncated; the reader did not keep up`. Trace can show only what the native
+CLI emits.
 
 On a nonzero native exit, the agent's own stderr is already on the terminal, so the closing line
 names only the status, how long the run took, and any failure the agent reported in its output,

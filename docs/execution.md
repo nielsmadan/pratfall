@@ -388,9 +388,12 @@ relay write through [`write_nonblocking`](../src/pratfall/nonblocking.py), which
 stderr's descriptor flags: `O_NONBLOCK` belongs to the open file description, which stdout shares under
 `2>&1` or on a terminal, so setting it would make result writes fail with `BlockingIOError`.
 Instead each write of at most `PIPE_BUF` bytes waits for `select` to report the descriptor
-writable, and a full descriptor drops the write. Backpressure therefore drops progress, trace and
-diagnostic writes rather than delaying the run; other sink failures enter normal cleanup and
-result handling.
+writable, and a full descriptor drops the write. Backpressure therefore drops progress writes
+while the agent runs, and workflow relay writes throughout, rather than delaying the run. Once a
+run's agent has exited, its trace replay, native stderr and closing line wait for the descriptor
+instead, within one second overall; if that runs out, the rest is dropped and the run ends with
+one `prat: stderr output truncated` note on a new line. Other sink failures enter normal cleanup
+and result handling.
 
 [`_doctor`](../src/pratfall/cli/doctor.py) reuses the runner with a three-second deadline and
 64 KiB per-stream bounds. The CLI selects opaque text and records per-agent probe errors;

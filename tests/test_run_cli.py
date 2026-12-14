@@ -26,6 +26,7 @@ from pratfall.catalog import BY_SELECTOR
 from pratfall.cli import dispatch as dispatch_module
 from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
+from pratfall.cli import presentation as presentation_module
 from pratfall.cli.presentation import _presentation_error, colour_enabled
 from pratfall.config import init_config
 from pratfall.limits import (
@@ -2965,6 +2966,71 @@ def test_progress_restores_stderr_flags_and_replays_native_diagnostics_once(
     assert written.count("native diagnostic") == 1
     assert "s starting" in written
     assert re.search(rf"prat: Codex finished in {DURATION}\n", written)
+
+
+def test_progress_relays_all_post_run_stderr_to_a_terminal_that_keeps_reading(
+    tmp_path: Path,
+) -> None:
+    noise = "import sys\nfor index in range(4000): print(f'line {index} ' + 'x' * 70, file=sys.stderr)\n"
+    config = write_agent(tmp_path, "claude", noise + CLAUDE_SUCCESS)
+    primary, secondary = os.openpty()
+    try:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "pratfall",
+                "cc",
+                "hello",
+                "--progress",
+                "--config",
+                str(config),
+            ],
+            cwd=tmp_path,
+            env=_progress_env(tmp_path),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=secondary,
+        )
+    finally:
+        os.close(secondary)
+    chunks: list[bytes] = []
+    try:
+        with suppress(OSError):
+            while chunk := os.read(primary, 65536):
+                chunks.append(chunk)
+    finally:
+        os.close(primary)
+    stdout = process.communicate(timeout=30)[0]
+    lines = b"".join(chunks).decode("utf-8").replace("\r\n", "\n").split("\n")
+    assert process.returncode == 0
+    assert stdout == b"Claude: hello\n"
+    assert [line for line in lines if line.startswith("line ")] == [
+        f"line {index} " + "x" * 70 for index in range(4000)
+    ]
+    assert lines[-3] == "claude diagnostic"
+    assert re.fullmatch(rf"prat: Claude Code finished in {DURATION}", lines[-2])
+    assert lines[-1] == ""
+
+
+def test_progress_ends_with_one_note_on_a_new_line_when_post_run_stderr_is_cut(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def cut_native_stderr(descriptor: int, data: bytes, deadline: float | None = None) -> int:
+        return os.write(descriptor, data[:8] if b"native diagnostic" in data else data)
+
+    monkeypatch.setattr(presentation_module, "write_nonblocking", cut_native_stderr)
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
+    diagnostics = tmp_path / "diagnostics.log"
+    with diagnostics.open("w", encoding="utf-8") as stream:
+        monkeypatch.setattr(sys, "stderr", stream)
+        assert main(["cx", "prompt", "--progress", "--json", "--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "success"
+    assert diagnostics.read_text(encoding="utf-8").endswith(
+        "\nnative d\nprat: stderr output truncated; the reader did not keep up\n"
+    )
 
 
 @pytest.mark.usefixtures("terminal_stderr")

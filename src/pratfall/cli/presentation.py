@@ -2,6 +2,7 @@ import json
 import os
 import shlex
 import sys
+import time
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
@@ -164,6 +165,8 @@ class _Diagnostics(Protocol):
 
     def progress_callback(self) -> Callable[[int, Activity], None] | None: ...
 
+    def after_run(self) -> None: ...
+
     def fail(self) -> None: ...
 
     def line(self, value: str) -> None: ...
@@ -189,6 +192,9 @@ class _StreamDiagnostics:
         return None
 
     def progress_callback(self) -> Callable[[int, Activity], None] | None:
+        return None
+
+    def after_run(self) -> None:
         return None
 
     def fail(self) -> None:
@@ -220,6 +226,11 @@ class _StreamDiagnostics:
         sys.stderr.flush()
 
 
+_POST_RUN_WAIT = 1.0
+_TRUNCATION_NOTE_WAIT = 0.25
+_TRUNCATION_NOTE = b"prat: stderr output truncated; the reader did not keep up\n"
+
+
 class _ProgressDiagnostics:
     start_errors: ClassVar[tuple[type[Exception], ...]] = (AttributeError, OSError, ValueError)
     write_errors: ClassVar[tuple[type[Exception], ...]] = (OSError,)
@@ -227,6 +238,8 @@ class _ProgressDiagnostics:
     def __init__(self) -> None:
         self.failed = False
         self.fd: int | None = None
+        self.deadline: float | None = None
+        self.truncation: bytes | None = None
 
     def open(self) -> None:
         if self.fd is None:
@@ -237,6 +250,9 @@ class _ProgressDiagnostics:
 
     def progress_callback(self) -> Callable[[int, Activity], None] | None:
         return self.progress
+
+    def after_run(self) -> None:
+        self.deadline = time.monotonic() + _POST_RUN_WAIT
 
     def fail(self) -> None:
         self.failed = True
@@ -249,16 +265,27 @@ class _ProgressDiagnostics:
 
     def bytes(self, value: bytes) -> None:
         descriptor = self.fd
-        if self.failed or descriptor is None:
+        if self.failed or self.truncation is not None or descriptor is None:
             return
         try:
-            write_nonblocking(descriptor, value)
+            written = write_nonblocking(descriptor, value, self.deadline)
         except OSError:
             self.failed = True
             raise
+        if self.deadline is not None and written < len(value):
+            cut = written > 0 and value[written - 1] != ord("\n")
+            self.truncation = (b"\n" if cut else b"") + _TRUNCATION_NOTE
 
     def flush(self) -> None:
-        return None
+        descriptor, note = self.fd, self.truncation
+        if self.failed or descriptor is None or not note:
+            return
+        self.truncation = b""
+        try:
+            write_nonblocking(descriptor, note, time.monotonic() + _TRUNCATION_NOTE_WAIT)
+        except OSError:
+            self.failed = True
+            raise
 
     def progress(self, elapsed_ms: int, category: Activity) -> None:
         self.line(f"prat: {elapsed_ms / 1000:.1f}s {ACTIVITY_LABELS[category]}")

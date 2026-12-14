@@ -1,13 +1,14 @@
 import errno
 import os
 import select
+import time
 
 
-def write_nonblocking(descriptor: int, data: bytes) -> int:
+def write_nonblocking(descriptor: int, data: bytes, deadline: float | None = None) -> int:
     offset = 0
     while offset < len(data):
         try:
-            if not _writable(descriptor):
+            if not _writable(descriptor, deadline):
                 return offset
             written = os.write(descriptor, data[offset : offset + select.PIPE_BUF])
         except BlockingIOError:
@@ -22,8 +23,9 @@ def write_nonblocking(descriptor: int, data: bytes) -> int:
     return offset
 
 
-def _writable(descriptor: int) -> bool:
+def _writable(descriptor: int, deadline: float | None) -> bool:
+    wait = 0.0 if deadline is None else max(0.0, deadline - time.monotonic())
     try:
-        return bool(select.select([], [descriptor], [], 0)[1])
+        return bool(select.select([], [descriptor], [], wait)[1])
     except ValueError as error:
         raise OSError(errno.EBADF, str(error)) from error

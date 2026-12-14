@@ -596,6 +596,7 @@ def _present_run(
             decoded, native_stderr, _cleanup_group(process)
         )
     result = normalize(resolved, process, decoded)
+    diagnostics.after_run()
     native_stdout = _trace_stdout(plan, process)
     if native_stdout:
         try:
