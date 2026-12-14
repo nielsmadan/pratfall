@@ -287,6 +287,7 @@ def test_a_setting_block_escapes_control_characters_line_by_line(tmp_path: Path)
 
 SAMPLE_SETTINGS: dict[str, object] = {
     "model": "m",
+    "provider": "openrouter",
     "timeout": 1.0,
     "max_budget_usd": 1.0,
     "max_turns": 1,

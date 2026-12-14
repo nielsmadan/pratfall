@@ -250,10 +250,6 @@ _RUN_USAGE = "prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...] [-- NATIVE_ARGS]
 _WORKFLOW_USAGE = "prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...]"
 
 
-def run_flag_help() -> dict[str, str]:
-    return {flag: option.help for option in _RUN_OPTIONS for flag in option.flags}
-
-
 def run_options_text(
     *, workflow: bool = False, supports: Callable[[str], bool] = lambda _setting: True
 ) -> str:

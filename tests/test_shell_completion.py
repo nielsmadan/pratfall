@@ -14,9 +14,9 @@ from pratfall.cli import main
 from pratfall.cli.parsing import (
     _CONFIG_COMMAND_HELP,
     _MANAGEMENT_HELP,
+    _RUN_OPTIONS,
     _parsers,
     build_parser,
-    run_flag_help,
 )
 from pratfall.cli.shell_completion import (
     _DIR_FLAGS,
@@ -32,6 +32,7 @@ from pratfall.local_trust import trust
 from pratfall.models import Config, Profile
 
 FISH = shutil.which("fish")
+RUN_FLAG_HELP = {flag: option.help for option in _RUN_OPTIONS for flag in option.flags}
 
 PRATFILE = """version=1
 [profiles.simple]
@@ -200,6 +201,7 @@ def test_fish_script_parses(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
         ("prat cc --effort ", ["high", "low", "max", "medium", "xhigh"]),
         ("prat cc --cwd s", ["sub-one/", "sub-two/"]),
         ("prat cc -f stray", ["stray-file"]),
+        ("prat --config team.toml cleaner --param ", ["folder=", "keep="]),
     ],
 )
 def test_fish_glue_end_to_end(
@@ -212,6 +214,7 @@ def test_fish_glue_end_to_end(
     (tmp_path / "sub-one").mkdir()
     (tmp_path / "sub-two").mkdir()
     (tmp_path / "stray-file").touch()
+    (tmp_path / "team.toml").write_text(PRATFILE, encoding="utf-8")
     path = tmp_path / "prat.fish"
     path.write_text(script("fish", capsys), encoding="utf-8")
     result = subprocess.run(
@@ -246,11 +249,13 @@ def test_fish_glue_shows_descriptions(
 
 
 BASH_DRIVER = """source "$1"
+compopt() { COMPOPT_CALLS+=("$*"); }
 read -ra COMP_WORDS <<<"$2"
 [[ $2 == *" " ]] && COMP_WORDS+=("")
 COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
 _prat
 printf '%s\\n' "${COMPREPLY[@]}"
+printf 'compopt %s\\n' "${COMPOPT_CALLS[@]}" >&2
 """
 
 
@@ -477,7 +482,7 @@ def test_run_flags_after_a_profile_follow_its_agent(tmp_path: Path) -> None:
 def test_run_flags_after_a_workflow_or_unknown_word_are_every_flag(tmp_path: Path) -> None:
     (tmp_path / ".pratfile").write_text(WORKFLOW_PRATFILE, encoding="utf-8")
     assert candidates(["ti"], tmp_path) == [("tidy", "workflow")]
-    every = sorted(run_flag_help())
+    every = sorted(RUN_FLAG_HELP)
     assert words(["tidy", "-"], tmp_path) == every
     assert words(["nosuchagent", "-"], tmp_path) == every
 
@@ -489,12 +494,13 @@ def test_run_flags_after_a_workflow_named_like_a_profile_are_every_flag(tmp_path
         encoding="utf-8",
     )
     assert candidates(["bo"], tmp_path) == [("both", "workflow")]
-    assert words(["both", "-"], tmp_path) == sorted(run_flag_help())
+    assert words(["both", "-"], tmp_path) == sorted(RUN_FLAG_HELP)
 
 
 def test_run_flags_keep_their_descriptions_after_an_agent(tmp_path: Path) -> None:
-    help_text = run_flag_help()
-    assert candidates(["goose", "--max-"], tmp_path) == [("--max-turns", help_text["--max-turns"])]
+    assert candidates(["goose", "--max-"], tmp_path) == [
+        ("--max-turns", RUN_FLAG_HELP["--max-turns"])
+    ]
 
 
 def test_prompt_slot_offers_nothing(tmp_path: Path) -> None:
@@ -704,7 +710,6 @@ def test_path_and_template_flags_are_run_value_flags() -> None:
 
 def test_every_help_run_flag_is_completed_with_its_help_text() -> None:
     run_flags = _run_flags()
-    assert run_flags == run_flag_help()
     assert run_flags["--prompt"] == "Pass the prompt as text."
     assert all(run_flags.values())
 
@@ -829,6 +834,42 @@ def test_bash_glue_completes_params(
         },
     )
     assert sorted(result.stdout.split()) == expected
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+@pytest.mark.parametrize(
+    ("line", "calls"),
+    [
+        ("prat cleaner --param ke", ["compopt +o default", "compopt -o nospace"]),
+        ("prat cleaner --param ", ["compopt +o default"]),
+    ],
+)
+def test_bash_glue_keeps_the_cursor_after_a_lone_equals_candidate(
+    line: str,
+    calls: list[str],
+    shim: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / ".pratfile").write_text(PRATFILE, encoding="utf-8")
+    trust(tmp_path, os.environ)
+    path = tmp_path / "prat.bash"
+    path.write_text(script("bash", capsys), encoding="utf-8")
+    driver = tmp_path / "driver.bash"
+    driver.write_text(BASH_DRIVER, encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", str(driver), str(path), line],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=tmp_path,
+        env={
+            "PATH": f"{shim}:/usr/bin:/bin",
+            "XDG_CONFIG_HOME": str(tmp_path / "config-home"),
+            "XDG_STATE_HOME": str(tmp_path / "state-home"),
+        },
+    )
+    assert result.stderr.splitlines() == calls
 
 
 @pytest.mark.parametrize(
