@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from pratfall.catalog import AGENTS
-from pratfall.cli.listing import help_page, help_text, list_view, profile_page
+from pratfall.cli.listing import help_page, help_text, list_view, profile_page, workflow_page
 from pratfall.cli.presentation import display_width, render_table
 from pratfall.config import load_config, supports_setting, validate_capabilities
 from pratfall.errors import PratError
@@ -138,7 +138,7 @@ def test_sets_names_text_and_list_settings_by_key(tmp_path: Path) -> None:
     )
     config = load_config(cwd=tmp_path, env=os.environ)
     _, lines = list_view(config, "profiles", width=None, which=nothing_installed)
-    sets = "timeout=600 fast=True add_dirs instructions native_args prompt (folder, depth)"
+    sets = "timeout=600 fast=true add_dirs instructions native_args prompt (folder, depth)"
     assert lines[1] == f"p     claude  -        {sets}  local"
 
 
@@ -177,7 +177,7 @@ def test_profile_page_names_the_origin_of_each_value(tmp_path: Path) -> None:
         "effort          high           profiles.weekly (local)\n"
         "timeout         3600           built-in default\n"
         "max_prompt      4 MiB          built-in default\n"
-        "notify          False          defaults (local)\n"
+        "notify          false          defaults (local)\n"
         'command_prefix  ["nice"]       agents.claude\n'
         "prompt          (below)        profiles.weekly (local)\n"
         "\n"
@@ -306,3 +306,67 @@ def test_supported_run_options_match_what_validation_accepts(agent: AgentSpec) -
         except PratError:
             accepted = False
         assert supports_setting(agent, setting) is accepted, setting
+
+
+def test_help_headers_escape_control_characters_in_config_paths(tmp_path: Path) -> None:
+    path = write(
+        tmp_path / "team\x1b]0;owned\x07/team.toml",
+        '[profiles.p]\nagent="claude"\n[workflows.w]\nsteps=[{name="a", profile="p"}]\n',
+    )
+    config = load_config(str(path), cwd=tmp_path, env=os.environ)
+    shown = str(tmp_path / "team\\x1b]0;owned\\x07/team.toml")
+    assert profile_page(config, "p").split("\n")[0] == f"p: profile for claude, local ({shown})"
+    assert workflow_page(config, "w").split("\n")[0] == f"w: workflow, local ({shown})"
+
+
+def test_a_profile_with_a_broken_extends_stays_listed_with_a_pointer(tmp_path: Path) -> None:
+    path = write(
+        tmp_path / ".pratfile",
+        '[profiles.base]\nagent="claude"\n[profiles.child]\nextends="bse"\neffort="high"\n',
+    )
+    config = load_config(cwd=tmp_path, env=os.environ)
+    payload, lines = list_view(config, "profiles", width=None, which=nothing_installed)
+    assert lines == [
+        "NAME   AGENT   EXTENDS  SETS         FROM",
+        "base   claude  -        -            local",
+        "child  -       bse      effort=high  local (broken; prat config validate)",
+    ]
+    records = payload["profiles"]
+    assert isinstance(records, list)
+    assert [record["error"] for record in records] == [
+        None,
+        f"{path}: profiles.child.extends: unknown profile 'bse'; did you mean 'base'?",
+    ]
+    assert records[1] == {
+        "name": "child",
+        "agent": None,
+        "extends": "bse",
+        "source": str(path),
+        "options": None,
+        "prompt": None,
+        "prompt_source": None,
+        "parameters": [],
+        "error": f"{path}: profiles.child.extends: unknown profile 'bse'; did you mean 'base'?",
+    }
+
+
+def test_agent_records_report_the_configured_command(tmp_path: Path) -> None:
+    write(tmp_path / ".pratfile", '[agents.claude]\ncommand=["clwrap", "--quiet"]\n')
+    config = load_config(cwd=tmp_path, env=os.environ)
+    payload, _ = list_view(config, "agents", width=None, which=nothing_installed)
+    records = payload["agents"]
+    assert isinstance(records, list)
+    commands = {record["name"]: record["command"] for record in records}
+    assert (commands["claude"], commands["codex"]) == (["clwrap", "--quiet"], ["codex"])
+    entry = help_page(config, "cc", nothing_installed)["entry"]
+    assert isinstance(entry, dict)
+    assert entry["command"] == ["clwrap", "--quiet"]
+
+
+@pytest.mark.parametrize(("selector", "limit"), [("gemini", 1024 * 1024), ("codex", None)])
+def test_agent_capabilities_carry_the_argument_prompt_limit(
+    selector: str, limit: int | None
+) -> None:
+    entry = help_page(Config(Path("c.toml")), selector, nothing_installed)["entry"]
+    assert isinstance(entry, dict)
+    assert entry["capabilities"]["argument_prompt_limit"] == limit

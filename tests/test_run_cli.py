@@ -1609,7 +1609,7 @@ def test_profile_env_shows_names_in_listings(
     assert json.loads(listing)["profiles"][0]["options"]["env"] == ["SHARED", "OVER", "HOME_COPY"]
     assert main(["help", "work", "--config", str(config)]) == 0
     page = capsys.readouterr().out
-    assert ["env", '["SHARED",', '"OVER",', '"HOME_COPY"]', "profiles.work"] in [
+    assert ["env", '["SHARED",', '"OVER",', '"HOME_COPY"]', "profiles.work", "(local)"] in [
         line.split() for line in page.splitlines()
     ]
     assert "hidden-value" not in listing + page
@@ -3423,8 +3423,8 @@ def test_a_smaller_max_prompt_applies_to_an_argument_agent_and_stops_stdin(
     ("selector", "line", "size"),
     [
         ("cc", "max_prompt: 4 MiB (built-in default)", 4194304),
-        ("big", "max_prompt: 16 MiB (profiles.big)", 16777216),
-        ("small-gm", "max_prompt: 512 KiB (defaults)", 524288),
+        ("big", "max_prompt: 16 MiB (profiles.big (local))", 16777216),
+        ("small-gm", "max_prompt: 512 KiB (defaults (local))", 524288),
         ("gm", "max_prompt: 1 MiB (Gemini takes the prompt as an argument)", 1048576),
     ],
 )

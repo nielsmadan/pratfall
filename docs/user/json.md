@@ -371,9 +371,11 @@ A passing result has `"valid": true`, `"problems": []` and no `status`, `exit_co
 `prat list --json` returns `{"schema_version": 1, "profiles": [...], "workflows": [...],
 "templates": [...], "agents": [...]}`; `prat list SECTION --json` returns only that section's key.
 Each array holds the records described below, sorted by name, except `agents`, which follows
-catalog order. An agent record has `name`, `label`, `aliases`, `command`, `capabilities` (including
-`fast` and `provider`) and the boolean `installed`: whether the configured executable is found on `PATH`, the same
-lookup `prat doctor` does. An unknown SECTION is `invalid_arguments`.
+catalog order. An agent record has `name`, `label`, `aliases`, `command` (the `[agents.NAME]
+command` when one is configured, else the built-in command), `capabilities` (including `fast`,
+`provider` and `argument_prompt_limit`: the byte cap on a prompt the agent takes as a command
+argument, null for agents that read it from stdin) and the boolean `installed`: whether the
+configured executable is found on `PATH`, the same lookup `prat doctor` does. An unknown SECTION is `invalid_arguments`.
 `prat completion` prints shell code and rejects `--json` with `invalid_arguments`.
 `prat --version --json` returns `{"schema_version": 1, "version": "1.1.0"}`. A line with neither a
 selector nor a management command, such as `prat --json`, returns the standard error object with
@@ -389,8 +391,11 @@ path.
 A `profiles` record has `name`, `agent`, `extends` (the parent profile or null), `source` (the
 defining file's absolute path), `options` (every resolved option; `env` lists variable names only,
 never values), `prompt` and `prompt_source`
-(the file that defines the prompt), both null without a profile `prompt`, and `parameters`, the
-prompt's parameter names in order.
+(the file that defines the prompt), both null without a profile `prompt`, `parameters`, the
+prompt's parameter names in order, and `error`, null unless the profile cannot be resolved, such as
+one whose `extends` names no profile. A broken profile keeps `name`, `extends`, `source` and
+`error`, with `agent`, `options`, `prompt` and `prompt_source` null and `parameters` empty; its
+text row reads AGENT `-` and FROM `… (broken; prat config validate)`.
 
 A `templates` record contains `name`, the unexpanded `prompt`, the defining file's absolute `source` path, and
 `parameters`, the prompt parameter names in order of first appearance (empty when there are none).

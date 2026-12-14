@@ -1262,7 +1262,7 @@ def load_config(
         config = replace(
             _merge_configs(_load_file(global_path, required=False, env=env), local),
             local_digest=None if contents is None else digest(contents),
-            local_source=local_path if contents is not None and explicit is None else None,
+            local_source=local_path if contents is not None else None,
         )
     return _resolved(config)
 

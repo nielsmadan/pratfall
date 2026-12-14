@@ -143,6 +143,9 @@ _SCHEMA = frozenset({"claude", "codex", "qwen"})
 _PROVIDER = frozenset({"claude", "codex", "opencode", "kilo", "pi", "openclaw", "goose", "hermes"})
 _INSTRUCTIONS = frozenset({"claude", "codex", "qwen", "droid"})
 _SESSION_IDS = frozenset({"claude", "grok"})
+_ARGUMENT_PROMPTS = frozenset(
+    {"gemini", "copilot", "kiro", "cursor", "kimi", "warp", "devin", "grok"}
+)
 _REPORTS_SESSION_IDS = frozenset({"claude", "codex", "copilot", "cursor", "grok", "droid", "kimi"})
 _STDIN_PREFIXES = {
     "kilo": ["run", "--format", "json"],
@@ -2378,7 +2381,7 @@ def _exercise_a_inventory(prat: Path, root: Path, config: Path) -> dict[str, obj
     assert len(_records(payload["agents"])) == len(records) == len(AGENTS)
     assert set(records) == set(AGENTS)
     for name, record in records.items():
-        assert record["command"] == [AGENTS[name]]
+        assert _texts(record["command"])[-2:] == ["--fake-native", name]
         assert record["aliases"] == [alias for alias, agent in ALIASES.items() if agent == name]
         assert record["capabilities"] == {
             "model": name not in _NO_MODEL,
@@ -2395,6 +2398,7 @@ def _exercise_a_inventory(prat: Path, root: Path, config: Path) -> dict[str, obj
             "instructions": name in _INSTRUCTIONS,
             "schema": name in _SCHEMA,
             "provider": name in _PROVIDER,
+            "argument_prompt_limit": 1048576 if name in _ARGUMENT_PROMPTS else None,
         }
     assert len(ALIASES) == 15 and not set(ALIASES).intersection(AGENTS)
     doctor = _run(prat, root, ["doctor", "--json"], config=config)
@@ -2510,6 +2514,7 @@ def _exercise_a_profile(prat: Path, root: Path) -> dict[str, object]:
                 "prompt": None,
                 "prompt_source": None,
                 "parameters": [],
+                "error": None,
             }
         ],
     }
@@ -4114,7 +4119,7 @@ def _exercise_w_composition(prat: Path, root: Path) -> dict[str, object]:
     text_listing = _run(prat, root, ["list", "templates"], config=config)
     assert text_listing.returncode == 0
     assert text_listing.stdout == (
-        b"NAME      PARAMETERS  FROM\ncomplete  -           global\nreview    -           global\n"
+        b"NAME      PARAMETERS  FROM\ncomplete  -           local\nreview    -           local\n"
     )
     preview = _run(prat, root, [*arguments, "--dry-run"], stdin=b"pipeline $input", config=config)
     assert preview.returncode == 0

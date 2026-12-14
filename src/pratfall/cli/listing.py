@@ -87,18 +87,24 @@ def _table(
 
 
 def _profiles_section(config: Config, width: int | None) -> _Section:
-    names = sorted(config.profiles)
+    names = sorted(config.profile_layers)
     rows = [
         (
             name,
-            config.profiles[name].agent,
+            config.profiles[name].agent if name in config.profiles else "",
             config.profile_layers[name].extends or "",
             _sets_text(config.profile_layers[name]),
-            _from_text(config, f"profiles.{name}", config.profile_layers[name].source),
+            _from_text(config, f"profiles.{name}", config.profile_layers[name].source)
+            + ("" if name in config.profiles else " (broken; prat config validate)"),
         )
         for name in names
     ]
-    records = [_profile_record(config, name) for name in names]
+    records = [
+        _profile_record(config, name)
+        if name in config.profiles
+        else _broken_profile_record(config, name)
+        for name in names
+    ]
     return records, _table(("NAME", "AGENT", "EXTENDS", "SETS", "FROM"), rows, cut=3, width=width)
 
 
@@ -115,6 +121,22 @@ def _profile_record(config: Config, name: str) -> dict[str, object]:
         "prompt": None if template is None else template.prompt,
         "prompt_source": None if template is None else str(template.source),
         "parameters": [] if template is None else list(template_parameters(template.prompt)),
+        "error": None,
+    }
+
+
+def _broken_profile_record(config: Config, name: str) -> dict[str, object]:
+    layer = config.profile_layers[name]
+    return {
+        "name": name,
+        "agent": None,
+        "extends": layer.extends,
+        "source": str(layer.source),
+        "options": None,
+        "prompt": None,
+        "prompt_source": None,
+        "parameters": [],
+        "error": config.blocked.get(name),
     }
 
 
@@ -145,6 +167,8 @@ def _setting_text(key: str, value: object) -> str:
         return size_text(value)
     if key in _JSON_RENDERED_OPTIONS:
         return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, bool):
+        return str(value).lower()
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
@@ -163,7 +187,8 @@ def _from_text(config: Config, key: str, source: Path) -> str:
 def _from_with_paths(config: Config, key: str, source: Path) -> str:
     replaced = config.replaced.get(key) if _is_local(config, source) else None
     paths = (source,) if replaced is None else (source, replaced)
-    return f"{_from_text(config, key, source)} ({', '.join(str(path) for path in paths)})"
+    listed = ", ".join(_escape_controls(str(path)) for path in paths)
+    return f"{_from_text(config, key, source)} ({listed})"
 
 
 def _workflows_section(config: Config, width: int | None) -> _Section:
@@ -239,16 +264,19 @@ def _agents_section(config: Config, which: Which) -> _Section:
 
 
 def _agent_entry(config: Config, agent: AgentSpec, which: Which) -> dict[str, object]:
-    return {**_agent_record(agent), "installed": which(agent_executable(config, agent)) is not None}
+    return {
+        **_agent_record(config, agent),
+        "installed": which(agent_executable(config, agent)) is not None,
+    }
 
 
-def _agent_record(agent: AgentSpec) -> dict[str, object]:
+def _agent_record(config: Config, agent: AgentSpec) -> dict[str, object]:
     caps = agent.capabilities
     return {
         "name": agent.name,
         "label": agent.label,
         "aliases": list(agent.aliases),
-        "command": list(agent.command),
+        "command": list(config.commands.get(agent.name, agent.command)),
         "capabilities": {
             "model": caps.model,
             "effort": caps.effort,
@@ -264,8 +292,13 @@ def _agent_record(agent: AgentSpec) -> dict[str, object]:
             "session_id": caps.session_id,
             "reports_session_id": caps.reports_session_id,
             "provider": caps.provider,
+            "argument_prompt_limit": _argument_prompt_limit(agent),
         },
     }
+
+
+def _argument_prompt_limit(agent: AgentSpec) -> int | None:
+    return ARGUMENT_PROMPT_LIMIT if ADAPTERS[agent.name].prompt_delivery == "argument" else None
 
 
 def agent_line(agent: AgentSpec) -> str:
@@ -276,8 +309,9 @@ def agent_line(agent: AgentSpec) -> str:
         supported.append("attachment_types=" + "/".join(caps.attachment_types))
         if caps.attachment_max_count is not None:
             supported.append(f"attachment_max_count={caps.attachment_max_count}")
-    if ADAPTERS[agent.name].prompt_delivery == "argument":
-        supported.append("argument_prompt_limit=" + size_text(ARGUMENT_PROMPT_LIMIT))
+    limit = _argument_prompt_limit(agent)
+    if limit is not None:
+        supported.append(f"argument_prompt_limit={size_text(limit)}")
     selectors = f"{agent.name} ({', '.join(agent.aliases)})" if agent.aliases else agent.name
     return f"{selectors}: {', '.join(supported) or 'none'}"
 

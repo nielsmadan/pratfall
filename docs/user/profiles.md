@@ -424,9 +424,11 @@ prat --config custom.toml config validate
 
 `prat list` prints profiles, workflows, templates and agents as aligned tables, one row each; `prat
 list SECTION` prints one of them, and `--json` returns every field. A profile row shows NAME,
-AGENT, EXTENDS, SETS (what the profile itself sets) and FROM: `global` for the global or `--config`
-file, `local` for the `.pratfile`, or `local, replaces global` when a `.pratfile` profile replaces
-a global one of the same name. SETS shows short values in full and text or list settings, such as
+AGENT, EXTENDS, SETS (what the profile itself sets) and FROM: `global` for the global config file,
+`local` for the `.pratfile` or a `--config` file, or `local, replaces global` when a local profile
+replaces a global one of the same name. A profile
+that cannot be resolved, such as one whose `extends` names no profile, stays listed with AGENT `-`
+and FROM `… (broken; prat config validate)`. SETS shows short values in full and text or list settings, such as
 `prompt`, `instructions` and `native_args`, by key only, with a prompt's parameters in
 brackets: `prompt (topic)`. On a terminal a long SETS cell is cut with `…` to fit the width, never
 below 20 columns; piped output is never cut.
@@ -450,7 +452,7 @@ prompt:
 ```
 
 ORIGIN names the profile layer or `defaults` table that set the value, with ` (local)` when it came
-from the `.pratfile`; `agents.NAME` for a `command_prefix` from `[agents.NAME]`; or `built-in
+from the `.pratfile` or `--config` file; `agents.NAME` for a `command_prefix` from `[agents.NAME]`; or `built-in
 default`. `prompt` and `instructions`, and any other value that would make a row wider than 100
 columns, read `(below)` in VALUE and follow the table under their own heading, indented and in
 full.

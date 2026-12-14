@@ -1022,6 +1022,7 @@ def test_profiles_list_resolved_model_and_effort(capsys: pytest.CaptureFixture[s
             "prompt": None,
             "prompt_source": None,
             "parameters": [],
+            "error": None,
         }
     ]
 
@@ -1048,20 +1049,20 @@ native_args=["--permission-mode", "two words"]
     assert capsys.readouterr().out.splitlines()[1] == (
         "inspect  claude  -        "
         "model=model-id effort=high timeout=42 max_prompt=16 MiB max_budget_usd=2.5 max_turns=3 "
-        "native_args  global"
+        "native_args  local"
     )
     assert main(["help", "inspect", "--config", str(path)]) == 0
     assert capsys.readouterr().out.split("\n\nusage:")[0] == (
-        f"inspect: profile for claude, global ({path})\n"
+        f"inspect: profile for claude, local ({path})\n"
         "\n"
         "SETTING         VALUE                               ORIGIN\n"
-        "model           model-id                            profiles.inspect\n"
-        "effort          high                                profiles.inspect\n"
-        "timeout         42                                  profiles.inspect\n"
-        "max_prompt      16 MiB                              profiles.inspect\n"
-        "max_budget_usd  2.5                                 profiles.inspect\n"
-        "max_turns       3                                   profiles.inspect\n"
-        'native_args     ["--permission-mode", "two words"]  profiles.inspect'
+        "model           model-id                            profiles.inspect (local)\n"
+        "effort          high                                profiles.inspect (local)\n"
+        "timeout         42                                  profiles.inspect (local)\n"
+        "max_prompt      16 MiB                              profiles.inspect (local)\n"
+        "max_budget_usd  2.5                                 profiles.inspect (local)\n"
+        "max_turns       3                                   profiles.inspect (local)\n"
+        'native_args     ["--permission-mode", "two words"]  profiles.inspect (local)'
     )
 
 
@@ -1076,7 +1077,7 @@ def test_profiles_text_shows_notify_settings(
     )
     assert main(["list", "profiles", "--config", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[1] == (
-        "quiet  claude  -        notify=False notify_method=bel notify_after=0  global"
+        "quiet  claude  -        notify=false notify_method=bel notify_after=0  local"
     )
 
 
@@ -1092,7 +1093,7 @@ def test_profile_without_optional_settings(
     path.write_text('version=1\n[profiles.basic]\nagent="claude"\n', encoding="utf-8")
     assert main(["list", "profiles", "--config", str(path)]) == 0
     assert capsys.readouterr().out == (
-        "NAME   AGENT   EXTENDS  SETS  FROM\nbasic  claude  -        -     global\n"
+        "NAME   AGENT   EXTENDS  SETS  FROM\nbasic  claude  -        -     local\n"
     )
 
 
@@ -2297,8 +2298,8 @@ def test_profiles_listing_shows_prompt_and_parameters(
     assert main(["list", "profiles", "--config", str(path)]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[1:] == [
-        "base   claude  -        prompt (folder)  global",
-        "plain  claude  -        -                global",
+        "base   claude  -        prompt (folder)  local",
+        "plain  claude  -        -                local",
     ]
     assert main(["list", "profiles", "--json", "--config", str(path)]) == 0
     records = json.loads(capsys.readouterr().out)["profiles"]
@@ -2696,13 +2697,13 @@ def help_config(tmp_path: Path) -> Path:
 
 def weekly_page(config: Path) -> str:
     return (
-        f"weekly: profile for codex, global ({config})\n"
+        f"weekly: profile for codex, local ({config})\n"
         "parameters: topic\n"
         "\n"
         "SETTING     VALUE    ORIGIN\n"
         "timeout     3600     built-in default\n"
         "max_prompt  4 MiB    built-in default\n"
-        "prompt      (below)  profiles.weekly\n"
+        "prompt      (below)  profiles.weekly (local)\n"
         "\n"
         "prompt:\n"
         "  Summarize ${topic} this week"
@@ -2770,7 +2771,7 @@ def test_workflow_help_lists_only_the_workflow_options(
     assert main(["ship", "--help", "--config", str(config)]) == 0
     output = capsys.readouterr().out
     assert output.startswith(
-        f"ship: workflow, global ({config})\n"
+        f"ship: workflow, local ({config})\n"
         "parameters: topic\n"
         "\n"
         "STEP   PROFILE  AFTER  OPTIONS\n"
@@ -3415,7 +3416,9 @@ def test_list_runs_the_command_and_leaves_out_shadowed_profiles(
     assert main(["list", "profiles"]) == 0
     output = capsys.readouterr()
     assert output.out == (
-        "NAME    AGENT   EXTENDS  SETS         FROM\nweekly  claude  -        effort=high  global\n"
+        "NAME     AGENT   EXTENDS  SETS         FROM\n"
+        "weekly   claude  -        effort=high  global\n"
+        "wf-base  -       goose    -            global (broken; prat config validate)\n"
     )
     assert output.err == "".join(f"prat: warning: {collision}\n" for collision in collisions)
 
@@ -3627,6 +3630,7 @@ def test_a_broken_profile_leaves_other_commands_running(
         "child",
         "fastgem",
         "good",
+        "orphan",
     ]
     assert main(["doctor"]) == 2
     doctor = capsys.readouterr().out.splitlines()
@@ -3798,13 +3802,13 @@ def test_list_cuts_sets_with_an_ellipsis_only_on_a_terminal(
     )
     monkeypatch.setenv("COLUMNS", "60")
     assert main(["list", "profiles", "--config", str(path)]) == 0
-    assert capsys.readouterr().out.splitlines()[1] == f"busy  claude  -        {sets}  global"
+    assert capsys.readouterr().out.splitlines()[1] == f"busy  claude  -        {sets}  local"
     monkeypatch.setattr(dispatch_module, "_stdout_is_tty", lambda: True)
     assert main(["list", "profiles", "--config", str(path)]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert [display_width(line) for line in lines] == [58, 60, 60]
-    assert lines[1] == f"busy  claude  -        {sets[:28]}…  global"
-    assert lines[2] == f"wide  codex   -        model=週報モデル{' ' * 15}global"
+    assert [display_width(line) for line in lines] == [59, 60, 60]
+    assert lines[1] == f"busy  claude  -        {sets[:29]}…  local"
+    assert lines[2] == f"wide  codex   -        model=週報モデル{' ' * 16}local"
 
 
 def test_list_overflows_rather_than_cut_sets_below_twenty_cells(
@@ -3822,7 +3826,7 @@ def test_list_overflows_rather_than_cut_sets_below_twenty_cells(
         monkeypatch.setenv("COLUMNS", columns)
         assert main(["list", "profiles", "--config", str(path)]) == 0
         assert capsys.readouterr().out.splitlines()[1] == (
-            f"{long_name}  claude  -        model=claude-opus-5…  global"
+            f"{long_name}  claude  -        model=claude-opus-5…  local"
         )
 
 
