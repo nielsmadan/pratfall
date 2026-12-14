@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -132,11 +133,13 @@ def test_completion_picks_fish_from_the_shell_variable(
 
 
 @pytest.mark.parametrize(
-    ("arguments", "shell"), [(["completion", "tcsh"], None), (["completion"], "/bin/tcsh")]
+    ("arguments", "shell", "origin"),
+    [(["completion", "tcsh"], None, ""), (["completion"], "/bin/tcsh", " from $SHELL")],
 )
 def test_completion_rejects_unsupported_shell(
     arguments: list[str],
     shell: str | None,
+    origin: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -146,8 +149,7 @@ def test_completion_rejects_unsupported_shell(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "prat: unsupported shell 'tcsh'; run 'prat completion bash', 'prat completion fish' or "
-        "'prat completion zsh'\n"
+        f"prat: unsupported shell 'tcsh'{origin} (choose from bash, fish, zsh)\n"
     )
 
 
@@ -398,6 +400,15 @@ def test_explicit_config_flag_is_honored(tmp_path: Path) -> None:
     )
     assert words(["--config", "other.toml", "e"], tmp_path) == ["elsewhere"]
     assert words(["--config", "'other.toml'", "s"], tmp_path) == []
+
+
+@pytest.mark.parametrize("folder", ["my dir", "it's"])
+def test_an_unquoted_config_path_that_exists_is_used_as_is(folder: str, tmp_path: Path) -> None:
+    path = tmp_path / folder / "team.toml"
+    path.parent.mkdir()
+    path.write_text('version=1\n[profiles.elsewhere]\nagent="codex"\n', encoding="utf-8")
+    assert words(["--config", str(path), "els"], tmp_path) == ["elsewhere"]
+    assert words(["--config", shlex.quote(str(path)), "els"], tmp_path) == ["elsewhere"]
 
 
 def test_run_option_hides_management_commands(tmp_path: Path) -> None:
@@ -820,6 +831,88 @@ def test_bash_glue_completes_params(
     assert sorted(result.stdout.split()) == expected
 
 
+@pytest.mark.parametrize(
+    ("line", "arguments", "expected"),
+    [
+        (
+            "prat cleaner --model qwen3:8b --param ",
+            ["cleaner", "--model", "qwen3", ":", "8b", "--param", ""],
+            ["folder=", "keep="],
+        ),
+        ("prat cleaner a=b --param ", ["cleaner", "a", "=", "b", "--param", ""], ["keep="]),
+        ("prat cleaner a = b --param ", ["cleaner", "a", "=", "b", "--param", ""], []),
+        ("prat --model x:y cle", ["--model", "x", ":", "y", "cle"], ["cleaner"]),
+        (
+            "prat --param folder=src cleaner --param x",
+            ["--param", "folder", "=", "src", "cleaner", "--param", ""],
+            ["keep="],
+        ),
+    ],
+)
+def test_bash_words_are_rejoined_where_the_line_has_no_space(
+    line: str,
+    arguments: list[str],
+    expected: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / ".pratfile").write_text(PRATFILE, encoding="utf-8")
+    trust(tmp_path, os.environ)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PRAT_COMP_LINE", line)
+    assert [entry.split("\t")[0] for entry in callback(arguments, capsys)[1:]] == expected
+
+
+BASH_LINE_DRIVER = """source "$1"
+COMP_LINE=$2
+COMP_POINT=${#2}
+split=${2//=/ = }
+read -ra COMP_WORDS <<<"${split//:/ : }"
+[[ $2 == *" " ]] && COMP_WORDS+=("")
+COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+_prat
+printf '%s\\n' "${COMPREPLY[@]}"
+"""
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("prat cleaner --model qwen3:8b --param ", ["folder=", "keep="]),
+        ("prat cleaner a=b --param ", ["keep="]),
+        ("prat --model x:y cle", ["cleaner"]),
+    ],
+)
+def test_bash_glue_passes_the_line_so_split_values_stay_whole(
+    line: str,
+    expected: list[str],
+    shim: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / ".pratfile").write_text(PRATFILE, encoding="utf-8")
+    trust(tmp_path, os.environ)
+    path = tmp_path / "prat.bash"
+    path.write_text(script("bash", capsys), encoding="utf-8")
+    driver = tmp_path / "driver.bash"
+    driver.write_text(BASH_LINE_DRIVER, encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", str(driver), str(path), line],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=tmp_path,
+        env={
+            "PATH": f"{shim}:/usr/bin:/bin",
+            "XDG_CONFIG_HOME": str(tmp_path / "config-home"),
+            "XDG_STATE_HOME": str(tmp_path / "state-home"),
+        },
+    )
+    assert sorted(result.stdout.split()) == expected
+
+
 WORKFLOW_PRATFILE = (
     PRATFILE
     + """[workflows.tidy]
@@ -872,12 +965,14 @@ def test_completion_reads_profiles_and_config_path_through_the_loader() -> None:
 
     result = _complete(["--config", "~/team.toml", "ni"], load)
     assert result.candidates == (("night", "profile: claude"),)
-    assert requested == [str(Path("~/team.toml").expanduser())]
+    assert requested == ["~/team.toml"]
 
 
 def test_completion_suggests_the_closest_shell(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["completion", "bassh"]) == 2
-    assert capsys.readouterr().err == "prat: unsupported shell 'bassh'; did you mean 'bash'?\n"
+    assert capsys.readouterr().err == (
+        "prat: unsupported shell 'bassh'; did you mean 'bash'? (choose from bash, fish, zsh)\n"
+    )
 
 
 def test_help_completes_selectors_and_commands(tmp_path: Path) -> None:
