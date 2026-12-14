@@ -1197,7 +1197,7 @@ def test_doctor_reports_a_clean_setup(
         }
     ]
     assert result["problems"] == []
-    assert "status" not in result
+    assert set(result) == {"schema_version", "agents", "files", "problems", "notes"}
 
 
 def test_doctor_reports_a_config_typo_and_still_lists_agents(
@@ -1631,6 +1631,13 @@ def test_version_probe_killed_by_an_unnamed_signal_names_its_number() -> None:
     assert _version_result(ProcessResult(RawCapture(b""), b"", -200, 0)) == (
         None,
         "version probe died from signal 200",
+    )
+
+
+def test_version_stderr_fallback_reports_invalid_utf8() -> None:
+    assert _version_result(ProcessResult(RawCapture(b""), b"tool \xff", 0, 0)) == (
+        None,
+        "version output is not valid UTF-8",
     )
 
 

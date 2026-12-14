@@ -2990,8 +2990,7 @@ def test_quiet_run_has_no_elapsed_progress_events(
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "success"
-    assert "s starting" not in captured.err
-    assert "s working" not in captured.err
+    assert captured.err == "native diagnostic\n"
 
 
 def test_closed_stderr_with_progress_preserves_normalized_json_and_does_not_launch(
