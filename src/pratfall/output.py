@@ -46,7 +46,7 @@ def normalize(
             decoded,
             "timeout",
             TIMEOUT_EXIT,
-            _timed(replace(error, message=named), after),
+            replace(error, message=named),
         )
     if process.error is not None:
         return _result(
@@ -59,7 +59,7 @@ def normalize(
         )
     if decoded.timed_out:
         error = decoded.error or ResultError("timeout", "the agent timed out")
-        return _result(resolved, process, decoded, "timeout", TIMEOUT_EXIT, _timed(error, after))
+        return _result(resolved, process, decoded, "timeout", TIMEOUT_EXIT, error)
     native_exit = process.native_exit_code
     if native_exit is not None and native_exit < 0:
         signum = -native_exit

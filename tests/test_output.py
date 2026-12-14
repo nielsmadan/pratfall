@@ -158,14 +158,16 @@ def test_durations_read_as_milliseconds_seconds_or_minutes(duration_ms: int, tex
     assert format_duration(duration_ms) == text
 
 
-def test_a_runner_timeout_names_the_agent_and_its_closing_line_carries_the_duration() -> None:
+def test_a_runner_timeout_names_the_agent_and_its_closing_line_has_no_duration() -> None:
     error = ResultError("timeout", "agent exceeded the 1 second timeout")
     result = normalize(RESOLVED, process(None, error, timeout=True), DecodedOutput())
-    assert result.error == ResultError(
-        "timeout",
-        "Codex exceeded the 1 second timeout",
-        "Codex exceeded the 1 second timeout after 42ms",
-    )
+    assert result.error == ResultError("timeout", "Codex exceeded the 1 second timeout")
+
+
+def test_an_adapter_reported_timeout_closing_line_has_no_duration() -> None:
+    decoded = DecodedOutput(error=ResultError("timeout", "Request timed out"), timed_out=True)
+    result = normalize(RESOLVED, process(0), decoded)
+    assert result.error == ResultError("timeout", "Request timed out")
 
 
 def test_an_interrupted_closing_line_carries_the_duration() -> None:
@@ -183,10 +185,6 @@ def test_an_interrupted_closing_line_carries_the_duration() -> None:
 @pytest.mark.parametrize(
     ("decoded", "summary"),
     [
-        (
-            DecodedOutput(error=ResultError("timeout", "Request timed out"), timed_out=True),
-            "Request timed out after 42ms",
-        ),
         (
             DecodedOutput(error=ResultError("provider_error", "reported a failed run")),
             "reported a failed run after 42ms",

@@ -448,10 +448,11 @@ prat: Codex exited with status 1 after 14ms
 prat: Claude Code exited with status 1 after 38ms; Not logged in · Please run /login
 ```
 
-Every other failure, such as a timeout, an agent killed by a signal, an interrupted run or a
-failure the agent reported with a zero exit, ends the same way, for example
-`prat: Claude Code exceeded the 600 second timeout after 10m 0s`. The closing line is printed on a
-pipe too. With `--json` it is printed only after a launch line, on a terminal or with
+Every other failure, such as an agent killed by a signal, an interrupted run or a failure the
+agent reported with a zero exit, ends the same way, for example
+`prat: Claude Code died from SIGKILL (signal 9) after 4m 12s`. A timeout names the limit instead
+of repeating the time: `prat: Claude Code exceeded the 600 second timeout`. The closing line is
+printed on a pipe too. With `--json` it is printed only after a launch line, on a terminal or with
 `--progress`: a run that printed a launch line always ends with a closing line, success or
 failure. A piped `--json` run prints none and keeps `duration_ms`.
 
