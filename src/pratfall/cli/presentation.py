@@ -22,6 +22,7 @@ from pratfall.models import (
     WorkflowStep,
 )
 from pratfall.nonblocking import write_nonblocking
+from pratfall.output import format_duration
 from pratfall.prompt_input import PromptLimit, size_text
 
 ACTIVITY_LABELS: Mapping[Activity, str] = MappingProxyType(
@@ -291,7 +292,7 @@ class _ProgressDiagnostics:
             raise
 
     def progress(self, elapsed_ms: int, category: Activity) -> None:
-        self.line(f"prat: {elapsed_ms / 1000:.1f}s {ACTIVITY_LABELS[category]}")
+        self.line(f"prat: {format_duration(elapsed_ms)} {ACTIVITY_LABELS[category]}")
 
 
 def _diagnostics_for(*, progress: bool) -> _Diagnostics:

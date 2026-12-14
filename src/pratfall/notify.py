@@ -14,8 +14,8 @@ Sequence = Literal["osc9", "osc777", "osc99", "bel"]
 ESC = "\x1b"
 BEL = "\x07"
 KONSOLE_OSC777_VERSION = 230400
-MINUTE = 60
-HOUR = 3600
+_MS_PER_SECOND = 1000
+_PER_MINUTE = 60
 
 TERM_PROGRAM_SEQUENCES: Mapping[str, Sequence] = MappingProxyType(
     {
@@ -37,18 +37,23 @@ class Notification:
     body: str
 
 
-def _duration(duration_ms: int) -> str:
-    seconds = max(duration_ms, 0) // 1000
-    if seconds < MINUTE:
-        return f"{seconds}s"
-    if seconds < HOUR:
-        return f"{seconds // MINUTE}m {seconds % MINUTE}s"
-    return f"{seconds // HOUR}h {seconds % HOUR // MINUTE}m"
+def format_duration(duration_ms: int) -> str:
+    if duration_ms < _MS_PER_SECOND:
+        return f"{max(duration_ms, 0)}ms"
+    tenths = (duration_ms * 10 + _MS_PER_SECOND // 2) // _MS_PER_SECOND
+    if tenths < _PER_MINUTE * 10:
+        return f"{tenths / 10:.1f}s"
+    rounded = (duration_ms + _MS_PER_SECOND // 2) // _MS_PER_SECOND
+    minutes, seconds = divmod(rounded, _PER_MINUTE)
+    if minutes < _PER_MINUTE:
+        return f"{minutes}m {seconds}s"
+    hours, minutes = divmod(minutes, _PER_MINUTE)
+    return f"{hours}h {minutes}m {seconds}s"
 
 
 def notification_for(agent_label: str, status: str, duration_ms: int) -> Notification:
     verb = {"success": "done in", "timeout": "timed out after"}.get(status, "failed after")
-    return Notification(title="prat", body=f"{agent_label} {verb} {_duration(duration_ms)}")
+    return Notification(title="prat", body=f"{agent_label} {verb} {format_duration(duration_ms)}")
 
 
 def should_notify(options: Options, status: str, duration_ms: int, *, stderr_is_tty: bool) -> bool:

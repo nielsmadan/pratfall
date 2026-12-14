@@ -12,14 +12,13 @@ from pratfall.codes import (
 )
 from pratfall.fences import extract_code
 from pratfall.models import DecodedOutput, NormalizedResult, ResolvedProfile, ResultError
+from pratfall.notify import format_duration
 from pratfall.runner import ProcessResult
 from pratfall.schema import validate_json
 
 __all__ = ["extract_code", "format_duration", "normalize", "result_dict", "validation_error"]
 
 _DIAGNOSTIC_CHARS = 4096
-_MS_PER_SECOND = 1000
-_PER_MINUTE = 60
 
 
 def normalize(
@@ -104,19 +103,6 @@ def normalize(
             resolved, process, decoded, "error", FAILURE_EXIT, _timed(decoded.error, after)
         )
     return _result(resolved, process, decoded, "success", 0, None)
-
-
-def format_duration(duration_ms: int) -> str:
-    if duration_ms < _MS_PER_SECOND:
-        return f"{max(duration_ms, 0)}ms"
-    tenths = round(duration_ms * 10 / _MS_PER_SECOND)
-    if tenths < _PER_MINUTE * 10:
-        return f"{tenths / 10:.1f}s"
-    minutes, seconds = divmod(round(duration_ms / _MS_PER_SECOND), _PER_MINUTE)
-    if minutes < _PER_MINUTE:
-        return f"{minutes}m {seconds}s"
-    hours, minutes = divmod(minutes, _PER_MINUTE)
-    return f"{hours}h {minutes}m {seconds}s"
 
 
 def _timed(error: ResultError, after: str) -> ResultError:

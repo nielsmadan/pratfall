@@ -144,16 +144,15 @@ def test_encode_sanitizes_separators_and_control_characters() -> None:
 @pytest.mark.parametrize(
     ("status", "duration_ms", "body"),
     [
-        ("success", 42_000, "Claude done in 42s"),
-        ("success", 59_999, "Claude done in 59s"),
-        ("success", 60_000, "Claude done in 1m 0s"),
+        ("success", 41_300, "Claude done in 41.3s"),
+        ("success", 59_999, "Claude done in 1m 0s"),
+        ("success", 65_600, "Claude done in 1m 6s"),
         ("success", 192_000, "Claude done in 3m 12s"),
         ("success", 3_599_000, "Claude done in 59m 59s"),
-        ("success", 3_600_000, "Claude done in 1h 0m"),
-        ("success", 3_900_000, "Claude done in 1h 5m"),
-        ("timeout", 59_000, "Claude timed out after 59s"),
+        ("success", 3_723_000, "Claude done in 1h 2m 3s"),
+        ("timeout", 59_000, "Claude timed out after 59.0s"),
         ("failure", 60_000, "Claude failed after 1m 0s"),
-        ("auth_failure", 3_600_000, "Claude failed after 1h 0m"),
+        ("auth_failure", 3_600_000, "Claude failed after 1h 0m 0s"),
     ],
 )
 def test_notification_for_words_the_status_and_duration(

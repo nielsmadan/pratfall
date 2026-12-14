@@ -81,7 +81,7 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
             "workflow_plan",
         }
     ),
-    "output": frozenset({"codes", "fences", "models", "runner", "schema"}),
+    "output": frozenset({"codes", "fences", "models", "notify", "runner", "schema"}),
     "cli": frozenset(
         {
             "adapters",

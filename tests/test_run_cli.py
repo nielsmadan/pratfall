@@ -36,7 +36,14 @@ from pratfall.limits import (
     workflow_spec_bytes,
 )
 from pratfall.local_trust import digest
-from pratfall.models import ConsumedCapture, DecodedOutput, RawCapture, ResultError, Usage
+from pratfall.models import (
+    Activity,
+    ConsumedCapture,
+    DecodedOutput,
+    RawCapture,
+    ResultError,
+    Usage,
+)
 from pratfall.runner import ProcessResult, RunLimits
 
 NOTIFY_ENV_KEYS = (
@@ -2205,7 +2212,7 @@ def test_notify_fires_after_a_successful_run_with_expected_osc9_bytes(
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "success"
     assert len(calls) == 1
-    assert re.fullmatch(rb"\x1b\]9;prat: Codex done in (?:\d+h \d+m|\d+m \d+s|\d+s)\x07", calls[0])
+    assert re.fullmatch(rb"\x1b\]9;prat: Codex done in " + DURATION.encode() + rb"\x07", calls[0])
 
 
 def test_configured_notify_method_overrides_detection(
@@ -2222,7 +2229,7 @@ def test_configured_notify_method_overrides_detection(
     assert main(["cx", "prompt", "--config", str(config)]) == 0
     assert len(calls) == 1
     assert re.fullmatch(
-        rb"\x1b\]777;notify;prat;Codex done in (?:\d+h \d+m|\d+m \d+s|\d+s)\x07", calls[0]
+        rb"\x1b\]777;notify;prat;Codex done in " + DURATION.encode() + rb"\x07", calls[0]
     )
 
 
@@ -2276,7 +2283,7 @@ def test_failing_native_exit_still_notifies_with_failed_wording(
     assert result["status"] == "error"
     assert len(calls) == 1
     assert re.fullmatch(
-        rb"\x1b\]9;prat: Codex failed after (?:\d+h \d+m|\d+m \d+s|\d+s)\x07", calls[0]
+        rb"\x1b\]9;prat: Codex failed after " + DURATION.encode() + rb"\x07", calls[0]
     )
 
 
@@ -2751,10 +2758,14 @@ os.write(2, b"\\xff")
 
 def _elapsed_progress(stderr: bytes | bytearray) -> list[tuple[float, str]]:
     pattern = re.compile(
-        rb"prat: ([0-9]+\.[0-9])s (starting|working|reasoning|using tools|answering|finishing)"
+        rb"prat: (?:([0-9]+)ms|([0-9]+\.[0-9])s) "
+        rb"(starting|working|reasoning|using tools|answering|finishing)"
     )
     return [
-        (float(match.group(1)), match.group(2).decode())
+        (
+            int(match.group(1)) / 1000 if match.group(1) else float(match.group(2)),
+            match.group(3).decode(),
+        )
         for line in stderr.splitlines()
         if (match := pattern.fullmatch(line)) is not None
     ]
@@ -3008,6 +3019,27 @@ raise SystemExit(main(sys.argv[1:]))
     assert result["error"]["code"] == "output_io_error"
     assert result["output"] == ""
     assert not marker.exists()
+
+
+def test_progress_lines_format_elapsed_time_like_the_closing_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run_with_progress(
+        *_args: object, progress: Callable[[int, Activity], None], **_kwargs: object
+    ) -> ProcessResult:
+        progress(65_600, "working")
+        return ProcessResult(ConsumedCapture(DecodedOutput(output="KEEP")), b"", 0, 65_600)
+
+    config = write_agent(tmp_path, "codex", "")
+    monkeypatch.setattr(dispatch_module, "run", run_with_progress)
+    diagnostics = tmp_path / "diagnostics.log"
+    with diagnostics.open("w", encoding="utf-8") as stream:
+        monkeypatch.setattr(sys, "stderr", stream)
+        assert main(["cx", "prompt", "--progress", "--config", str(config)]) == 0
+    assert capsys.readouterr().out == "KEEP\n"
+    assert diagnostics.read_text(encoding="utf-8") == (
+        "prat: launching Codex\nprat: 1m 6s working\nprat: Codex finished in 1m 6s\n"
+    )
 
 
 def test_progress_restores_stderr_flags_and_replays_native_diagnostics_once(

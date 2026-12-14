@@ -19,7 +19,7 @@ from typing import cast
 
 import pytest
 
-from adapter_helpers import timeless
+from adapter_helpers import DURATION, timeless
 from pratfall import workflow_plan as plan_module
 from pratfall import workflow_supervisor as supervisor_module
 from pratfall.cli import dispatch as dispatch_module
@@ -1501,7 +1501,9 @@ def test_notification_names_the_workflow(
     assert main(["chain", "--prompt=x", "--config", str(config)]) == 0
     assert capsys.readouterr().out == "second: first: x\n"
     assert len(calls) == 1
-    assert re.fullmatch(rb"\x1b\]9;prat: workflow 'chain' done in \d+s\x07", calls[0])
+    assert re.fullmatch(
+        rb"\x1b\]9;prat: workflow 'chain' done in " + DURATION.encode() + rb"\x07", calls[0]
+    )
 
 
 def test_a_failed_workflow_notifies_with_the_failed_wording(
@@ -1512,7 +1514,9 @@ def test_a_failed_workflow_notifies_with_the_failed_wording(
     assert main(["chain", "--prompt=x", "--json", "--config", str(config)]) == 3
     assert json_result(capsys)["status"] == "error"
     assert len(calls) == 1
-    assert re.fullmatch(rb"\x1b\]9;prat: workflow 'chain' failed after \d+s\x07", calls[0])
+    assert re.fullmatch(
+        rb"\x1b\]9;prat: workflow 'chain' failed after " + DURATION.encode() + rb"\x07", calls[0]
+    )
 
 
 def test_a_timed_out_workflow_notifies_with_the_timed_out_wording(
@@ -1533,7 +1537,9 @@ def test_a_timed_out_workflow_notifies_with_the_timed_out_wording(
     assert main(arguments) == 124
     assert json_result(capsys)["status"] == "timeout"
     assert len(calls) == 1
-    assert re.fullmatch(rb"\x1b\]9;prat: workflow 'solo' timed out after \d+s\x07", calls[0])
+    assert re.fullmatch(
+        rb"\x1b\]9;prat: workflow 'solo' timed out after " + DURATION.encode() + rb"\x07", calls[0]
+    )
 
 
 def test_no_notify_suppresses_the_workflow_notification(

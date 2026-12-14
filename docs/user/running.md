@@ -423,7 +423,8 @@ prat: launching Claude Code
 prat: Claude Code finished in 1.5s
 ```
 
-Durations read as `41ms`, `1.5s`, `4m 12s` or `1h 2m 5s`. A failed run ends with its closing line
+Durations here, on `--progress` lines and in completion notifications read as `41ms`, `1.5s`,
+`4m 12s` or `1h 2m 5s`, rounded half up. A failed run ends with its closing line
 instead of the finish line (see below). When stderr is a file, a pipe or a log, the launch and
 finish lines are left out, so `2>>nightly.log` collects only the agent's own stderr and Prat's
 error messages and warnings. `--progress` prints them regardless, together with its activity
