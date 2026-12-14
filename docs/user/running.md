@@ -110,9 +110,9 @@ prat list templates
 A template is a prompt for any agent or profile, chosen per run with `-t`. For a saved task, or to give a workflow step a prompt, use a
 [profile with its own prompt](profiles.md#give-a-profile-its-own-prompt) instead.
 
-Use `-t NAME`, `--template NAME`, or `--template=NAME` once, before or after the selector.
-Everything after `--` still belongs to the native agent. Unknown template names fail before stdin
-is read. `prat list templates` lists names in sorted order with their parameters and FROM
+Use `-t NAME`, `--template NAME`, or `--template=NAME` before or after the selector; given more
+than once, the last one wins. Everything after `--` still belongs to the native agent. Unknown
+template names fail before stdin is read. `prat list templates` lists names in sorted order with their parameters and FROM
 (`global` or `local`); `--json` adds the prompt text.
 
 `$input` and `${input}` substitute the base prompt: the explicit source, or redirected stdin when

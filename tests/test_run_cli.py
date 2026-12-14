@@ -3948,9 +3948,21 @@ def test_unknown_template_fails_before_stdin(
     }
 
 
-@pytest.mark.parametrize(
-    "flags", [["-t", "work", "--template=work"], ["--template"], ["--template="]]
-)
+def test_the_last_repeated_template_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
+    with config.open("a", encoding="utf-8") as stream:
+        stream.write(
+            '\n[templates.work]\nprompt="Work $input"\n[templates.play]\nprompt="Play $input"\n'
+        )
+    monkeypatch.setattr(sys, "stdin", UnreadInput())
+    arguments = ["cx", "-t", "work", "code", "--template=play", "--config", str(config), "--json"]
+    assert main(arguments) == 0
+    assert json.loads(json.loads(capsys.readouterr().out)["output"])["prompt"] == "Play code"
+
+
+@pytest.mark.parametrize("flags", [["--template"], ["--template="]])
 def test_invalid_template_flags_fail_before_stdin(
     flags: list[str],
     tmp_path: Path,

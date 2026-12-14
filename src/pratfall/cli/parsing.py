@@ -740,7 +740,7 @@ def _parse_run(arguments: list[str]) -> RunArguments:
                 _text_option(value if field != "parameters" else None, token.name)
                 (contexts if field == "context" else repeated[field]).append(value)
             else:
-                _store_value(values, field, value)
+                values[field] = value
             continue
         if argument.startswith("-") and argument != "-":
             raise unrecognized_argument(argument, _RUN_FLAG_NAMES)
@@ -819,12 +819,6 @@ def _run_options(
         native_args=native_arguments,
         notify=notify,
     )
-
-
-def _store_value(values: dict[str, str], field: str, value: str) -> None:
-    if field == "template" and field in values:
-        raise PratError("provide only one template", code="invalid_arguments")
-    values[field] = value
 
 
 def _scan_run(arguments: list[str]) -> _RunScan:
