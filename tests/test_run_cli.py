@@ -5464,11 +5464,32 @@ def test_opencode_version_probe_killed_by_a_signal_reports_native_signal(
     }
 
 
-def test_opencode_missing_executable_reports_not_found(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["oc", "task", "--json"]) == 127
-    error = json.loads(capsys.readouterr().out)["error"]
-    assert error["code"] == "executable_not_found"
-    assert error["message"].startswith("OpenCode version probe failed: ")
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_opencode_missing_executable_reports_the_launch_message(
+    extra: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["oc", "task", *extra]) == 127
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "prat: executable 'opencode' was not found\n")
+    assert main(["oc", "task", "--json", *extra]) == 127
+    assert json.loads(capsys.readouterr().out)["error"] == {
+        "code": "executable_not_found",
+        "message": "executable 'opencode' was not found",
+    }
+
+
+def test_opencode_executable_that_cannot_run_reports_the_launch_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocked = tmp_path / "blocked"
+    blocked.write_text("plain", encoding="utf-8")
+    config = write_agent(tmp_path, "opencode", "", command=[str(blocked)])
+    assert main(["oc", "task", "--dry-run", "--config", str(config)]) == 126
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (
+        "",
+        f"prat: executable '{blocked}' cannot be executed\n",
+    )
 
 
 @pytest.mark.parametrize(

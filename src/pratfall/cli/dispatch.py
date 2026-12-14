@@ -56,7 +56,14 @@ from pratfall.cli.presentation import (
 )
 from pratfall.cli.shell_completion import _completion_script
 from pratfall.cli.workflow_run import StepPreparer, WorkflowSetup, run_workflow
-from pratfall.codes import INTERNAL_ERROR, SIGNAL_EXIT_BASE, Code, exit_code_for
+from pratfall.codes import (
+    EXECUTABLE_NOT_EXECUTABLE,
+    EXECUTABLE_NOT_FOUND,
+    INTERNAL_ERROR,
+    SIGNAL_EXIT_BASE,
+    Code,
+    exit_code_for,
+)
 from pratfall.config import (
     ConfigFile,
     capability_problem,
@@ -463,6 +470,9 @@ def _native_version(resolved: ResolvedProfile, cwd: Path, env: tuple[tuple[str, 
     )
     if process.interrupted_by is not None:
         raise InputInterrupted(process.interrupted_by)
+    failure = process.error
+    if failure is not None and failure.code in {EXECUTABLE_NOT_FOUND, EXECUTABLE_NOT_EXECUTABLE}:
+        raise PratError(failure.message, code=failure.code)
     if version is None:
         raise PratError(
             f"{resolved.agent.label} version probe failed: {error}", code=_probe_code(process)

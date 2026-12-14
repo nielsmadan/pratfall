@@ -380,7 +380,8 @@ launching it. A run makes the same check at the same point, before it opens an `
 launches the agent. A missing executable fails with `executable 'gemini' was not found` and exit
 127, and one that cannot be executed with 126.
 For OpenCode the preview still runs `opencode --version`, because its command depends on the
-installed major version; a probe that fails stops the preview the same way it stops a run.
+installed major version; a probe that fails stops the preview the same way it stops a run, and a
+missing `opencode` fails with the same `executable 'opencode' was not found` as other agents.
 For an agent that reads stdin, the text preview ends with a `prompt:` line followed by the stdin
 text exactly as it would be sent, after its byte count; an agent that takes the prompt as an
 argument shows it inside `command:` instead:
