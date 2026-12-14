@@ -1010,7 +1010,7 @@ def _build_run(
         option_origins(config, parsed.selector, parsed.options, option_flags(parsed.options)),
         _agent_environ(environ, env),
     )
-    prompt = _run_prompt(parsed, prepared, invocation_cwd, environ)
+    prompt = _run_prompt(parsed, prepared, invocation_cwd, environ, _agent_environ(environ, env))
     invocation = _with_env(
         prepared.adapter.build(prepared.resolved, prompt), env, origins, resolved.agent, environ
     )
@@ -1038,9 +1038,6 @@ def _step_preparer(
                 parsed, config, resolved if sized else unlimited, invocation_cwd, environ, resources
             )
             invocation = built.invocation
-            _check_executable(
-                invocation.argv[0], built.prepared.cwd, _agent_environ(environ, invocation.env)
-            )
             limit = _prompt_limit(built.prepared.adapter, resolved)
             return preview_parts(
                 built.prepared.resolved,
@@ -1092,6 +1089,7 @@ def _run_prompt(
     prepared: _PreparedRun,
     invocation_cwd: Path,
     environ: Mapping[str, str],
+    agent_environ: Mapping[str, str],
 ) -> bytes:
     template = prepared.template
     limit = _prompt_limit(prepared.adapter, prepared.resolved)
@@ -1113,6 +1111,7 @@ def _run_prompt(
             limit=limit,
         )
     prompt = prepend_contexts(parsed.contexts, prompt, invocation_cwd, sys.stdin, limit=limit)
+    _check_executable(prepared.resolved.command[0], prepared.cwd, agent_environ)
     return edit_prompt(prompt, invocation_cwd, environ, limit) if parsed.edit else prompt
 
 
@@ -1233,9 +1232,6 @@ def _run_selected(
             built = _build_run(parsed, config, resolved, invocation_cwd, environ, resources)
             prepared, invocation = built.prepared, built.invocation
             if parsed.dry_run:
-                _check_executable(
-                    invocation.argv[0], prepared.cwd, _agent_environ(environ, invocation.env)
-                )
                 _preview(
                     prepared.resolved,
                     invocation,

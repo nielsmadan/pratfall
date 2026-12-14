@@ -4240,8 +4240,9 @@ def test_edit_validates_initial_draft_before_opening_editor(
 
 
 def test_edit_requires_controlling_terminal(tmp_path: Path) -> None:
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
     completed = subprocess.run(
-        [sys.executable, "-m", "pratfall", "cx", "--edit", "--json"],
+        [sys.executable, "-m", "pratfall", "cx", "--edit", "--json", "--config", str(config)],
         input=b"draft",
         capture_output=True,
         cwd=tmp_path,
@@ -4814,6 +4815,42 @@ def test_parameter_prompt_is_rendered_before_the_editor(
     expected = f'# Context: "{context}"\n\nbackground\n\nRemove empty files in src'
     assert drafts == [expected.encode()]
     assert sent_prompt(capsys) == expected + "!"
+
+
+def test_edit_reports_a_missing_agent_before_opening_the_editor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    drafts: list[bytes] = []
+
+    def fake_editor(draft: bytes, *_: object) -> bytes:
+        drafts.append(draft)
+        return b"written in the editor"
+
+    monkeypatch.setattr(dispatch_module, "edit_prompt", fake_editor)
+    missing = tmp_path / "missing"
+    config = write_agent(tmp_path, "codex", "", command=[str(missing)])
+    assert main(["cx", "--edit", "--config", str(config)]) == 127
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", f"prat: executable '{missing}' was not found\n")
+    assert drafts == []
+
+
+def test_edit_finds_the_agent_on_the_profile_path_before_opening_the_editor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    profile_bin = tmp_path / "profile-bin"
+    profile_bin.mkdir()
+    fake = profile_bin / "codex"
+    fake.write_text(f"#!{sys.executable}\n{CODEX_SUCCESS}", encoding="utf-8")
+    fake.chmod(0o755)
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'version=1\n[profiles.work]\nagent="codex"\nenv={{PATH="{profile_bin}"}}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(dispatch_module, "edit_prompt", lambda draft, *_: b"edited")
+    assert main(["work", "--edit", "--config", str(config), "--json"]) == 0
+    assert sent_prompt(capsys) == "edited"
 
 
 def test_unknown_selector_wins_over_extra_prompt_words(
