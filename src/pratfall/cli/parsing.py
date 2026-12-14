@@ -1003,3 +1003,45 @@ def _management_mode(arguments: list[str]) -> bool:
             continue
         return argument in MANAGEMENT_COMMANDS
     return not run_option
+
+
+_PROFILE_KEYS: Mapping[str, str] = MappingProxyType(
+    {
+        **{flag: key for flag, key in _RUN_VALUE_FLAGS.items() if key in _OPTION_SETTINGS},
+        **{flag: key for flag, (key, _) in _TRI_STATE_FLAGS.items()},
+        "-t": "prompt",
+        "--template": "prompt",
+        "--": "native_args",
+    }
+)
+
+
+def flag_setting(flag: str) -> str | None:
+    return _PROFILE_KEYS.get(flag)
+
+
+def refused_workflow_flag(arguments: list[str]) -> str | None:
+    scan = _scan_run(arguments)
+    flags = (
+        token.name
+        for token in scan.tokens
+        if token.argument.startswith("-") and token.argument != "-"
+    )
+    rejected = next(
+        (flag for flag in flags if flag in _RUN_FLAG_NAMES and flag not in _WORKFLOW_FLAGS), None
+    )
+    if rejected is None and scan.native_arguments is not None:
+        return "--"
+    return rejected
+
+
+def run_selector(arguments: list[str]) -> tuple[str | None, str | None]:
+    tokens = _scan_run(arguments).tokens
+    words = (
+        token.argument
+        for token in tokens
+        if token.name not in _RUN_VALUE_FLAGS
+        and not (token.argument.startswith("-") and token.argument != "-")
+    )
+    config = next((token.value for token in reversed(tokens) if token.name == "--config"), None)
+    return next(words, None), config

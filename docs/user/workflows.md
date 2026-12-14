@@ -433,8 +433,10 @@ message says where the setting belongs:
 
 `--json` carries the same message in its error.
 
-A malformed flag value fails in the argument parser before Prat knows the selector is a workflow,
-so its JSON error has the [plain run shape](json.md#run-results) rather than the workflow shape.
+A refused flag is reported before its value is checked, so `prat review --max-turns abc` gets the
+refusal rather than a number error. A malformed value of an allowed flag, such as `--timeout abc`,
+fails in the argument parser before Prat knows the selector is a workflow, so its JSON error has
+the [plain run shape](json.md#run-results) rather than the workflow shape.
 
 The completion notification, when enabled, names the workflow and fires once when it ends; steps
 never notify themselves.

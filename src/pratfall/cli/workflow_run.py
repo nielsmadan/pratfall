@@ -6,18 +6,14 @@ import time
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
-from types import MappingProxyType
 from typing import NamedTuple, Protocol, cast
 
 from pratfall.cli.parsing import (
-    _OPTION_SETTINGS,
-    _RUN_VALUE_FLAGS,
-    _TRI_STATE_FLAGS,
-    _WORKFLOW_FLAGS,
     RunArguments,
     _run_cwd,
-    _scan_run,
+    flag_setting,
     option_flags,
+    refused_workflow_flag,
 )
 from pratfall.cli.presentation import (
     PreviewParts,
@@ -182,27 +178,19 @@ def _prepare(
     )
 
 
-_PROFILE_KEYS: Mapping[str, str] = MappingProxyType(
-    {
-        **{flag: key for flag, key in _RUN_VALUE_FLAGS.items() if key in _OPTION_SETTINGS},
-        **{flag: key for flag, (key, _) in _TRI_STATE_FLAGS.items()},
-        "-t": "prompt",
-        "--template": "prompt",
-        "--": "native_args",
-    }
-)
+def refuse_flags(
+    arguments: list[str], name: str, config: str | None, latch: _StdoutLatch, *, json_mode: bool
+) -> int | None:
+    try:
+        _reject_flags(arguments, _help_command(name, config))
+    except PratError as error:
+        payload = early_result(name, "error", error.code, error.exit_code, str(error))
+        return _emit_early(payload, latch, json_mode=json_mode)
+    return None
 
 
 def _reject_flags(arguments: list[str], help_command: str) -> None:
-    scan = _scan_run(arguments)
-    flags = (
-        token.name
-        for token in scan.tokens
-        if token.argument.startswith("-") and token.argument != "-"
-    )
-    rejected = next((flag for flag in flags if flag not in _WORKFLOW_FLAGS), None)
-    if rejected is None and scan.native_arguments is not None:
-        rejected = "--"
+    rejected = refused_workflow_flag(arguments)
     if rejected is not None:
         raise PratError(_rejection(rejected, help_command), code=INVALID_ARGUMENTS)
 
@@ -217,7 +205,7 @@ def _rejection(flag: str, help_command: str) -> str:
         return f"{refused}; pass the material as the workflow's input with -f"
     if flag in {"-e", "--edit"}:
         return f"{refused}; write the input to a file and pass it with -f"
-    key = _PROFILE_KEYS.get(flag)
+    key = flag_setting(flag)
     if key is None:
         return refused
     return f"{refused}; set {key} in the step profiles ({help_command} lists them)"

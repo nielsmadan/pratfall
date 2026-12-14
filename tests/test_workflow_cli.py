@@ -431,6 +431,54 @@ def test_unsupported_flags_are_rejected_with_where_the_setting_belongs(
     assert json_result(capsys)["error"] == {"code": "invalid_arguments", "message": message}
 
 
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (
+            ["--max-turns", "abc"],
+            f"--max-turns is not supported for workflows; set max_turns {PROFILE_HINT}",
+        ),
+        (
+            ["--provider", "bogus"],
+            f"--provider is not supported for workflows; set provider {PROFILE_HINT}",
+        ),
+        (
+            ["-e", "--dry-run"],
+            "-e is not supported for workflows; write the input to a file and pass it with -f",
+        ),
+        (["-t", "a", "-t", "b"], f"-t is not supported for workflows; set prompt {PROFILE_HINT}"),
+        (
+            ["--schema", "~prat-no-such-user/x.json"],
+            f"--schema is not supported for workflows; set schema {PROFILE_HINT}",
+        ),
+    ],
+)
+def test_a_refused_flag_is_reported_before_its_value_is_checked(
+    extra: list[str], message: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = chain_config(tmp_path)
+    message = message.replace(
+        "HELP", shlex.join(["prat", "help", "chain", "--config", str(config)])
+    )
+    assert main(["chain", "--prompt=x", "--config", str(config), *extra]) == 2
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", f"prat: {message}\n")
+    assert main(["chain", "--prompt=x", "--json", "--config", str(config), *extra]) == 2
+    result = json_result(capsys)
+    assert (result["workflow"], result["error"]) == (
+        "chain",
+        {"code": "invalid_arguments", "message": message},
+    )
+
+
+def test_an_unknown_flag_on_a_workflow_stays_an_unrecognized_argument(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = chain_config(tmp_path)
+    assert main(["chain", "--prompt=x", "--config", str(config), "--bogus"]) == 2
+    assert capsys.readouterr().err == "prat: unrecognized argument: --bogus\n"
+
+
 def test_the_refusal_hint_names_a_help_command_that_lists_the_step_profiles(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

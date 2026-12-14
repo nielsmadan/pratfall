@@ -26,6 +26,7 @@ from pratfall.cli.parsing import (
     help_request,
     option_flags,
     prat_version,
+    run_selector,
     unrecognized_argument,
 )
 from pratfall.cli.presentation import (
@@ -55,7 +56,7 @@ from pratfall.cli.presentation import (
     preview_parts,
 )
 from pratfall.cli.shell_completion import _completion_script
-from pratfall.cli.workflow_run import StepPreparer, WorkflowSetup, run_workflow
+from pratfall.cli.workflow_run import StepPreparer, WorkflowSetup, refuse_flags, run_workflow
 from pratfall.codes import (
     EXECUTABLE_NOT_EXECUTABLE,
     EXECUTABLE_NOT_FOUND,
@@ -1052,8 +1053,7 @@ def _step_preparer(
     config: Config, invocation_cwd: Path, environ: Mapping[str, str]
 ) -> StepPreparer:
     def prepare(arguments: tuple[str, ...], text: str | None, *, check_limit: bool) -> PreviewParts:
-        step = _StepRun(text, config.local_digest)
-        parsed = _resolve_run_paths(_with_step(_parse_run(list(arguments)), step), invocation_cwd)
+        parsed = _parsed_run(list(arguments), _StepRun(text, config.local_digest), invocation_cwd)
         _validate_selected_native_arguments(config, parsed.selector)
         state = _RunState()
         with _without_stdin(), state.resources:
@@ -1227,13 +1227,22 @@ def _run_selected(
     step: _StepRun | None = None,
 ) -> int:
     try:
-        parsed = _with_step(_parse_run(arguments), step)
+        try:
+            parsed = _parsed_run(arguments, step, invocation_cwd)
+        except PratError:
+            refused = (
+                None
+                if step is not None
+                else _workflow_refusal(arguments, invocation_cwd, environ, state)
+            )
+            if refused is not None:
+                return refused
+            raise
         state.json_mode = parsed.json
         with (
             state.resources,
             closing(_diagnostics_for(progress=parsed.progress)) as diagnostics,
         ):
-            parsed = _resolve_run_paths(parsed, invocation_cwd)
             config = load_config(parsed.config, cwd=invocation_cwd, env=environ)
             if step is not None and config.local_digest != step.config_digest:
                 raise PratError(
@@ -1299,6 +1308,23 @@ def _run_selected(
         else:
             _print_diagnostic(error)
         return error.exit_code
+
+
+def _parsed_run(arguments: list[str], step: _StepRun | None, invocation_cwd: Path) -> RunArguments:
+    return _resolve_run_paths(_with_step(_parse_run(arguments), step), invocation_cwd)
+
+
+def _workflow_refusal(
+    arguments: list[str], invocation_cwd: Path, environ: Mapping[str, str], state: _RunState
+) -> int | None:
+    selector, config_option = run_selector(arguments)
+    try:
+        config = load_config(config_option, cwd=invocation_cwd, env=environ)
+    except PratError:
+        return None
+    if selector is None or selector not in config.workflows:
+        return None
+    return refuse_flags(arguments, selector, config_option, state.stdout, json_mode=state.json_mode)
 
 
 def _read_step_spec(stdin: BinaryIO, limit: int) -> tuple[list[str], _StepRun, int]:
