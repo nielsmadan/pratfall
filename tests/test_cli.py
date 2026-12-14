@@ -2529,7 +2529,10 @@ def test_prepare_run_rejects_schema_with_extract_before_reading_the_prompt(
     parsed = replace(_parse_run(["cc", "task", "--extract"]), options=Options(schema="s.json"))
     config = Config(tmp_path / "config.toml")
     resolved = resolve_profile(config, "cc", parsed.options)
-    with ExitStack() as resources, pytest.raises(PratError, match="--schema and --extract"):
+    with (
+        ExitStack() as resources,
+        pytest.raises(PratError, match="--extract cannot be combined with --schema"),
+    ):
         dispatch_module._prepare_run(parsed, config, resolved, tmp_path, resources, ())
 
 

@@ -361,7 +361,7 @@ class RunArguments:
     trace: bool
     template: str | None = None
     contexts: tuple[str, ...] = ()
-    extract: bool = False
+    extract: str | None = None
     edit: bool = False
     words: tuple[str, ...] = ()
     parameters: tuple[str, ...] = ()
@@ -714,7 +714,7 @@ def _parse_run(arguments: list[str]) -> RunArguments:
     prompt_source: PromptSource | None = None
     switches = {token.argument for token in scan.tokens} & _RUN_SWITCHES
     dry_run = "--dry-run" in switches
-    edit = bool(switches & {"-e", "--edit"})
+    edit = _typed_flag(scan, "-e", "--edit")
     tri_state: dict[str, bool | None] = {"fast": None, "notify": None}
     for token in scan.tokens:
         argument = token.argument
@@ -750,8 +750,8 @@ def _parse_run(arguments: list[str]) -> RunArguments:
             words.append(argument)
     if selector is None:
         raise PratError(SELECTOR_REQUIRED, code="invalid_arguments")
-    if edit and dry_run:
-        raise PratError("--edit cannot be combined with --dry-run", code="invalid_arguments")
+    if edit is not None and dry_run:
+        raise PratError(f"{edit} cannot be combined with --dry-run", code="invalid_arguments")
     options = _run_options(
         values, tri_state["fast"], tri_state["notify"], repeated, scan.native_arguments
     )
@@ -767,8 +767,8 @@ def _parse_run(arguments: list[str]) -> RunArguments:
         "--trace" in switches,
         _text_option(values.get("template"), "--template"),
         tuple(contexts),
-        bool(switches & {"-x", "--extract"}),
-        edit,
+        _typed_flag(scan, "-x", "--extract"),
+        edit is not None,
         tuple(words),
         tuple(repeated["parameters"]),
     )
@@ -783,7 +783,7 @@ def _run_options(
 ) -> Options:
     if "instructions" in values and "instructions_file" in values:
         raise PratError(
-            "--instructions and --instructions-file cannot be used together",
+            "--instructions cannot be combined with --instructions-file",
             code="invalid_arguments",
         )
     return Options(
@@ -819,6 +819,10 @@ def _run_options(
         native_args=native_arguments,
         notify=notify,
     )
+
+
+def _typed_flag(scan: _RunScan, *spellings: str) -> str | None:
+    return next((token.argument for token in scan.tokens if token.argument in spellings), None)
 
 
 def _scan_run(arguments: list[str]) -> _RunScan:

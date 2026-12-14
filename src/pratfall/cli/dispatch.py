@@ -883,9 +883,16 @@ def _prepare_run_paths(
     return resolved
 
 
-def _validate_schema_extraction(resolved: ResolvedProfile, extract: bool) -> None:
-    if resolved.options.schema is not None and extract:
-        raise PratError("--schema and --extract cannot be used together", code="invalid_arguments")
+def _validate_schema_extraction(
+    config: Config, parsed: RunArguments, resolved: ResolvedProfile
+) -> None:
+    if resolved.options.schema is not None and parsed.extract is not None:
+        flags = option_flags(parsed.options)
+        origins = option_origins(config, parsed.selector, parsed.options, flags)
+        schema = origins.get("schema", OptionOrigin("schema")).label
+        raise PratError(
+            f"{parsed.extract} cannot be combined with {schema}", code="invalid_arguments"
+        )
 
 
 def _prepare_run_schema(
@@ -1000,7 +1007,7 @@ def _prepare_run(
     resources: ExitStack,
     env: tuple[tuple[str, str], ...],
 ) -> _PreparedRun:
-    _validate_schema_extraction(resolved, parsed.extract)
+    _validate_schema_extraction(config, parsed, resolved)
     fallback = OptionOrigin(f"selector {parsed.selector!r}.native_args")
     flags = option_flags(parsed.options)
     origins = option_origins(config, parsed.selector, parsed.options, flags)

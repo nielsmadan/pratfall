@@ -4729,7 +4729,7 @@ def _exercise_w_control_rejections(prat: Path, root: Path) -> dict[str, object]:
         elif name.startswith("unsupported"):
             assert "does not support" in message
     fragments = {
-        "schema-extract": "cannot be used together",
+        "schema-extract": "--extract cannot be combined with --schema",
         "invalid-schema": "duplicate object key",
         "invalid-instructions": "cannot open instructions file",
         "invalid-directory": "not a directory",

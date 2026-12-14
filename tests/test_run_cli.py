@@ -4326,7 +4326,7 @@ def test_edit_rejects_preview_before_reading_input(
     arguments = [flag, "cx"] if before_selector else ["cx", flag]
     assert main([*arguments, "--dry-run", "--json", "--file", "missing"]) == 2
     result = json.loads(capsys.readouterr().out)
-    assert result["error"]["message"] == "--edit cannot be combined with --dry-run"
+    assert result["error"]["message"] == f"{flag} cannot be combined with --dry-run"
 
 
 @pytest.mark.parametrize("flag", ["-e", "--edit"])

@@ -141,7 +141,9 @@ def test_both_instruction_forms_in_one_config_layer_are_rejected(
     path.write_text(
         f'version=1\n[{scope}]\n{agent}instructions="rules"\ninstructions_file="rules"\n'
     )
-    with pytest.raises(PratError, match=f"{scope}.*cannot be used together"):
+    with pytest.raises(
+        PratError, match=f"{scope}: instructions cannot be combined with instructions_file$"
+    ):
         load_config(cwd=Path.cwd(), env=os.environ)
 
 
@@ -203,7 +205,7 @@ def test_instruction_interruption_is_preserved(monkeypatch: pytest.MonkeyPatch) 
         (["claude", "--instructions-file", "missing"], "cannot open instructions file"),
         (
             ["claude", "--instructions", "rules", "--instructions-file", "missing"],
-            "cannot be used together",
+            "--instructions cannot be combined with --instructions-file",
         ),
         (
             ["claude", "--instructions", "rules", "--", "--append-system-prompt=other"],

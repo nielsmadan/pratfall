@@ -163,7 +163,10 @@ def test_snapshot_lifetime_bytes_permissions_and_exception_propagation(
     "flags, message",
     [
         (["gemini", "--schema", "missing"], "does not support schema"),
-        (["claude", "--schema", "missing", "--extract"], "cannot be used together"),
+        (
+            ["claude", "--schema", "missing", "--extract"],
+            "--extract cannot be combined with --schema",
+        ),
         (["claude", "--schema", "missing", "--", "--json-schema={}"], "controlled by prat"),
         (["claude", "--schema", "missing"], "cannot open schema file"),
     ],
@@ -203,8 +206,10 @@ def test_schema_inheritance_listing_override_and_extract_rejection(
     assert load_config(cwd=Path.cwd(), env=os.environ).defaults.schema == str(
         global_path.parent / "global.json"
     )
-    assert main(["work", "--extract", "task", "--json"]) == 2
-    assert "cannot be used together" in json.loads(capsys.readouterr().out)["error"]["message"]
+    assert main(["work", "-x", "task", "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["message"] == (
+        f"-x cannot be combined with {local}: profiles.work.schema"
+    )
     schema = tmp_path / "chosen.json"
     schema.write_text('{"type":"object"}')
     assert main(["work", "--schema", str(schema), "task", "--dry-run", "--json"]) == 0

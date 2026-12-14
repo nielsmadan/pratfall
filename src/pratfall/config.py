@@ -307,7 +307,7 @@ def parse_options(
     home_env = env or {}
     _known_keys(table, OPTION_FIELDS, label)
     if "instructions" in table and "instructions_file" in table:
-        raise PratError(f"{label}: instructions and instructions_file cannot be used together")
+        raise PratError(f"{label}: instructions cannot be combined with instructions_file")
     instructions_file = (
         _string(table["instructions_file"], f"{label}.instructions_file")
         if "instructions_file" in table
