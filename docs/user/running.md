@@ -37,11 +37,11 @@ Choose one explicit prompt source:
 | Redirected stdin | `cat request.md \| prat cc` |
 | Text as a flag | `prat cx --prompt "review this change"` |
 
-`-f PATH` and `--file=PATH` also read files; `--file -` reads stdin. Text starting with a dash
-needs the `=` form, as in `prat cc --prompt=-leading-dash`. `--prompt -` passes a literal dash.
-Without an explicit source, Prat reads redirected stdin; at a terminal, it reports a missing
-prompt. With an explicit source (text, `--prompt` or `--file PATH`), Prat neither reads nor
-inspects stdin, so an open stdin that never closes cannot hold up a run.
+`-f PATH` and `--file=PATH` also read files, with `~` expanded in both; `--file -` reads stdin.
+Text starting with a dash needs the `=` form, as in `prat cc --prompt=-leading-dash`. `--prompt -`
+passes a literal dash. Without an explicit source, Prat reads redirected stdin; at a terminal, it
+reports a missing prompt. With an explicit source (text, `--prompt` or `--file PATH`), Prat
+neither reads nor inspects stdin, so an open stdin that never closes cannot hold up a run.
 
 Every run needs a selector. Bare `prat` at a terminal prints help and exits 0; any other line
 without a selector or management command, including `generate-notes | prat`, `prat --json` and
@@ -200,9 +200,9 @@ prat --context=notes.md cc -t review --file request.md
 
 Repeat `--context PATH` or `--context=PATH` before or after the selector. Files are included in
 argument order, including duplicates. Paths resolve from the invocation directory, independently
-of `--cwd`. Files must be local regular files (symlinks to regular files are accepted), valid UTF-8
-and NUL-free. Empty and whitespace-only context files are allowed. Content bytes, including
-original line endings, are preserved.
+of `--cwd`, and `~` expands in `--context=PATH` too. Files must be local regular files (symlinks
+to regular files are accepted), valid UTF-8 and NUL-free. Empty and whitespace-only context files
+are allowed. Content bytes, including original line endings, are preserved.
 
 `--context -` reads stdin as one more context block, in argument order with the files. It reads
 to end-of-file with no time limit, because you asked for it; empty stdin gives an empty block.

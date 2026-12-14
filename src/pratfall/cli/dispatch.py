@@ -836,7 +836,16 @@ def _resolve_run_paths(
     cwd = parsed.cwd
     if cwd is not None:
         cwd = str(expand_path(cwd, OptionOrigin("--cwd", "invalid_arguments"), environ))
-    return replace(parsed, options=options, cwd=cwd)
+    source = parsed.prompt_source
+    if source is not None and source.kind == "file" and source.value and source.value[0] == "~":
+        origin = OptionOrigin(source.flag or "--file", "invalid_arguments")
+        source = replace(source, value=str(expand_path(source.value, origin, environ)))
+    origin = OptionOrigin("--context", "invalid_arguments")
+    contexts = tuple(
+        str(expand_path(value, origin, environ)) if value.startswith("~") else value
+        for value in parsed.contexts
+    )
+    return replace(parsed, options=options, cwd=cwd, prompt_source=source, contexts=contexts)
 
 
 def _prepare_run_instructions(

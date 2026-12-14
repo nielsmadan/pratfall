@@ -1012,6 +1012,20 @@ def test_relative_prompt_file_uses_invocation_directory_not_run_cwd(
     assert answer == {"argv": answer["argv"], "prompt": "from invocation", "cwd": str(run_cwd)}
 
 
+def test_file_and_context_values_expand_tilde_after_an_equals_sign(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "p.md").write_text("task", encoding="utf-8")
+    (tmp_path / "c.md").write_text("notes", encoding="utf-8")
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
+    arguments = ["cx", "--file=~/p.md", "--context=~/c.md", "--config", str(config), "--json"]
+    assert main(arguments) == 0
+    answer = json.loads(json.loads(capsys.readouterr().out)["output"])
+    context = json.dumps(str(tmp_path / "c.md"))
+    assert answer["prompt"] == f"# Context: {context}\n\nnotes\n\ntask"
+
+
 def test_run_paths_expand_tilde_from_the_run_environment(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -297,6 +297,17 @@ def test_file_base_input_reaches_root_step(
     assert capsys.readouterr().out == "second: first: from file\n"
 
 
+def test_a_tilde_file_base_input_expands_after_an_equals_sign(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = chain_config(tmp_path)
+    (tmp_path / "prompt.md").write_text("from file\n", encoding="utf-8")
+    assert main(["chain", "-f=~/prompt.md", "--dry-run", "--json", "--config", str(config)]) == 0
+    invocation = cast(dict[str, object], steps_of(json_result(capsys))[0]["invocation"])
+    assert invocation["prompt"] == "first: from file\n"
+
+
 def test_fan_out_and_merge_joins_outputs_in_after_order(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
