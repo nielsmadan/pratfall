@@ -13,6 +13,7 @@ from pratfall.cli import main
 from pratfall.cli.parsing import (
     _CONFIG_COMMAND_HELP,
     _MANAGEMENT_HELP,
+    _parsers,
     build_parser,
     run_flag_help,
 )
@@ -558,25 +559,58 @@ def test_native_arguments_delegate_to_shell(tmp_path: Path) -> None:
     ("arguments", "expected"),
     [
         (["config", ""], ["init", "path", "validate"]),
-        (["trust", "--"], ["--help", "--json", "--list", "--revoke"]),
         (["config", "path", ""], []),
-        (["config", "init", "--"], ["--config", "--help", "--json", "--local"]),
-        (["config", "path", "--"], ["--config", "--help", "--json"]),
         (["completion", ""], ["bash", "fish", "zsh"]),
-        (["completion", "--"], ["--help"]),
-        (["help", "--"], ["--config", "--help", "--json"]),
-        (["doctor", "--"], ["--config", "--help", "--json", "--versions"]),
         (["list", ""], ["agents", "profiles", "templates", "workflows"]),
         (["list", "p"], ["profiles"]),
         (["li"], ["list"]),
-        (["list", "agents", "--"], ["--config", "--help", "--json"]),
         (["list", "agents", ""], []),
     ],
 )
-def test_management_choices_and_flags(
-    arguments: list[str], expected: list[str], tmp_path: Path
-) -> None:
+def test_management_choices(arguments: list[str], expected: list[str], tmp_path: Path) -> None:
     assert words(arguments, tmp_path) == expected
+
+
+@pytest.mark.parametrize(
+    ("arguments", "path"),
+    [
+        (["trust"], ("trust",)),
+        (["config"], ("config",)),
+        (["config", "path"], ("config", "path")),
+        (["config", "init"], ("config", "init")),
+        (["config", "validate"], ("config", "validate")),
+        (["completion"], ("completion",)),
+        (["help"], ("help",)),
+        (["help", "config"], ("help",)),
+        (["doctor"], ("doctor",)),
+        (["list"], ("list",)),
+        (["list", "agents"], ("list",)),
+        (["version"], ("version",)),
+        ([], ()),
+    ],
+)
+def test_management_flags_and_descriptions_are_the_parsers(
+    arguments: list[str], path: tuple[str, ...], tmp_path: Path
+) -> None:
+    documented = {
+        flag: action.help
+        for action in _parsers()[path].documented
+        for flag in action.option_strings
+    }
+    expected = documented if path else {**documented, **_run_flags()}
+    assert candidates([*arguments, "-"], tmp_path) == sorted(expected.items())
+
+
+def test_config_init_describes_its_own_config_flag(tmp_path: Path) -> None:
+    assert candidates(["config", "init", "--conf"], tmp_path) == [
+        (
+            "--config",
+            (
+                "Create the config at PATH instead of the global config file "
+                "(relative to invocation cwd)."
+            ),
+        )
+    ]
 
 
 @pytest.mark.parametrize(

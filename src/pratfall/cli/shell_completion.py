@@ -5,7 +5,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from types import MappingProxyType
 from typing import Literal
 
 from pratfall.catalog import AGENTS, BY_NAME, BY_SELECTOR, MANAGEMENT_COMMANDS
@@ -17,6 +16,7 @@ from pratfall.cli.parsing import (
     LIST_SECTIONS,
     SHELLS,
     _management_mode,
+    _parsers,
     _scan_run,
     _supported,
 )
@@ -97,21 +97,6 @@ _FILE_FLAGS = frozenset(
     {"-f", "--file", "--context", "--schema", "--attachment", "--instructions-file", "--config"}
 )
 _TEMPLATE_FLAGS = frozenset({"-t", "--template"})
-_TOP_LEVEL_FLAGS: Mapping[str, str] = MappingProxyType(
-    {
-        "-h": "Show this help and exit.",
-        "--help": "Show this help and exit.",
-        "--version": "Show the version and exit.",
-    }
-)
-_MANAGEMENT_FLAGS: Mapping[str, str] = MappingProxyType(
-    {
-        "--config": "Merge PATH over global config instead of .pratfile.",
-        "--json": "Print a JSON management result.",
-        "-h": "Show this help and exit.",
-        "--help": "Show this help and exit.",
-    }
-)
 
 Mode = Literal["words", "files", "dirs"]
 Candidate = tuple[str, str]
@@ -172,7 +157,7 @@ def _complete(words: Sequence[str], load: Loader) -> _Completion:
     positionals = _positionals(preceding)
     if not positionals:
         if current.startswith("-"):
-            return _words(current, {**_run_flags(), **_TOP_LEVEL_FLAGS}.items())
+            return _words(current, {**_parser_flags(()), **_run_flags()}.items())
         management = _management_mode(preceding)
         return _words(current, _selectors(preceding, load, management=management))
     if positionals[0] in MANAGEMENT_COMMANDS and _management_mode(preceding):
@@ -321,26 +306,16 @@ def _management(
 
 
 def _management_flags(command: str, rest: list[str]) -> Mapping[str, str]:
-    if command == "config" and rest[:1] == ["init"]:
-        return {**_MANAGEMENT_FLAGS, "--local": "Create .pratfile in the current directory."}
-    if command == "completion":
-        return {key: _MANAGEMENT_FLAGS[key] for key in ("-h", "--help")}
-    if command == "help":
-        return {
-            **{key: _MANAGEMENT_FLAGS[key] for key in ("-h", "--help", "--config")},
-            "--json": "Print the help page as one JSON object.",
-        }
-    if command == "version":
-        return {key: _MANAGEMENT_FLAGS[key] for key in ("-h", "--help", "--json")}
-    if command == "doctor":
-        return {**_MANAGEMENT_FLAGS, "--versions": "Also run each agent's version command."}
-    if command == "trust":
-        return {
-            **{key: value for key, value in _MANAGEMENT_FLAGS.items() if key != "--config"},
-            "--list": "List trusted directories.",
-            "--revoke": "Remove DIR's trust entry.",
-        }
-    return _MANAGEMENT_FLAGS
+    nested = (command, *rest[:1])
+    return _parser_flags(nested if nested in _parsers() else (command,))
+
+
+def _parser_flags(path: tuple[str, ...]) -> dict[str, str]:
+    return {
+        flag: action.help or ""
+        for action in _parsers()[path].documented
+        for flag in action.option_strings
+    }
 
 
 def _config_for(preceding: list[str], load: Loader) -> Config | None:
