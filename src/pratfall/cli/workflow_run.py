@@ -42,20 +42,15 @@ from pratfall.notify import encode, notification_for, send, should_notify
 from pratfall.prompt_input import InputInterrupted, PromptLimit, PromptSource, acquire_prompt
 from pratfall.prompt_templates import bind_input
 from pratfall.workflow_plan import (
-    _skipped_entry,
+    cannot_start_result,
     early_result,
-    input_problem,
-    instance_arguments,
-    instance_input,
     public_payload,
-    step_arguments,
-    step_input,
     step_parameters,
     workflow_parameters,
     workflow_prompts,
     workflow_result,
 )
-from pratfall.workflow_supervisor import PreparedWorkflow, supervise
+from pratfall.workflow_supervisor import PreparedWorkflow, launch_input, supervise
 
 LAUNCHER: tuple[str, ...] = (sys.executable, "-P", "-m", "pratfall", "__step")
 
@@ -166,14 +161,14 @@ def _prepare(
     _run_cwd(parsed.cwd, invocation_cwd)
     base = _base_input(bound.source, invocation_cwd, limit) if consumes else None
     return PreparedWorkflow(
-        name,
-        workflow,
-        prompts,
-        bound.parameters,
-        timeouts,
-        base,
-        _passthrough(parsed),
-        config.local_digest,
+        name=name,
+        workflow=workflow,
+        prompts=prompts,
+        values=bound.parameters,
+        timeouts=timeouts,
+        base=base,
+        passthrough=_passthrough(parsed),
+        config_digest=config.local_digest,
         status_lines=_status_lines(progress=parsed.progress),
         prompt_limit=limit,
     )
@@ -282,17 +277,8 @@ def _prepare_step(
     prepare_step: StepPreparer,
 ) -> PreviewParts:
     outputs = {entry.name: f"<output of {entry.name}>" for entry in prepared.workflow.steps}
-    prompt = prepared.prompts[step.selector]
     item = None if step.each is None else f"<item of {step.each}>"
-    if item is None:
-        text = step_input(step, outputs, prepared.base)
-        arguments = step_arguments(step, prompt, prepared.values, outputs, prepared.passthrough)
-    else:
-        text = instance_input(step, item, outputs, prepared.base)
-        arguments = instance_arguments(
-            step, prompt, item, prepared.values, outputs, prepared.passthrough
-        )
-    problem = input_problem(step, prompt, text, outputs, item, limit=prepared.prompt_limit)
+    text, arguments, problem = launch_input(prepared, step, item, outputs)
     if problem is not None:
         raise PratError(problem, code=INVALID_ARGUMENTS)
     marked = item is not None or bool(step.bind) or (step.input == "upstream" and bool(step.after))
@@ -307,23 +293,13 @@ def _emit_cannot_start(
     *,
     json_mode: bool,
 ) -> int:
-    step, first = problems[0]
     if json_mode:
-        payload = early_result(
-            name, "error", first.code, first.exit_code, f"step '{step.name}': {first}"
-        )
-        records = [
-            {"step": failing.name, "code": problem.code, "message": str(problem)}
-            for failing, problem in problems
-        ]
-        steps = [_skipped_entry(entry) for entry in workflow.steps]
-        _emit_stdout(
-            json.dumps(payload | {"steps": steps, "problems": records}, ensure_ascii=False), latch
-        )
+        payload = cannot_start_result(name, workflow, problems)
+        _emit_stdout(json.dumps(payload, ensure_ascii=False), latch)
     else:
         for failing, problem in problems:
             _print_diagnostic(f"workflow '{name}' cannot start: step '{failing.name}': {problem}")
-    return first.exit_code
+    return problems[0][1].exit_code
 
 
 def _internal_failure(parsed: RunArguments, latch: _StdoutLatch, error: Exception) -> int:

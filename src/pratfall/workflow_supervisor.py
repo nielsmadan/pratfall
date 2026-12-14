@@ -80,6 +80,31 @@ class PreparedWorkflow:
     prompt_limit: int = DEFAULT_MAX_PROMPT
 
 
+class LaunchInput(NamedTuple):
+    text: str | None
+    arguments: tuple[str, ...]
+    problem: str | None
+
+
+def launch_input(
+    prepared: PreparedWorkflow,
+    step: WorkflowStep,
+    item: str | None,
+    outputs: Mapping[str, str],
+) -> LaunchInput:
+    prompt = prepared.prompts[step.selector]
+    if item is None:
+        text = step_input(step, outputs, prepared.base)
+        arguments = step_arguments(step, prompt, prepared.values, outputs, prepared.passthrough)
+    else:
+        text = instance_input(step, item, outputs, prepared.base)
+        arguments = instance_arguments(
+            step, prompt, item, prepared.values, outputs, prepared.passthrough
+        )
+    problem = input_problem(step, prompt, text, outputs, item, limit=prepared.prompt_limit)
+    return LaunchInput(text, arguments, problem)
+
+
 class Supervised(NamedTuple):
     outcomes: tuple[StepOutcome, ...]
     interrupted_by: int | None
@@ -236,24 +261,11 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
             _prepare_items(state, step, step.each)
             return
     prepared = state.prepared
-    prompt = prepared.prompts[step.selector]
-    if item is None:
-        text = step_input(step, state.outputs, prepared.base)
-        problem = input_problem(step, prompt, text, state.outputs, limit=prepared.prompt_limit)
-        arguments = step_arguments(
-            step, prompt, prepared.values, state.outputs, prepared.passthrough
-        )
-        prefix = f"[{step.name}] "
-    else:
-        value = state.items[step.name][item]
-        text = instance_input(step, value, state.outputs, prepared.base)
-        problem = input_problem(
-            step, prompt, text, state.outputs, value, limit=prepared.prompt_limit
-        )
-        arguments = instance_arguments(
-            step, prompt, value, prepared.values, state.outputs, prepared.passthrough
-        )
-        prefix = f"[{step.name} {state.labels[step.name][item]}] "
+    value = None if item is None else state.items[step.name][item]
+    text, arguments, problem = launch_input(prepared, step, value, state.outputs)
+    prefix = (
+        f"[{step.name}] " if item is None else f"[{step.name} {state.labels[step.name][item]}] "
+    )
     if problem is not None:
         _record(state, step, item, synthesized_result("error", INVALID_ARGUMENTS, problem))
         return

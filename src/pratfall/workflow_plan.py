@@ -3,7 +3,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, fields, replace
 from typing import Any, NamedTuple, assert_never
@@ -446,6 +446,21 @@ def _oversized(output: str) -> bool:
 
 def _join_limit_message() -> str:
     return f"joined output exceeds the {WORKFLOW_RESULT_BYTES} byte limit"
+
+
+def cannot_start_result(
+    name: str, workflow: Workflow, problems: Sequence[tuple[WorkflowStep, PratError]]
+) -> dict[str, object]:
+    step, first = problems[0]
+    payload = early_result(
+        name, "error", first.code, first.exit_code, f"step '{step.name}': {first}"
+    )
+    records = [
+        {"step": failing.name, "code": problem.code, "message": str(problem)}
+        for failing, problem in problems
+    ]
+    steps = [_skipped_entry(entry) for entry in workflow.steps]
+    return payload | {"steps": steps, "problems": records}
 
 
 def _skipped_entry(step: WorkflowStep) -> dict[str, object]:
