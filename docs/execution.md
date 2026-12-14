@@ -375,8 +375,10 @@ invocation's diagnostics writer, so progress is a choice of writer rather than a
 Trace mode replays captured native stdout on stderr before the completion line.
 Native stderr and trace replay pass through unchanged, but every `prat:` line, including native
 error messages, workflow failure lines and progress, escapes C0, DEL and C1 control characters
-other than tab (`\x1b`, `\r`, `\n`), so agent-supplied text cannot inject terminal sequences or
-forge a Pratfall line.
+other than tab (`\x1b`, `\r`, `\n`) and the bidirectional controls U+202A–U+202E and
+U+2066–U+2069 (`\u202e`), so agent-supplied text cannot inject terminal sequences or forge a
+Pratfall line. Dry-run text escapes the same characters except newline in the command, prompt and
+the other preview lines; `--json` previews keep them as JSON data.
 The presentation layer's `_StdoutLatch` records whether a result may have been written and never
 resets that state. It observes the actual `print` operation because stdout may use an encoding
 other than UTF-8. `UnicodeEncodeError` means no bytes were committed; other write failures may be

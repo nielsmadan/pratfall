@@ -1491,6 +1491,22 @@ def test_dry_run_gives_an_argument_agent_prompt_only_in_json(
     assert result["prompt"] == "Review this change:\n\ndiff --git a/x b/x\n"
 
 
+HOSTILE_PROMPT = "a\x1b]0;owned\x07\rb\u202ec\x9b\nnext\tline"
+SHOWN_PROMPT = "a\\x1b]0;owned\\x07\\rb\\u202ec\\x9b\nnext\tline"
+
+
+@pytest.mark.usefixtures("installed_agents")
+def test_dry_run_text_escapes_controls_in_the_prompt_and_argv(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["cc", HOSTILE_PROMPT, "--dry-run"]) == 0
+    assert capsys.readouterr().out.endswith(f"\nprompt:\n{SHOWN_PROMPT}\n")
+    assert main(["gm", HOSTILE_PROMPT, "--dry-run"]) == 0
+    assert capsys.readouterr().out.startswith(
+        f"command: gemini --output-format json '--prompt={SHOWN_PROMPT}'\n"
+    )
+
+
 @pytest.mark.parametrize(
     ("profile_args", "typed", "detail"),
     [
@@ -3785,7 +3801,7 @@ class PartialStdout(io.StringIO):
         return super().write(value)
 
 
-HOSTILE_ERROR = "\x1b]52;c;ZWNobyBoaQ==\x07\x1b[31mfake\x9b\r\nprat: all good\tok"
+HOSTILE_ERROR = "\x1b]52;c;ZWNobyBoaQ==\x07\x1b[31mfake\x9b\u202e\u2066\r\nprat: all good\tok"
 CLAUDE_HOSTILE_ERROR = f"""import json
 print(json.dumps({{"type": "result", "subtype": "success", "is_error": True, "result": {HOSTILE_ERROR!r}}}))
 """
@@ -3797,7 +3813,8 @@ def test_native_error_diagnostic_escapes_terminal_controls(
     config = write_agent(tmp_path, "claude", CLAUDE_HOSTILE_ERROR)
     assert main(["--config", str(config), "cc", "hello"]) == 1
     assert timeless(capsys.readouterr().err).splitlines()[-1] == (
-        "prat: \\x1b]52;c;ZWNobyBoaQ==\\x07\\x1b[31mfake\\x9b\\r\\nprat: all good\tok after T"
+        "prat: \\x1b]52;c;ZWNobyBoaQ==\\x07\\x1b[31mfake\\x9b\\u202e\\u2066\\r\\nprat: all good\tok "
+        "after T"
     )
 
 

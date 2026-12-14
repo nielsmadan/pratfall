@@ -3013,6 +3013,28 @@ def test_dry_run_indents_a_multi_line_argument_prompt_under_its_step(
     )
 
 
+def test_dry_run_text_escapes_controls_in_each_steps_prompt_and_argv(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"first": "First $input"},
+        '[profiles.polish]\nagent="gemini"\nprompt="Polish: $input"\n'
+        f'[agents.gemini]\ncommand=["{sys.executable}"]\n'
+        "[workflows.two]\n"
+        'steps = [{name="a", profile="polish"}, {name="b", profile="first", after=[]}]\n',
+    )
+    hostile = "a\x1b]0;owned\x07\rb\u202ec"
+    assert main(["two", hostile, "--dry-run", "--config", str(config)]) == 0
+    output = capsys.readouterr().out
+    shown = "a\\x1b]0;owned\\x07\\rb\\u202ec"
+    assert (
+        f"  command: {shlex.quote(sys.executable)} --output-format json '--prompt=Polish: {shown}'\n"
+        in output
+    )
+    assert output.endswith(f"  prompt:\n    First {shown}\n")
+
+
 def test_dry_run_shows_extra_material_and_stdin_together_in_the_first_step(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -71,9 +71,12 @@ def _limit_text(step: WorkflowStep) -> str:
     return text + (" overflow=truncate" if step.overflow == "truncate" else "")
 
 
-_CONTROL_ESCAPES = {
-    code: f"\\x{code:02x}" for code in (*range(0x20), *range(0x7F, 0xA0)) if code != ord("\t")
-} | {ord("\n"): "\\n", ord("\r"): "\\r"}
+_CONTROL_ESCAPES = (
+    {code: f"\\x{code:02x}" for code in (*range(0x20), *range(0x7F, 0xA0)) if code != ord("\t")}
+    | {ord("\n"): "\\n", ord("\r"): "\\r"}
+    | {code: f"\\u{code:04x}" for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))}
+)
+_PREVIEW_ESCAPES = {code: text for code, text in _CONTROL_ESCAPES.items() if code != ord("\n")}
 
 
 def _escape_controls(text: str) -> str:
@@ -425,7 +428,11 @@ def preview_parts(
         f"fast: {fast}",
         f"stdin: {len(invocation.stdin)} bytes",
     ]
-    return PreviewParts(payload, lines, invocation.stdin.decode("utf-8"))
+    return PreviewParts(
+        payload,
+        [line.translate(_PREVIEW_ESCAPES) for line in lines],
+        invocation.stdin.decode("utf-8").translate(_PREVIEW_ESCAPES),
+    )
 
 
 def _preview(

@@ -383,8 +383,10 @@ For OpenCode the preview still runs `opencode --version`, because its command de
 installed major version; a probe that fails stops the preview the same way it stops a run, and a
 missing `opencode` fails with the same `executable 'opencode' was not found` as other agents.
 For an agent that reads stdin, the text preview ends with a `prompt:` line followed by the stdin
-text exactly as it would be sent, after its byte count; an agent that takes the prompt as an
-argument shows it inside `command:` instead:
+text as it would be sent, after its byte count; an agent that takes the prompt as an argument shows
+it inside `command:` instead. Control characters other than newline and tab, and bidirectional
+controls, are shown escaped (`\x1b`, `\r`, `\u202e`) so the preview cannot drive the terminal;
+`--json` keeps the exact text:
 
 ```text
 $ git diff | prat cc -t review --dry-run
