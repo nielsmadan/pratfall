@@ -588,9 +588,10 @@ def test_trust_list_takes_no_other_target(
 
 
 @pytest.mark.usefixtures("real_trust")
-def test_trust_revoke_outcomes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_trust_revoke_through_a_parent_names_the_parent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     (tmp_path / "repo" / "a").mkdir(parents=True)
-    (tmp_path / "repo" / ".pratfile").write_text('version=1\n[profiles.triage]\nagent="cx"\n')
     repo = os.path.realpath(tmp_path / "repo")
     assert main(["trust", "repo"]) == 0
     capsys.readouterr()
@@ -598,12 +599,37 @@ def test_trust_revoke_outcomes(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert capsys.readouterr().err == (
         f"prat: {repo}/a is trusted through {repo}; revoke that with prat trust --revoke {repo}\n"
     )
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_trust_revoke_of_an_untrusted_directory_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["trust", "--revoke", str(tmp_path / "elsewhere")]) == 0
+    assert capsys.readouterr().out == f"{os.path.realpath(tmp_path)}/elsewhere was not trusted\n"
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_trust_revoke_of_an_untrusted_directory_as_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert main(["trust", "--revoke", str(tmp_path / "elsewhere"), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "schema_version": 1,
         "path": f"{os.path.realpath(tmp_path)}/elsewhere",
         "trusted": False,
     }
+
+
+@pytest.mark.usefixtures("real_trust")
+def test_trust_revoke_defaults_to_the_invocation_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "repo" / "a").mkdir(parents=True)
+    (tmp_path / "repo" / ".pratfile").write_text('version=1\n[profiles.triage]\nagent="cx"\n')
+    repo = os.path.realpath(tmp_path / "repo")
+    assert main(["trust", "repo"]) == 0
+    capsys.readouterr()
     os.chdir(tmp_path / "repo")
     assert main(["trust", "--revoke"]) == 0
     assert capsys.readouterr().out == f"Revoked {repo}\n"

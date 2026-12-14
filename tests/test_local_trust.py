@@ -1,11 +1,13 @@
 import json
 import os
+import re
 import stat
 from pathlib import Path
 
 import pytest
 
 from pratfall.errors import PratError
+from pratfall.limits import TRUST_STORE_BYTES
 from pratfall.local_trust import (
     is_trusted,
     revoke,
@@ -46,6 +48,15 @@ def test_trust_follows_symlinks_to_the_real_directory(tmp_path: Path) -> None:
     link.symlink_to(repo)
     trust(link, os.environ)
     assert is_trusted(repo, os.environ) is True
+
+
+def test_trust_lookup_through_a_symlink_names_the_real_directory(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(repo)
+    trust(repo, os.environ)
+    assert trusted_through(link, os.environ) == Path(os.path.realpath(repo))
 
 
 def test_trust_keeps_other_entries_once_each(tmp_path: Path) -> None:
@@ -128,6 +139,7 @@ def test_a_tilde_state_home_expands_from_the_home_it_is_given(tmp_path: Path) ->
         b'{"version": 2, "directories": {}}',
         b'{"version": 2, "directories": [1]}',
         b'{"version": 2, "directories": ["relative"]}',
+        b"[" * 100000,
     ],
 )
 def test_invalid_store_fails_closed(contents: bytes) -> None:
@@ -136,3 +148,53 @@ def test_invalid_store_fails_closed(contents: bytes) -> None:
     store.write_bytes(contents)
     with pytest.raises(PratError, match="invalid trust store"):
         is_trusted(Path("/repo"), os.environ)
+
+
+def test_oversized_store_fails_closed() -> None:
+    store = store_path(os.environ)
+    store.parent.mkdir(parents=True)
+    store.write_bytes(b" " * (TRUST_STORE_BYTES + 1))
+    with pytest.raises(PratError) as caught:
+        is_trusted(Path("/repo"), os.environ)
+    assert str(caught.value) == f"{store}: trust store exceeds the {TRUST_STORE_BYTES} byte limit"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_unwritable_state_directory_cannot_create_the_store(tmp_path: Path) -> None:
+    (tmp_path / "repo").mkdir()
+    store = store_path(os.environ)
+    store.parent.mkdir(parents=True)
+    store.parent.chmod(0o500)
+    try:
+        with pytest.raises(PratError) as caught:
+            trust(tmp_path / "repo", os.environ)
+    finally:
+        store.parent.chmod(0o700)
+    assert re.fullmatch(
+        re.escape(f"{store}: cannot create trust store: [Errno 13] Permission denied: ")
+        + re.escape(f"'{store.parent}/.trusted-")
+        + r"[^/']+\.json'",
+        str(caught.value),
+    )
+
+
+def test_failed_store_replace_removes_the_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    trust(tmp_path / "a", os.environ)
+    store = store_path(os.environ)
+    before = store.read_bytes()
+
+    def refuse(_source: object, _target: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("pratfall.local_trust.os.replace", refuse)
+    with pytest.raises(PratError) as caught:
+        trust(tmp_path / "b", os.environ)
+    assert str(caught.value) == (
+        f"{store}: cannot write trust store: [Errno 28] No space left on device"
+    )
+    assert sorted(path.name for path in store.parent.iterdir()) == ["trusted.json"]
+    assert store.read_bytes() == before

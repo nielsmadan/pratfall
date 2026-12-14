@@ -124,7 +124,13 @@ def test_relative_xdg_cannot_make_a_repo_config_global(
     monkeypatch.setenv("XDG_CONFIG_HOME", "settings")
     (tmp_path / "settings/pratfall").mkdir(parents=True)
     (tmp_path / "settings/pratfall/config.toml").write_text(LOCAL_COMMAND, encoding="utf-8")
-    assert load_config(cwd=tmp_path, env=os.environ).commands == {}
+    home_config = tmp_path / "home/.config/pratfall/config.toml"
+    home_config.parent.mkdir(parents=True)
+    home_config.write_text('version=1\n[profiles.home]\nagent="cc"\n', encoding="utf-8")
+    config = load_config(cwd=tmp_path, env=os.environ)
+    assert config.commands == {}
+    assert config.sources == (home_config,)
+    assert list(config.profiles) == ["home"]
 
 
 def test_explicit_file_merges_over_global_and_replaces_automatic_local(tmp_path: Path) -> None:
@@ -274,10 +280,24 @@ def test_explicit_missing_file_fails_even_with_automatic_local(tmp_path: Path) -
         load_config("missing.toml", cwd=Path.cwd(), env=os.environ)
 
 
-def test_automatic_local_read_errors_are_reported(tmp_path: Path) -> None:
+def test_automatic_local_config_that_is_not_a_file_is_reported(tmp_path: Path) -> None:
     (tmp_path / ".pratfile").mkdir()
-    with pytest.raises(PratError, match=r"\.pratfile: cannot read config"):
+    with pytest.raises(PratError, match=r"\.pratfile: cannot read config: not a regular file"):
         load_config(cwd=Path.cwd(), env=os.environ)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads files without read permission")
+def test_unreadable_config_reports_the_os_error(tmp_path: Path) -> None:
+    path = write_config(tmp_path, "version=1\n")
+    path.chmod(0)
+    try:
+        with pytest.raises(PratError) as caught:
+            load_config(path, cwd=Path.cwd(), env=os.environ)
+    finally:
+        path.chmod(0o600)
+    assert str(caught.value) == (
+        f"{path}: cannot read config: [Errno 13] Permission denied: '{path}'"
+    )
 
 
 LOCAL_COMMAND = 'version=1\n[agents.claude]\ncommand=["./tools/claude"]\n'
@@ -373,13 +393,19 @@ def test_explicit_local_config_is_trusted_by_selection(tmp_path: Path) -> None:
     assert config.local_digest == digest(LOCAL_COMMAND.encode())
 
 
-def test_revoke_directory_reports_each_outcome(tmp_path: Path) -> None:
-    (tmp_path / "repo" / "a").mkdir(parents=True)
+def test_revoke_directory_reports_an_untrusted_directory(tmp_path: Path) -> None:
+    (tmp_path / "repo").mkdir()
     repo = trust_directory("repo", cwd=tmp_path, env=os.environ)
     assert revoke_directory(tmp_path / "elsewhere", cwd=tmp_path, env=os.environ) == (
         Path(os.path.realpath(tmp_path)) / "elsewhere",
         False,
     )
+    assert list_trusted_directories(os.environ) == ((repo, True),)
+
+
+def test_revoke_directory_refuses_a_directory_trusted_through_a_parent(tmp_path: Path) -> None:
+    (tmp_path / "repo" / "a").mkdir(parents=True)
+    repo = trust_directory("repo", cwd=tmp_path, env=os.environ)
     with pytest.raises(PratError) as caught:
         revoke_directory("repo/a", cwd=tmp_path, env=os.environ)
     assert (str(caught.value), caught.value.code) == (
@@ -387,6 +413,11 @@ def test_revoke_directory_reports_each_outcome(tmp_path: Path) -> None:
         "invalid_arguments",
     )
     assert list_trusted_directories(os.environ) == ((repo, True),)
+
+
+def test_revoke_directory_removes_the_exact_entry(tmp_path: Path) -> None:
+    (tmp_path / "repo").mkdir()
+    repo = trust_directory("repo", cwd=tmp_path, env=os.environ)
     assert revoke_directory("repo", cwd=tmp_path, env=os.environ) == (repo, True)
     assert list_trusted_directories(os.environ) == ()
 
@@ -673,10 +704,10 @@ native_args=["--profile", "$DATA", "--output-schema", "`literal`", "--add-dir", 
 @pytest.mark.parametrize(
     ("contents", "message"),
     [
-        ("", "version"),
-        ("version=true", "version"),
-        ("version=1.0", "version"),
-        ("version=2", "version"),
+        ("", "version: expected 1"),
+        ("version=true", "version true: expected 1"),
+        ("version=1.0", "version 1.0: expected 1"),
+        ("version=2", "version 2: expected 1"),
         ("version=1\n[", "invalid TOML"),
         ("version=1\nunknown=true", "unknown field 'unknown'"),
         ("version=1\ndefaults=[]", "defaults: expected a TOML table"),
@@ -692,40 +723,114 @@ native_args=["--profile", "$DATA", "--output-schema", "`literal`", "--add-dir", 
             'version=1\n[defaults]\ntimeout="off"',
             "defaults.timeout 'off': expected a positive number, 0 or \"none\"",
         ),
-        ("version=1\n[defaults]\ntimeout=true", "defaults.timeout"),
-        ("version=1\n[defaults]\ntimeout=-1", "defaults.timeout"),
-        ("version=1\n[defaults]\ntimeout=nan", "defaults.timeout"),
-        ("version=1\n[defaults]\ntimeout=inf", "defaults.timeout"),
-        ('version=1\n[defaults]\ntimeout="30"', "defaults.timeout"),
-        ('version=1\n[defaults]\nmodel=" "', "defaults.model"),
-        ('version=1\n[defaults]\neffort=""', "defaults.effort"),
-        ('version=1\n[defaults]\nfast="true"', "defaults.fast"),
-        ("version=1\n[defaults]\nfast=1", "defaults.fast"),
-        ('version=1\n[defaults]\nnotify="yes"', "defaults.notify"),
-        ('version=1\n[defaults]\nnotify_method="osc8"', "defaults.notify_method"),
-        ("version=1\n[defaults]\nnotify_after=-1", "defaults.notify_after"),
-        ("version=1\n[defaults]\nnotify_after=true", "defaults.notify_after"),
-        ("version=1\n[defaults]\nnotify_after=nan", "defaults.notify_after"),
-        ("version=1\n[defaults]\nnotify_after=inf", "defaults.notify_after"),
-        ('version=1\n[defaults]\nnative_args="--flag"', "defaults.native_args"),
-        ('version=1\n[defaults]\nnative_args=["--flag", 1]', "defaults.native_args"),
-        ("version=1\n[defaults]\nmax_turns=1.5", "defaults.max_turns"),
-        ("version=1\n[defaults]\nmax_turns=true", "defaults.max_turns"),
-        ("version=1\n[defaults]\nmax_turns=0", "defaults.max_turns"),
-        ("version=1\n[defaults]\nmax_turns=4294967296", "defaults.max_turns"),
-        ("version=1\n[defaults]\nmax_budget_usd=nan", "defaults.max_budget_usd"),
+        (
+            "version=1\n[defaults]\ntimeout=true",
+            'defaults.timeout true: expected a positive number, 0 or "none"',
+        ),
+        (
+            "version=1\n[defaults]\ntimeout=nan",
+            'defaults.timeout nan: expected a positive number, 0 or "none"',
+        ),
+        (
+            "version=1\n[defaults]\ntimeout=inf",
+            'defaults.timeout inf: expected a positive number, 0 or "none"',
+        ),
+        (
+            'version=1\n[defaults]\ntimeout="30"',
+            "defaults.timeout '30': expected a positive number, 0 or \"none\"",
+        ),
+        (
+            'version=1\n[defaults]\nmodel=" "',
+            "defaults.model: expected a nonempty string without NUL bytes",
+        ),
+        (
+            'version=1\n[defaults]\neffort=""',
+            "defaults.effort: expected a nonempty string without NUL bytes",
+        ),
+        ('version=1\n[defaults]\nfast="true"', "defaults.fast 'true': expected a boolean"),
+        ("version=1\n[defaults]\nfast=1", "defaults.fast 1: expected a boolean"),
+        ('version=1\n[defaults]\nnotify="yes"', "defaults.notify 'yes': expected a boolean"),
+        (
+            'version=1\n[defaults]\nnotify_method="osc8"',
+            (
+                "defaults.notify_method 'osc8': expected one of auto, osc9, osc777, osc99, "
+                "bel; did you mean 'osc9'?"
+            ),
+        ),
+        (
+            "version=1\n[defaults]\nnotify_after=-1",
+            "defaults.notify_after -1: expected a finite non-negative number",
+        ),
+        (
+            "version=1\n[defaults]\nnotify_after=true",
+            "defaults.notify_after true: expected a finite non-negative number",
+        ),
+        (
+            "version=1\n[defaults]\nnotify_after=nan",
+            "defaults.notify_after nan: expected a finite non-negative number",
+        ),
+        (
+            "version=1\n[defaults]\nnotify_after=inf",
+            "defaults.notify_after inf: expected a finite non-negative number",
+        ),
+        (
+            'version=1\n[defaults]\nnative_args="--flag"',
+            "defaults.native_args: expected an array of strings",
+        ),
+        (
+            'version=1\n[defaults]\nnative_args=["--flag", 1]',
+            "defaults.native_args: expected an array of strings without NUL bytes",
+        ),
+        (
+            "version=1\n[defaults]\nmax_turns=1.5",
+            "defaults.max_turns 1.5: expected a positive integer within the native u32 range",
+        ),
+        (
+            "version=1\n[defaults]\nmax_turns=true",
+            "defaults.max_turns true: expected a positive integer within the native u32 range",
+        ),
+        (
+            "version=1\n[defaults]\nmax_turns=0",
+            "defaults.max_turns 0: expected a positive integer within the native u32 range",
+        ),
+        (
+            "version=1\n[defaults]\nmax_turns=4294967296",
+            "defaults.max_turns 4294967296: expected a positive integer within the native u32 range",
+        ),
+        (
+            "version=1\n[defaults]\nmax_budget_usd=nan",
+            "defaults.max_budget_usd nan: expected a finite positive number",
+        ),
+        (
+            "version=1\n[defaults]\nmax_budget_usd=0",
+            "defaults.max_budget_usd 0: expected a finite positive number",
+        ),
+        (
+            'version=1\n[defaults]\nmax_budget_usd="5"',
+            "defaults.max_budget_usd '5': expected a finite positive number",
+        ),
+        (
+            "version=1\n[defaults]\nmax_budget_usd=true",
+            "defaults.max_budget_usd true: expected a finite positive number",
+        ),
         ("version=1\n[defaults]\nmax_ai_credits=5", "unknown field 'max_ai_credits'"),
         ("version=1\n[agents.cx]", "canonical name"),
         ("version=1\n[agents.unknown]", "canonical name"),
         ("version=1\n[agents]\ncodex=[]", "agents.codex: expected a TOML table"),
         ('version=1\n[agents.codex]\nmodel="other"', "unknown field 'model'"),
-        ('version=1\n[agents.codex]\ncommand="codex"', "agents.codex.command"),
+        (
+            'version=1\n[agents.codex]\ncommand="codex"',
+            "agents.codex.command: expected an array of strings",
+        ),
         ("version=1\n[agents.codex]\ncommand=[]", "nonempty executable"),
         ('version=1\n[agents.codex]\ncommand=[" "]', "nonempty executable"),
         ('version=1\n[profiles."-bad"]\nagent="codex"', "profile names"),
         ('version=1\n[profiles."two words"]\nagent="codex"', "profile names"),
         ("version=1\n[profiles]\nwork=[]", "profiles.work: expected a TOML table"),
-        ("version=1\n[profiles.work]", "profiles.work.agent"),
+        (
+            "version=1\n[profiles.work]",
+            "profiles.work.agent: expected a nonempty string without NUL bytes",
+        ),
         ('version=1\n[profiles.work]\nagent="bad"', "profiles.work.agent: unknown agent"),
         ('version=1\n[profiles.work]\nagent="codex"\ncommand=["bad"]', "unknown field 'command'"),
         (
@@ -742,21 +847,27 @@ native_args=["--profile", "$DATA", "--output-schema", "`literal`", "--add-dir", 
         ),
         (
             'version=1\n[profiles.work]\nagent="codex"\nmax_budget_usd=1',
-            "profiles.work.max_budget_usd",
+            "profiles.work.max_budget_usd: Codex does not support a USD budget",
         ),
         (
             'version=1\n[profiles.work]\nagent="copilot"\nmax_ai_credits=5',
             "profiles.work: unknown field 'max_ai_credits'",
         ),
-        ('version=1\n[profiles.work]\nagent="codex"\nmax_turns=1', "profiles.work.max_turns"),
-        ('version=1\n[profiles.work]\nagent="gemini"\nfast=false', "profiles.work.fast"),
+        (
+            'version=1\n[profiles.work]\nagent="codex"\nmax_turns=1',
+            "profiles.work.max_turns: Codex does not support a turn limit",
+        ),
+        (
+            'version=1\n[profiles.work]\nagent="gemini"\nfast=false',
+            "profiles.work.fast: Gemini does not support a fast-mode override",
+        ),
     ],
 )
 def test_invalid_config_identifies_source_and_field(
     tmp_path: Path, contents: str, message: str
 ) -> None:
     path = write_config(tmp_path, contents)
-    with pytest.raises(PratError, match=message) as caught:
+    with pytest.raises(PratError, match=re.escape(message)) as caught:
         use_every_selector(path)
     assert str(caught.value).startswith(str(path))
     assert caught.value.exit_code == 2
@@ -769,6 +880,8 @@ def test_invalid_config_identifies_source_and_field(
         ({"effort": False}, "effort"),
         ({"native_args": ["a\0b"]}, "native_args"),
         ({"timeout": 10**1000}, "timeout"),
+        ({"max_budget_usd": 10**1000}, "max_budget_usd"),
+        ({"notify_after": 10**1000}, "notify_after"),
     ],
 )
 def test_invalid_programmatic_values_fail(options: dict[str, object], message: str) -> None:
@@ -1908,6 +2021,13 @@ def each_step(tmp_path: Path, profiles: str, steps: str) -> WorkflowStep:
 def test_each_may_name_a_transitive_ancestor(tmp_path: Path, steps: str) -> None:
     step = each_step(tmp_path, "", steps)
     assert (step.each, step.split, step.as_parameter, step.max_parallel) == ("x", "lines", None, 4)
+
+
+def test_each_accepts_an_explicit_line_split(tmp_path: Path) -> None:
+    step = each_step(
+        tmp_path, "", '[{name="x",profile="a"},{name="y",profile="b",each="x",split="lines"}]'
+    )
+    assert (step.each, step.split) == ("x", "lines")
 
 
 def test_each_as_resolves_against_the_inherited_prompt(tmp_path: Path) -> None:
