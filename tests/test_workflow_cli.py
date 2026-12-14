@@ -1553,6 +1553,19 @@ def test_no_notify_suppresses_the_workflow_notification(
     assert calls == []
 
 
+def test_notify_flag_overrides_a_default_that_turns_notifications_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = with_defaults(chain_config(tmp_path), "notify=false\nnotify_after=0")
+    calls = notify_on_a_terminal(monkeypatch, tmp_path)
+    assert main(["chain", "--prompt=x", "--notify", "--config", str(config)]) == 0
+    assert capsys.readouterr().out == "second: first: x\n"
+    assert len(calls) == 1
+    assert re.fullmatch(
+        rb"\x1b\]9;prat: workflow 'chain' done in " + DURATION.encode() + rb"\x07", calls[0]
+    )
+
+
 def test_a_workflow_faster_than_notify_after_does_not_notify(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

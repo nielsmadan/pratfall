@@ -2014,6 +2014,24 @@ def test_runtime_failures_are_one_normalized_json_result(
     assert captured.out.count("\n") == 1
 
 
+def test_invalid_utf8_stdout_from_a_whole_document_agent_is_an_encoding_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = (
+        "import os, sys\nsys.stdin.buffer.read()\n"
+        'os.write(1, b\'{"type":"result","subtype":"success","is_error":false,'
+        '"result":"caf\\xe9"}\\n\')\n'
+    )
+    config = write_agent(tmp_path, "claude", code)
+    assert main(["cc", "prompt", "--config", str(config), "--json"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert (result["status"], result["exit_code"], result["error"]) == (
+        "error",
+        1,
+        {"code": "output_encoding", "message": "agent stdout is not valid UTF-8"},
+    )
+
+
 @pytest.mark.parametrize(
     ("native", "expected"),
     [(2, 1), (3, 3), (124, 1), (125, 125), (126, 1), (127, 1), (130, 1), (255, 1)],
@@ -5622,6 +5640,16 @@ def test_opencode_interrupted_version_probe_reports_signal(
     monkeypatch.setattr(doctor_module, "run", lambda *_args, **_kwargs: interrupted)
     assert main(["oc", "task", "--json"]) == 128 + signal.SIGINT
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "interrupted"
+
+
+def test_an_interrupted_single_run_prints_the_signal_on_stderr_without_json(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    interrupted = ProcessResult(RawCapture(), b"", None, 0, interrupted_by=signal.SIGINT)
+    monkeypatch.setattr(doctor_module, "run", lambda *_args, **_kwargs: interrupted)
+    assert main(["oc", "task"]) == 130
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "prat: interrupted by SIGINT (signal 2)\n")
 
 
 @pytest.mark.parametrize("value", ["none", "0", "0.0"])
