@@ -451,7 +451,9 @@ prat: Claude Code exited with status 1 after 38ms; Not logged in · Please run /
 Every other failure, such as a timeout, an agent killed by a signal, an interrupted run or a
 failure the agent reported with a zero exit, ends the same way, for example
 `prat: Claude Code exceeded the 600 second timeout after 10m 0s`. The closing line is printed on a
-pipe too; `--json` prints none and keeps `duration_ms`.
+pipe too. With `--json` it is printed only after a launch line, on a terminal or with
+`--progress`: a run that printed a launch line always ends with a closing line, success or
+failure. A piped `--json` run prints none and keeps `duration_ms`.
 
 The reported failure on that line is limited to 4,096 characters plus a truncation marker.
 

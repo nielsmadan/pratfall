@@ -618,7 +618,7 @@ def _present_run(
             diagnostics.line(
                 f"prat: {resolved.agent.label} finished in {format_duration(result.duration_ms)}"
             )
-        if not plan.json_mode and result.error is not None:
+        if (plan.status_lines or not plan.json_mode) and result.error is not None:
             diagnostics.text(
                 labelled(
                     "failure",

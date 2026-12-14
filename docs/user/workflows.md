@@ -321,7 +321,7 @@ prat: workflow 'write' failed at step 'critique': Codex exited with status 3 aft
 
 The line names the agent's status and any failure it reported in its output, not its stderr
 again: each step's stderr is relayed to Prat's stderr one line at a time with a `[STEP] ` prefix.
-When Prat's stderr is a terminal, or with `--progress`, this includes each step's launch and finish
+When Prat's stderr is a terminal, or with `--progress`, this includes each step's launch and closing
 lines, such as `[draft] prat: launching Claude Code`; otherwise only the agents' own stderr and
 error messages are relayed.
 Very long lines are split at 64 KiB, and relayed lines are dropped rather than delaying the run

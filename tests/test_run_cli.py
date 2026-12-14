@@ -263,6 +263,24 @@ def test_terminal_stderr_shows_launch_and_finish_lines(
     )
 
 
+@pytest.mark.parametrize("terminal", [False, True])
+def test_a_failed_json_run_ends_with_a_closing_line_whenever_it_printed_a_launch_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    terminal: bool,
+) -> None:
+    monkeypatch.setattr("pratfall.cli.presentation._stderr_is_tty", lambda: terminal)
+    config = write_agent(tmp_path, "claude", "import sys\nsys.stdin.read()\nsys.exit(3)\n")
+    assert main(["cc", "hello", "--config", str(config), "--json"]) == 3
+    expected = (
+        f"prat: launching Claude Code\n{RED_LABEL} Claude Code exited with status 3 after T\n"
+        if terminal
+        else ""
+    )
+    assert timeless(capsys.readouterr().err) == expected
+
+
 def test_progress_forces_launch_and_finish_lines(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

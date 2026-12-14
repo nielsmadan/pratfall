@@ -198,7 +198,7 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   only a person typing it leaves stdin a terminal. The parent writes a JSON spec to an unlinked temporary file that becomes the child's stdin: `version`
   (1), `parent` (the workflow process's pid), `arguments` (a list of strings), `input` (a string
   or null), `config_digest` (the SHA-256 of the local config the parent loaded, or null) and
-  `status_lines` (whether the child prints its launch and finish lines; the parent decides once
+  `status_lines` (whether the child prints its launch and closing lines; the parent decides once
   from its own stderr being a terminal or `--progress`, because a child's stderr is a pipe). A
   child whose loaded local config has a different digest fails with `invalid_config` before
   validating native options. The spec is bounded by `workflow_spec_bytes` of the largest `max_prompt` among the workflow's
