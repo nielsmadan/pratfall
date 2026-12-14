@@ -1709,6 +1709,28 @@ def test_doctor_version_timeout_is_diagnostic(
     assert "0.05 second timeout" in codex["version_error"]
 
 
+@pytest.mark.parametrize(
+    ("code", "cell"),
+    [
+        ("import time;time.sleep(30)", "version probe exceeded the 0.05 second timeout"),
+        ("import os;os.write(1,b'x'*65537)", "version probe stdout exceeded 65536 bytes"),
+    ],
+)
+def test_doctor_version_runner_failures_read_as_version_probe_failures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], code: str, cell: str
+) -> None:
+    config = _version_config(tmp_path, {"codex": [sys.executable, "-c", code]})
+    loaded = load_config(config, cwd=tmp_path, env=os.environ)
+    checked = _unchecked(loaded)
+    assert (
+        _doctor(
+            checked, False, versions=True, cwd=tmp_path, which=_absolute_only, version_timeout=0.05
+        )
+        == 0
+    )
+    assert f"codex  {sys.executable}  {cell}" in capsys.readouterr().out.splitlines()
+
+
 @pytest.mark.usefixtures("installed_agents")
 def test_run_fast_flags_are_tri_state(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     config = tmp_path / "fast.toml"

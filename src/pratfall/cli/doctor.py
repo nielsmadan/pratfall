@@ -13,11 +13,11 @@ from pratfall.cli.presentation import (
     _problems_error,
     render_table,
 )
-from pratfall.codes import SIGNAL_EXIT_BASE, interrupted_by, signal_cause
+from pratfall.codes import INTERRUPTED, SIGNAL_EXIT_BASE, interrupted_by, signal_cause
 from pratfall.config import UntrustedConfigError, agent_command
 from pratfall.errors import PratError
 from pratfall.interruption import InterruptionState, handler_for, handling
-from pratfall.models import AgentSpec, Config, Invocation
+from pratfall.models import AgentSpec, Config, Invocation, ResultError
 from pratfall.runner import ProcessResult, RunLimits, raw_stdout, run
 
 VERSION_TIMEOUT = 3.0
@@ -243,7 +243,7 @@ def probe_version(
 
 def _version_result(process: ProcessResult) -> tuple[str | None, str | None]:
     if process.error is not None:
-        return None, process.error.message
+        return None, _probe_failure(process.error)
     if process.native_exit_code is not None and process.native_exit_code < 0:
         return None, f"version probe died from {signal_cause(-process.native_exit_code)}"
     if process.native_exit_code != 0:
@@ -261,3 +261,11 @@ def _version_result(process: ProcessResult) -> tuple[str | None, str | None]:
     if stderr:
         return stderr, None
     return None, "version probe returned no version text"
+
+
+def _probe_failure(error: ResultError) -> str:
+    message = error.message
+    if error.code == INTERRUPTED:
+        return message
+    rest = message.removeprefix("agent ")
+    return f"version probe {rest}" if rest != message else f"version probe: {message}"

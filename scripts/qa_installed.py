@@ -52,8 +52,8 @@ runpy.run_path(entry_point, run_name="__main__")
 """
 
 _VERSION_CASE_ERRORS = {
-    "QA_VERSION_TIMEOUT": "agent exceeded the 3 second timeout",
-    "QA_VERSION_OVERFLOW": "agent stdout exceeded 65536 bytes",
+    "QA_VERSION_TIMEOUT": "version probe exceeded the 3 second timeout",
+    "QA_VERSION_OVERFLOW": "version probe stdout exceeded 65536 bytes",
 }
 
 AGENTS = {
