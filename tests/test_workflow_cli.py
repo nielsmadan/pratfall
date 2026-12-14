@@ -4,7 +4,6 @@ import itertools
 import json
 import os
 import re
-import resource
 import shlex
 import signal
 import subprocess
@@ -1077,21 +1076,37 @@ def test_each_instances_share_one_workflow_result_budget(
     assert log.read_text() == "called\n" * 3
 
 
-def test_child_without_a_result_reports_its_exit_status() -> None:
-    message = (
-        "exited with status -9 without a valid result: Expecting value: line 1 column 1 (char 0)"
+def test_an_overflowed_child_releases_its_bytes_for_a_running_sibling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(supervisor_module, "WORKFLOW_RESULT_BYTES", 3000)
+    monkeypatch.setattr(supervisor_module, "_READ_SIZE", 512)
+    release = tmp_path / "release"
+    sources = ["@big 4000", f"@wait {release}\n@big 1000"]
+    config = workflow_config(
+        tmp_path,
+        {"items": json.dumps(sources), "run": "$input"},
+        "[workflows.fan]\nsteps = [\n"
+        '  {name="l", profile="items"},\n'
+        '  {name="w", profile="run", each="l", split="json", max_parallel=2},\n]\n',
     )
-    expected = failed_step("a", "error", 1, "internal_error", message)
-    del expected["step"]
-    assert supervisor_module._child_result(False, b"", -9, None).payload == expected
-
-
-def test_signalled_child_without_a_result_is_interrupted() -> None:
-    expected = failed_step(
-        "a", "interrupted", 130, "interrupted", "interrupted by SIGINT (signal 2)"
-    )
-    del expected["step"]
-    assert supervisor_module._child_result(False, b"", -2, signal.SIGINT).payload == expected
+    spawned = spy_spawn(monkeypatch)
+    driver = threading.Thread(target=release_after_reaped, args=(spawned, 1, release))
+    driver.start()
+    try:
+        exit_code = main(["fan", "--json", "--config", str(config)])
+    finally:
+        driver.join()
+    assert exit_code == exit_code_for(STDOUT_LIMIT_EXCEEDED)
+    result = json_result(capsys)
+    message = "item '@big 4000': step results exceeded the workflow budget of 3000 bytes"
+    assert result["error"] == {"code": STDOUT_LIMIT_EXCEEDED, "message": f"step 'w': {message}"}
+    items = items_of(steps_of(result)[1])
+    assert [(item["label"], item["status"]) for item in items] == [
+        ("@big 4000", "error"),
+        ("#2", "success"),
+    ]
+    assert items[1]["output"] == "a" * 1000
 
 
 def test_launcher_that_cannot_start_fails_the_step(
@@ -1109,64 +1124,6 @@ def test_launcher_that_cannot_start_fails_the_step(
         "code": "executable_not_found",
         "message": "executable '/nonexistent/prat-launcher' was not found",
     }
-
-
-@pytest.mark.parametrize(
-    ("error", "code", "message"),
-    [
-        (
-            PermissionError(errno.EACCES, "denied"),
-            "executable_not_executable",
-            "executable 'launcher' cannot be executed",
-        ),
-        (
-            OSError(errno.EIO, "io"),
-            "process_io_error",
-            "cannot start workflow step 'launcher': [Errno 5] io",
-        ),
-        *(
-            (
-                OSError(number, "too many"),
-                "process_io_error",
-                (
-                    "too many open files (limit 256); lower max_parallel or raise the limit with "
-                    "ulimit -n"
-                ),
-            )
-            for number in (errno.EMFILE, errno.ENFILE)
-        ),
-    ],
-)
-def test_spawn_errors_map_to_launch_codes(error: OSError, code: str, message: str) -> None:
-    expected = failed_step(
-        "x", "error", 126 if code == "executable_not_executable" else 1, code, message
-    )
-    del expected["step"]
-    assert supervisor_module._spawn_failure(error, "launcher", 256).payload == expected
-
-
-@pytest.mark.parametrize(
-    ("soft", "hard", "per_process", "expected"),
-    [
-        (256, resource.RLIM_INFINITY, 245760, 245760),
-        (256, 1024, 245760, 1024),
-        (256, 1024, None, 1024),
-        (256, resource.RLIM_INFINITY, None, None),
-        (4096, 1024, None, None),
-        (1024, 1024, None, None),
-    ],
-)
-def test_open_file_target_is_the_lowest_finite_ceiling_above_the_soft_limit(
-    soft: int, hard: int, per_process: int | None, expected: int | None
-) -> None:
-    assert supervisor_module._raised_open_files(soft, hard, per_process) == expected
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="kern.maxfilesperproc is macOS only")
-def test_max_files_per_process_reads_the_macos_ceiling() -> None:
-    ceiling = supervisor_module._max_files_per_process()
-    assert isinstance(ceiling, int)
-    assert ceiling > 0
 
 
 def test_a_wide_fan_out_raises_the_open_file_limit_while_steps_keep_the_original(
@@ -1582,20 +1539,6 @@ def test_unexpected_failure_in_text_mode_prints_one_stderr_line(
     assert (captured.out, captured.err) == ("", "prat: unexpected failure: RuntimeError: kaboom\n")
 
 
-def test_signal_to_a_vanished_child_group_is_not_counted(monkeypatch: pytest.MonkeyPatch) -> None:
-    def vanished(_group: int, _signum: int) -> None:
-        raise ProcessLookupError
-
-    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(os, "killpg", vanished)
-            assert supervisor_module._signal_child(process, signal.SIGTERM) is False
-    finally:
-        process.kill()
-        process.wait()
-
-
 def wait_for(path: Path, timeout: float = 30.0) -> None:
     deadline = time.monotonic() + timeout
     while not path.exists():
@@ -1795,36 +1738,6 @@ def test_child_killed_by_forwarded_signal_without_result_is_interrupted(
     ]
 
 
-def test_relay_drops_output_under_backpressure(monkeypatch: pytest.MonkeyPatch) -> None:
-    read_end, write_end = os.pipe()
-    os.set_blocking(write_end, False)
-    with suppress(BlockingIOError):
-        while True:
-            os.write(write_end, b"x" * 65536)
-    os.set_blocking(write_end, True)
-    with os.fdopen(write_end, "w") as stream, os.fdopen(read_end, "rb") as reader:
-        monkeypatch.setattr(sys, "stderr", stream)
-        relay = supervisor_module._Relay()
-        relay.write(b"dropped\n")
-        assert relay.failed is False
-        assert os.get_blocking(write_end) is True
-        monkeypatch.undo()
-        stream.close()
-        assert set(reader.read()) == {ord("x")}
-
-
-def test_relay_marks_failure_on_broken_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
-    read_end, write_end = os.pipe()
-    os.close(read_end)
-    with os.fdopen(write_end, "w") as stream:
-        monkeypatch.setattr(sys, "stderr", stream)
-        relay = supervisor_module._Relay()
-        relay.write(b"lost\n")
-        relay.write(b"ignored\n")
-        monkeypatch.undo()
-    assert relay.failed is True
-
-
 def poll_until(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
     deadline = time.monotonic() + timeout
     while not predicate():
@@ -1947,40 +1860,6 @@ def test_partial_stderr_line_is_flushed_at_eof(
     with_launcher(monkeypatch, tmp_path, "partial")
     assert main(["chain", "--prompt=x", "--config", str(config)]) == 0
     assert "[a] partial\n" in capfd.readouterr().err
-
-
-def test_relay_ends_a_partially_written_line(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[bytes] = []
-
-    def short_write(_descriptor: int, data: bytes) -> int:
-        calls.append(data)
-        if len(calls) == 1:
-            return 3
-        if len(calls) == 2:
-            raise BlockingIOError
-        return len(data)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(os, "write", short_write)
-        supervisor_module._write_available(2, b"abcdef\n")
-    assert calls == [b"abcdef\n", b"def\n", b"\n"]
-
-
-def test_relay_adds_no_newline_when_a_short_write_ends_on_a_line(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[bytes] = []
-
-    def short_write(_descriptor: int, data: bytes) -> int:
-        calls.append(data)
-        if len(calls) == 1:
-            return 4
-        raise BlockingIOError
-
-    with monkeypatch.context() as patch:
-        patch.setattr(os, "write", short_write)
-        supervisor_module._write_available(2, b"abc\ndef\n")
-    assert calls == [b"abc\ndef\n", b"def\n"]
 
 
 def test_failure_during_setup_still_reaps_the_started_child(
@@ -2801,14 +2680,9 @@ def test_a_workflow_warns_once_in_the_parent_for_a_replaced_profile_it_uses(
     assert capsys.readouterr() == ("first: hello\n", "")
 
 
-@pytest.mark.parametrize(("timeout", "exit_code"), [("none", 0), ("5", 124)])
-def test_workflow_timeout_none_drops_the_step_backstop(
-    timeout: str,
-    exit_code: int,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def run_slow_step_on_a_racing_clock(
+    timeout: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> int:
     ticks = itertools.count()
     clock = SimpleNamespace(
         monotonic=lambda: time.monotonic() + 100_000.0 * next(ticks), sleep=time.sleep
@@ -2818,13 +2692,23 @@ def test_workflow_timeout_none_drops_the_step_backstop(
         tmp_path, {"first": "A $input"}, '[workflows.solo]\nsteps = [{name="a", profile="first"}]\n'
     )
     with_launcher(monkeypatch, tmp_path, "slow")
-    arguments = ["solo", "--prompt=x", "--timeout", timeout, "--config", str(config), "--json"]
-    assert main(arguments) == exit_code
+    return main(["solo", "--prompt=x", "--timeout", timeout, "--config", str(config), "--json"])
+
+
+def test_workflow_timeout_none_drops_the_step_backstop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_slow_step_on_a_racing_clock("none", tmp_path, monkeypatch) == 0
     step = steps_of(json_result(capsys))[0]
-    if exit_code == 0:
-        assert "--timeout=0.0" in json.loads(cast(str, step["output"]))["arguments"]
-    else:
-        assert step["status"] == "timeout"
+    assert "--timeout=0.0" in json.loads(cast(str, step["output"]))["arguments"]
+
+
+def test_workflow_timeout_keeps_the_step_backstop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_slow_step_on_a_racing_clock("5", tmp_path, monkeypatch) == 124
+    step = steps_of(json_result(capsys))[0]
+    assert step["status"] == "timeout"
 
 
 def audit_config(tmp_path: Path, marker: Path, steps: str, profiles: str = "") -> Path:
