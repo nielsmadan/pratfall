@@ -438,17 +438,22 @@ weekly: profile for claude, global (/home/u/.config/pratfall/config.toml)
 extends: base
 parameters: topic
 
-SETTING     VALUE                 ORIGIN
-model       claude-opus-5         profiles.base
-effort      high                  profiles.weekly
-timeout     3600                  built-in default
-max_prompt  4 MiB                 built-in default
-prompt      "Summarise ${topic}"  profiles.weekly
+SETTING     VALUE          ORIGIN
+model       claude-opus-5  profiles.base
+effort      high           profiles.weekly
+timeout     3600           built-in default
+max_prompt  4 MiB          built-in default
+prompt      (below)        profiles.weekly
+
+prompt:
+  Summarise ${topic}
 ```
 
 ORIGIN names the profile layer or `defaults` table that set the value, with ` (local)` when it came
 from the `.pratfile`; `agents.NAME` for a `command_prefix` from `[agents.NAME]`; or `built-in
-default`.
+default`. `prompt` and `instructions`, and any other value that would make a row wider than 100
+columns, read `(below)` in VALUE and follow the table under their own heading, indented and in
+full.
 
 `config path` prints one line per config file in effect, global first, with a note when a file is
 not loaded:

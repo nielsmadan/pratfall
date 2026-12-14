@@ -2637,10 +2637,13 @@ def weekly_page(config: Path) -> str:
         f"weekly: profile for codex, global ({config})\n"
         "parameters: topic\n"
         "\n"
-        "SETTING     VALUE                           ORIGIN\n"
-        "timeout     3600                            built-in default\n"
-        "max_prompt  4 MiB                           built-in default\n"
-        'prompt      "Summarize ${topic} this week"  profiles.weekly'
+        "SETTING     VALUE    ORIGIN\n"
+        "timeout     3600     built-in default\n"
+        "max_prompt  4 MiB    built-in default\n"
+        "prompt      (below)  profiles.weekly\n"
+        "\n"
+        "prompt:\n"
+        "  Summarize ${topic} this week"
     )
 
 

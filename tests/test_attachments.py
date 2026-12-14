@@ -303,8 +303,9 @@ def test_attachment_listing_does_not_read_files_and_defaults_fail_the_profile_th
         str(tmp_path / "missing")
     ]
     assert main(["help", "work"]) == 0
-    rows = [line.split() for line in capsys.readouterr().out.splitlines()]
-    assert ["attachments", f'["{tmp_path / "missing"}"]', "profiles.work", "(local)"] in rows
+    page = capsys.readouterr().out.splitlines()
+    assert ["attachments", "(below)", "profiles.work", "(local)"] in [line.split() for line in page]
+    assert page[page.index("attachments:") + 1] == f'  ["{tmp_path / "missing"}"]'
     config.write_text(
         'version=1\n[defaults]\nattachments=["missing"]\n[profiles.unused]\nagent="claude"\n'
     )

@@ -7,12 +7,13 @@ from pratfall.adapters.registry import ADAPTERS
 from pratfall.catalog import AGENTS, BY_SELECTOR
 from pratfall.cli.doctor import Which, agent_executable
 from pratfall.cli.parsing import (
+    _HELP_WIDTH,
     LIST_SECTIONS,
     run_option_records,
     selector_help,
     selector_usage,
 )
-from pratfall.cli.presentation import _limit_text, render_table
+from pratfall.cli.presentation import _escape_controls, _limit_text, display_width, render_table
 from pratfall.config import option_origins, reject_blocked, resolve_profile, supports_setting
 from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PARALLEL
 from pratfall.models import (
@@ -45,6 +46,8 @@ _JSON_RENDERED_OPTIONS = frozenset(
     }
 )
 _TEXT_OPTIONS = frozenset({"instructions", "native_args"})
+_BLOCK_SETTINGS = frozenset({"prompt", "instructions"})
+_BELOW = "(below)"
 _SUPPORTED_FIELDS = (
     "model",
     "provider",
@@ -300,15 +303,38 @@ def agent_page(config: Config, selector: str) -> str:
 
 
 def _settings_table(config: Config, selector: str) -> list[str]:
-    rows = [
-        (
-            key,
-            json.dumps(value, ensure_ascii=False) if key == "prompt" else _setting_text(key, value),
-            origin,
-        )
-        for key, value, origin in _settings(config, selector)
+    settings = [
+        (key, _value_text(key, value), origin) for key, value, origin in _settings(config, selector)
     ]
-    return render_table([("SETTING", "VALUE", "ORIGIN"), *rows])
+    room = (
+        _HELP_WIDTH
+        - max(len("SETTING"), *(len(key) for key, _, _ in settings))
+        - max(len("ORIGIN"), *(display_width(origin) for _, _, origin in settings))
+        - 4
+    )
+    below = {
+        key: text
+        for key, text, _ in settings
+        if key in _BLOCK_SETTINGS or display_width(text) > room
+    }
+    rows = [(key, _BELOW if key in below else text, origin) for key, text, origin in settings]
+    blocks = [
+        line for key, text in below.items() for line in ("", f"{key}:", *_indented_block(text))
+    ]
+    return [*render_table([("SETTING", "VALUE", "ORIGIN"), *rows]), *blocks]
+
+
+def _value_text(key: str, value: object) -> str:
+    if key in _BLOCK_SETTINGS and isinstance(value, str):
+        return value
+    return _setting_text(key, value)
+
+
+def _indented_block(text: str) -> list[str]:
+    return [
+        f"  {_escape_controls(line)}" if line else ""
+        for line in text.removesuffix("\n").split("\n")
+    ]
 
 
 def _settings(config: Config, selector: str) -> list[tuple[str, object, str]]:

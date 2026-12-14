@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -171,14 +172,17 @@ def test_profile_page_names_the_origin_of_each_value(tmp_path: Path) -> None:
         "extends: base\n"
         "parameters: topic\n"
         "\n"
-        "SETTING         VALUE                 ORIGIN\n"
-        "model           claude-opus-5         profiles.base\n"
-        "effort          high                  profiles.weekly (local)\n"
-        "timeout         3600                  built-in default\n"
-        "max_prompt      4 MiB                 built-in default\n"
-        "notify          False                 defaults (local)\n"
-        'command_prefix  ["nice"]              agents.claude\n'
-        'prompt          "Summarise ${topic}"  profiles.weekly (local)'
+        "SETTING         VALUE          ORIGIN\n"
+        "model           claude-opus-5  profiles.base\n"
+        "effort          high           profiles.weekly (local)\n"
+        "timeout         3600           built-in default\n"
+        "max_prompt      4 MiB          built-in default\n"
+        "notify          False          defaults (local)\n"
+        'command_prefix  ["nice"]       agents.claude\n'
+        "prompt          (below)        profiles.weekly (local)\n"
+        "\n"
+        "prompt:\n"
+        "  Summarise ${topic}"
     )
 
 
@@ -219,6 +223,61 @@ def test_profile_help_page_settings_keep_list_values_and_the_prompt(tmp_path: Pa
         },
         {"name": "prompt", "value": "Tidy ${folder}", "origin": "profiles.p (local)"},
     ]
+
+
+def test_text_and_long_settings_follow_the_settings_table_as_indented_blocks(
+    tmp_path: Path,
+) -> None:
+    prompt = [f"Line {n:02d}: check the module for problem {n} and report it." for n in range(60)]
+    native_args = [f"--native-flag-{n}" for n in range(6)]
+    write(
+        tmp_path / ".pratfile",
+        '[profiles.review]\nagent="claude"\nmodel="opus"\ninstructions="Be brief.\\n\\nUse lists."\n'
+        f"native_args={json.dumps(native_args)}\n"
+        'prompt="""' + "\n".join(prompt) + '\n"""\n',
+    )
+    config = load_config(cwd=tmp_path, env=os.environ)
+    lines = profile_page(config, "review").split("\n")
+    assert lines[2:] == [
+        "SETTING       VALUE    ORIGIN",
+        "model         opus     profiles.review (local)",
+        "timeout       3600     built-in default",
+        "max_prompt    4 MiB    built-in default",
+        "instructions  (below)  profiles.review (local)",
+        "native_args   (below)  profiles.review (local)",
+        "prompt        (below)  profiles.review (local)",
+        "",
+        "instructions:",
+        "  Be brief.",
+        "",
+        "  Use lists.",
+        "",
+        "native_args:",
+        "  " + json.dumps(native_args),
+        "",
+        "prompt:",
+        *(f"  {line}" for line in prompt),
+    ]
+    settings = help_page(config, "review", nothing_installed)["settings"]
+    assert isinstance(settings, list)
+    assert settings[3:] == [
+        {
+            "name": "instructions",
+            "value": "Be brief.\n\nUse lists.",
+            "origin": "profiles.review (local)",
+        },
+        {"name": "native_args", "value": native_args, "origin": "profiles.review (local)"},
+        {"name": "prompt", "value": "\n".join(prompt) + "\n", "origin": "profiles.review (local)"},
+    ]
+
+
+def test_a_setting_block_escapes_control_characters_line_by_line(tmp_path: Path) -> None:
+    write(
+        tmp_path / ".pratfile",
+        '[profiles.p]\nagent="claude"\nprompt="Say \\u001b[2J\\nthen\\tstop"\n',
+    )
+    page = profile_page(load_config(cwd=tmp_path, env=os.environ), "p")
+    assert page.split("\n")[-3:] == ["prompt:", "  Say \\x1b[2J", "  then\tstop"]
 
 
 SAMPLE_SETTINGS: dict[str, object] = {
