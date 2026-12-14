@@ -1458,21 +1458,98 @@ def test_project_json_module_does_not_shadow_child_imports(
     assert capsys.readouterr().out == "second: first: hello\n"
 
 
-def test_notification_names_the_workflow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    config = chain_config(tmp_path)
-    with config.open("a", encoding="utf-8") as stream:
-        stream.write("\n[defaults]\nnotify_after=0\n")
+def notify_on_a_terminal(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[bytes]:
     isolate_notify_env(monkeypatch, tmp_path)
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
     monkeypatch.setattr(workflow_module, "send", calls.append)
+    return calls
+
+
+def with_defaults(config: Path, defaults: str) -> Path:
+    with config.open("a", encoding="utf-8") as stream:
+        stream.write(f"\n[defaults]\n{defaults}\n")
+    return config
+
+
+def test_notification_names_the_workflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = with_defaults(chain_config(tmp_path), "notify_after=0")
+    calls = notify_on_a_terminal(monkeypatch, tmp_path)
     assert main(["chain", "--prompt=x", "--config", str(config)]) == 0
     assert capsys.readouterr().out == "second: first: x\n"
     assert len(calls) == 1
     assert re.fullmatch(rb"\x1b\]9;prat: workflow 'chain' done in \d+s\x07", calls[0])
+
+
+def test_a_failed_workflow_notifies_with_the_failed_wording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = with_defaults(chain_config(tmp_path, first="@exit 3"), "notify_after=0")
+    calls = notify_on_a_terminal(monkeypatch, tmp_path)
+    assert main(["chain", "--prompt=x", "--json", "--config", str(config)]) == 3
+    assert json_result(capsys)["status"] == "error"
+    assert len(calls) == 1
+    assert re.fullmatch(rb"\x1b\]9;prat: workflow 'chain' failed after \d+s\x07", calls[0])
+
+
+def test_a_timed_out_workflow_notifies_with_the_timed_out_wording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ticks = itertools.count()
+    clock = SimpleNamespace(
+        monotonic=lambda: time.monotonic() + 100_000.0 * next(ticks), sleep=time.sleep
+    )
+    monkeypatch.setattr(supervisor_module, "time", clock)
+    config = workflow_config(
+        tmp_path, {"first": "A $input"}, '[workflows.solo]\nsteps = [{name="a", profile="first"}]\n'
+    )
+    with_defaults(config, "notify_after=0")
+    with_launcher(monkeypatch, tmp_path, "slow")
+    calls = notify_on_a_terminal(monkeypatch, tmp_path)
+    arguments = ["solo", "--prompt=x", "--timeout", "5", "--config", str(config), "--json"]
+    assert main(arguments) == 124
+    assert json_result(capsys)["status"] == "timeout"
+    assert len(calls) == 1
+    assert re.fullmatch(rb"\x1b\]9;prat: workflow 'solo' timed out after \d+s\x07", calls[0])
+
+
+def test_no_notify_suppresses_the_workflow_notification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = with_defaults(chain_config(tmp_path), "notify_after=0")
+    calls = notify_on_a_terminal(monkeypatch, tmp_path)
+    assert main(["chain", "--prompt=x", "--no-notify", "--config", str(config)]) == 0
+    assert capsys.readouterr().out == "second: first: x\n"
+    assert calls == []
+
+
+def test_a_workflow_faster_than_notify_after_does_not_notify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = with_defaults(chain_config(tmp_path), "notify_after=3600")
+    calls = notify_on_a_terminal(monkeypatch, tmp_path)
+    assert main(["chain", "--prompt=x", "--json", "--config", str(config)]) == 0
+    result = json_result(capsys)
+    assert result["status"] == "success"
+    assert cast(int, result["duration_ms"]) < 3_600_000
+    assert calls == []
+
+
+def test_an_interrupted_workflow_does_not_notify(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hangup_after_ready: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = chain_config(tmp_path, first=f"@touch {hangup_after_ready}\n@hang")
+    with_defaults(config, "notify_after=0")
+    calls = notify_on_a_terminal(monkeypatch, tmp_path)
+    assert main(["chain", "--json", "--config", str(config)]) == 129
+    assert json_result(capsys)["status"] == "interrupted"
+    assert calls == []
 
 
 def test_unexpected_failure_is_a_workflow_internal_error(

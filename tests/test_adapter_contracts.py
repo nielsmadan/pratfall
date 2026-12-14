@@ -707,6 +707,15 @@ def test_jsonl_event_bound_counts_blank_unknown_and_crlf_records() -> None:
     )
 
 
+def test_jsonl_event_bound_fails_an_unterminated_record_while_it_streams() -> None:
+    consumer = codex.consumer(ConsumerLimits(event_bytes=8, state_bytes=1024, records=10))
+    with pytest.raises(ConsumerFailure) as failure:
+        consumer.feed(b"x" * 9)
+    assert failure.value.error == ResultError(
+        "stdout_limit_exceeded", "agent output event exceeded 8 bytes"
+    )
+
+
 def test_jsonl_state_replacement_refunds_prior_text_and_duplicate_records() -> None:
     limits = ConsumerLimits(event_bytes=1024, state_bytes=20, records=3)
     incremental = copilot.consumer(limits)

@@ -7,7 +7,7 @@ from pratfall.adapters import claude
 from pratfall.adapters.registry import ADAPTERS
 from pratfall.consumer import ConsumerLimits
 from pratfall.limits import JSON_DEPTH, RECORD_COUNT, RETAINED_STATE_BYTES
-from pratfall.models import JsonValue, Options, ResultError, Usage
+from pratfall.models import DecodedOutput, JsonValue, Options, ResultError, Usage
 
 
 def test_claude_builds_verified_stdin_invocation() -> None:
@@ -160,9 +160,11 @@ def test_claude_rejects_malformed_native_cost(native_cost: object) -> None:
             }
         )
     )
-    assert decoded.cost_usd is None
-    assert decoded.error is not None
-    assert decoded.error.code == "protocol_error"
+    assert decoded == DecodedOutput(
+        output="answer",
+        usage=Usage(input_tokens=1, output_tokens=1),
+        error=ResultError("protocol_error", "Claude Code total_cost_usd is malformed"),
+    )
 
 
 def test_claude_provider_failure_outranks_malformed_accounting() -> None:

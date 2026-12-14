@@ -46,10 +46,10 @@ def test_install_records_and_replaces_the_previous_dispositions() -> None:
 def test_handling_restores_the_previous_dispositions_when_the_body_raises() -> None:
     for chosen in HANDLED_SIGNALS:
         signal.signal(chosen, _sentinel)
-    state = InterruptionState()
+    handler = handler_for(InterruptionState())
 
-    with pytest.raises(RuntimeError, match="body failed"), handling(handler_for(state)):
-        assert [signal.getsignal(chosen) for chosen in HANDLED_SIGNALS] != [_sentinel, _sentinel]
+    with pytest.raises(RuntimeError, match="body failed"), handling(handler):
+        assert [signal.getsignal(chosen) for chosen in HANDLED_SIGNALS] == [handler, handler]
         raise RuntimeError("body failed")
 
     assert [signal.getsignal(chosen) for chosen in HANDLED_SIGNALS] == [_sentinel, _sentinel]

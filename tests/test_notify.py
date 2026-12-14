@@ -1,5 +1,6 @@
 import os
 import signal
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from types import FrameType
@@ -204,6 +205,22 @@ def test_send_writes_the_exact_payload(tmp_path: Path) -> None:
 
 def test_send_to_a_missing_path_returns_quietly(tmp_path: Path) -> None:
     send(b"\x07", str(tmp_path / "missing" / "tty"))
+
+
+def test_send_from_a_non_main_thread_returns_without_writing(tmp_path: Path) -> None:
+    target = tmp_path / "tty"
+    target.write_bytes(b"")
+    returned: list[bool] = []
+
+    def deliver() -> None:
+        send(b"\x07", str(target))
+        returned.append(True)
+
+    sender = threading.Thread(target=deliver)
+    sender.start()
+    sender.join()
+
+    assert (returned, target.read_bytes()) == ([True], b"")
 
 
 def test_send_ignores_sigttou_while_writing_and_restores_it(

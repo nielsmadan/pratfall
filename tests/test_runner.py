@@ -5,10 +5,10 @@ import itertools
 import os
 import selectors
 import signal
-import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from types import SimpleNamespace
@@ -110,20 +110,26 @@ def test_timeout_verifies_cleanup_after_parent_exits_and_pipes_close(
     persistent_probe: bool,
     cleanup_error: str | None,
 ) -> None:
-    original_drain = runner_module._drain
     signals: list[int] = []
+    lock_path = tmp_path / "agent.lock"
+    pending = tmp_path / "agent.pending"
+    ready = tmp_path / "agent.ready"
+    code = (
+        "import fcntl,os;"
+        f"lock=open({str(lock_path)!r},'wb');fcntl.flock(lock,fcntl.LOCK_EX);"
+        f"open({str(pending)!r},'w').write(str(os.getpid()));"
+        f"os.replace({str(pending)!r},{str(ready)!r})"
+    )
+    offset = [0.0]
+    resumed: list[float] = []
 
-    def drain_until_timeout(
-        process: subprocess.Popen[bytes],
-        selector: selectors.BaseSelector,
-        output: runner_module._OutputState,
-        deadline: float,
-        context: runner_module._RunContext,
-    ) -> tuple[ResultError | None, bool]:
-        assert original_drain(process, selector, output, deadline, context) == (None, False)
-        assert process.poll() == 0
-        assert not selector.get_map()
-        return None, True
+    def await_exit_then_expire(_elapsed: int, activity: Activity) -> None:
+        if activity != "starting":
+            return
+        wait_for_file(ready)
+        assert_process_terminated(int(ready.read_text()), lock_path)
+        offset[0] = 5.0
+        resumed.append(time.monotonic())
 
     def killpg(_group: int, chosen: int) -> None:
         signals.append(chosen)
@@ -134,10 +140,13 @@ def test_timeout_verifies_cleanup_after_parent_exits_and_pipes_close(
                 raise PermissionError(1, "Operation not permitted")
             raise ProcessLookupError
 
-    monkeypatch.setattr(runner_module, "_drain", drain_until_timeout)
+    monkeypatch.setattr(
+        runner_module, "time", SimpleNamespace(monotonic=lambda: time.monotonic() + offset[0])
+    )
     monkeypatch.setattr(os, "killpg", killpg)
     limits = RunLimits(terminate_grace=0, final_drain_grace=0.15)
-    result = run(python("pass"), tmp_path, 5, limits=limits)
+    result = run(python(code), tmp_path, 5, limits=limits, progress=await_exit_then_expire)
+    finished = time.monotonic()
 
     message = "agent exceeded the 5 second timeout"
     if cleanup_error is not None:
@@ -145,15 +154,34 @@ def test_timeout_verifies_cleanup_after_parent_exits_and_pipes_close(
     assert result.error == ResultError("timeout", message)
     assert result.timed_out is True
     assert result.native_exit_code == 0
-    assert result.duration_ms < 1_000
+    assert finished - resumed[0] < 1.0
     assert signals[0] == signal.SIGTERM
     assert signal.SIGKILL in signals
-    if denied_signal is None:
-        assert signals.count(0) >= (1 if persistent_probe else 2)
+    if denied_signal is None and not persistent_probe:
+        assert signals.count(0) == 2
+    if persistent_probe:
+        assert signals.count(0) >= 1
 
 
 def python(code: str, stdin: bytes = b"") -> Invocation:
     return Invocation((sys.executable, "-c", code), stdin)
+
+
+def wait_for_file(path: Path) -> None:
+    deadline = time.monotonic() + 10
+    while not path.exists():
+        if time.monotonic() >= deadline:
+            pytest.fail(f"fake agent did not write {path.name}")
+        time.sleep(0.01)
+
+
+def starts_after(ready: Path, resumed: list[float]) -> Callable[[int, Activity], None]:
+    def await_ready(_elapsed: int, activity: Activity) -> None:
+        if activity == "starting":
+            wait_for_file(ready)
+            resumed.append(time.monotonic())
+
+    return await_ready
 
 
 def assert_process_terminated(pid: int, lock_path: Path) -> None:
@@ -256,6 +284,18 @@ def test_a_runnable_file_that_cannot_start_reports_the_os_reason(tmp_path: Path)
     )
 
 
+def test_a_runnable_file_without_a_shebang_reports_the_exec_format_error(
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / "agent"
+    script.write_text("echo hi\n", encoding="utf-8")
+    script.chmod(0o755)
+    result = run(Invocation((str(script),), b""), tmp_path, 1)
+    assert result.error == ResultError(
+        "process_io_error", f"cannot start executable {str(script)!r}: Exec format error"
+    )
+
+
 def test_an_unsearchable_working_directory_is_named_instead_of_the_executable(
     tmp_path: Path,
 ) -> None:
@@ -325,6 +365,7 @@ def test_deadline_covers_pipes_held_by_grandchild(tmp_path: Path) -> None:
 
 def test_timeout_still_kills_descendant_after_parent_exits_and_pipes_close(tmp_path: Path) -> None:
     lock_path = tmp_path / "descendant.lock"
+    ready = tmp_path / "ready"
     descendant = (
         "import fcntl,os,signal,sys,time;"
         "lock=open(sys.argv[2],'wb');fcntl.flock(lock,fcntl.LOCK_EX);"
@@ -340,13 +381,15 @@ def test_timeout_still_kills_descendant_after_parent_exits_and_pipes_close(tmp_p
         f"{str(lock_path)!r}],"
         "pass_fds=(ready_write,));"
         "os.close(ready_write);os.read(ready_read,1);os.close(ready_read);"
-        "print(child.pid,flush=True);time.sleep(30)"
+        f"print(child.pid,flush=True);open({str(ready)!r},'w').close();time.sleep(30)"
     )
-    result = run(python(code), tmp_path, 0.2)
+    resumed: list[float] = []
+    started = time.monotonic()
+    result = run(python(code), tmp_path, 0.2, progress=starts_after(ready, resumed))
     descendant_pid = int(raw_stdout(result.capture))
     assert result.timed_out is True
     assert result.native_exit_code == -signal.SIGTERM
-    assert 2_100 <= result.duration_ms < 4_000
+    assert 2_100 <= result.duration_ms < (resumed[0] - started) * 1000 + 4_000
     try:
         assert_process_terminated(descendant_pid, lock_path)
     finally:
@@ -356,28 +399,34 @@ def test_timeout_still_kills_descendant_after_parent_exits_and_pipes_close(tmp_p
 
 def test_timeout_kills_process_group_that_ignores_term(tmp_path: Path) -> None:
     ready = tmp_path / "ready"
-    code = (
-        "import signal,subprocess,sys,time;"
+    lock_path = tmp_path / "descendant.lock"
+    descendant = (
+        "import fcntl,os,signal,sys,time;"
         "signal.signal(signal.SIGTERM,signal.SIG_IGN);"
-        "subprocess.Popen([sys.executable,'-c',"
-        "'import signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);time.sleep(30)']);"
-        f"open({str(ready)!r},'w').close();"
+        "lock=open(sys.argv[2],'wb');fcntl.flock(lock,fcntl.LOCK_EX);"
+        "ready=int(sys.argv[1]);os.write(ready,b'1');os.close(ready);"
         "time.sleep(30)"
     )
-
-    def await_ready(_elapsed: int, activity: Activity) -> None:
-        if activity != "starting":
-            return
-        deadline = time.monotonic() + 5
-        while not ready.exists():
-            if time.monotonic() >= deadline:
-                raise TimeoutError("Fake agent did not become ready.")
-            time.sleep(0.01)
-
-    result = run(python(code), tmp_path, 0.2, progress=await_ready)
-    assert result.timed_out is True
-    assert result.native_exit_code == -signal.SIGKILL
-    assert 2_100 <= result.duration_ms < 8_000
+    code = (
+        "import os,signal,subprocess,sys,time;"
+        "signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+        "ready_read,ready_write=os.pipe();"
+        f"child=subprocess.Popen([sys.executable,'-c',{descendant!r},str(ready_write),"
+        f"{str(lock_path)!r}],pass_fds=(ready_write,));"
+        "os.close(ready_write);os.read(ready_read,1);os.close(ready_read);"
+        f"print(child.pid,flush=True);open({str(ready)!r},'w').close();time.sleep(30)"
+    )
+    result = run(python(code), tmp_path, 0.2, progress=starts_after(ready, []))
+    descendant_pid = int(raw_stdout(result.capture))
+    try:
+        assert result.error == ResultError("timeout", "agent exceeded the 0.2 second timeout")
+        assert result.timed_out is True
+        assert result.native_exit_code == -signal.SIGKILL
+        assert 2_100 <= result.duration_ms < 8_000
+        assert_process_terminated(descendant_pid, lock_path)
+    finally:
+        with suppress(ProcessLookupError):
+            os.kill(descendant_pid, signal.SIGKILL)
 
 
 def test_timeout_does_not_wait_unused_term_grace_after_group_exits(tmp_path: Path) -> None:
@@ -571,6 +620,62 @@ def test_a_limit_at_stream_end_outranks_native_exit_and_cleans_descendant(
                 os.kill(int(pid_path.read_text()), signal.SIGKILL)
 
 
+def test_a_failed_starting_progress_write_kills_the_started_agent(tmp_path: Path) -> None:
+    lock_path = tmp_path / "starting-child.lock"
+    ready = tmp_path / "starting-child.pid"
+    pending = tmp_path / "starting-child.pending"
+    code = (
+        "import fcntl,os,time;"
+        f"lock=open({str(lock_path)!r},'wb');fcntl.flock(lock,fcntl.LOCK_EX);"
+        f"open({str(pending)!r},'w').write(str(os.getpid()));"
+        f"os.replace({str(pending)!r},{str(ready)!r});time.sleep(30)"
+    )
+
+    def fail_starting(_elapsed: int, activity: Activity) -> None:
+        if activity == "starting":
+            wait_for_file(ready)
+            raise BrokenPipeError("closed progress pipe")
+
+    try:
+        result = run(python(code), tmp_path, 10, progress=fail_starting)
+        assert result.error == ResultError(
+            "output_io_error", "cannot write progress to stderr: closed progress pipe"
+        )
+        assert result.native_exit_code == -signal.SIGKILL
+        assert_process_terminated(int(ready.read_text()), lock_path)
+    finally:
+        if ready.exists():
+            with suppress(ProcessLookupError):
+                os.kill(int(ready.read_text()), signal.SIGKILL)
+
+
+def test_a_consumer_failure_while_streaming_stops_the_agent(tmp_path: Path) -> None:
+    lock_path = tmp_path / "feed-child.lock"
+    pid_path = tmp_path / "feed-child.pid"
+    code = (
+        "import fcntl,os,time;"
+        f"lock=open({str(lock_path)!r},'wb');fcntl.flock(lock,fcntl.LOCK_EX);"
+        f"open({str(pid_path)!r},'w').write(str(os.getpid()));"
+        "os.write(1,b'x'*300+b'\\n');time.sleep(30)"
+    )
+    try:
+        result = run(
+            python(code),
+            tmp_path,
+            5,
+            consumer=codex.consumer(ConsumerLimits(event_bytes=256, state_bytes=1024, records=10)),
+        )
+        assert result.error == ResultError(
+            "stdout_limit_exceeded", "agent output event exceeded 256 bytes"
+        )
+        assert result.native_exit_code == -signal.SIGTERM
+        assert_process_terminated(int(pid_path.read_text()), lock_path)
+    finally:
+        if pid_path.exists():
+            with suppress(ProcessLookupError):
+                os.kill(int(pid_path.read_text()), signal.SIGKILL)
+
+
 def test_progress_failure_terminates_child_and_preserves_streamed_answer(tmp_path: Path) -> None:
     lock_path = tmp_path / "progress-child.lock"
     pid_path = tmp_path / "progress-child.pid"
@@ -656,6 +761,51 @@ def test_progress_category_coalesces_activity_and_emits_idle_heartbeat(
     pending: Activity | None, elapsed: float, expected: Activity | None
 ) -> None:
     assert runner_module._progress_category(pending, elapsed) == expected
+
+
+def test_progress_keeps_an_activity_seen_in_an_earlier_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    go = tmp_path / "go"
+    code = f"""import os,time
+os.write(1,b'tool')
+deadline=time.monotonic()+10
+while not os.path.exists({str(go)!r}) and time.monotonic()<deadline:
+    time.sleep(0.01)
+os.write(1,b'quiet')
+"""
+    offset = [0.0]
+    monkeypatch.setattr(
+        runner_module, "time", SimpleNamespace(monotonic=lambda: time.monotonic() + offset[0])
+    )
+
+    class ToolThenQuiet:
+        def __init__(self) -> None:
+            self.feeds: list[bytes] = []
+
+        def feed(self, data: bytes) -> Activity | None:
+            self.feeds.append(data)
+            if len(self.feeds) == 1:
+                go.touch()
+                return "tool"
+            offset[0] = 2.0
+            return None
+
+        def finish(self) -> DecodedOutput:
+            return DecodedOutput(output=b"".join(self.feeds).decode())
+
+    categories: list[Activity] = []
+    consumer = ToolThenQuiet()
+    result = run(
+        python(code),
+        tmp_path,
+        NO_TIMEOUT,
+        consumer=consumer,
+        progress=lambda _elapsed, category: categories.append(category),
+    )
+    assert consumer.feeds == [b"tool", b"quiet"]
+    assert consumed(result) == DecodedOutput(output="toolquiet")
+    assert categories == ["starting", "tool"]
 
 
 def _jumping_clock(step: float) -> SimpleNamespace:
