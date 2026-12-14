@@ -175,7 +175,9 @@ _RUN_OPTIONS: tuple[_RunOption, ...] = (
         "Prepend a UTF-8 context file, or - for stdin; repeat to include several.",
     ),
     _RunOption(
-        "-x, --extract", ("-x", "--extract"), "Return the first fenced code block from the answer."
+        "-x, --extract",
+        ("-x", "--extract"),
+        "Return the body of the first fenced code block from the answer.",
     ),
     _RunOption(
         "-e, --edit", ("-e", "--edit"), "Edit the complete prompt in VISUAL, EDITOR, or vi."
