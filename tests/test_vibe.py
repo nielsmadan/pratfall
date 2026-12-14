@@ -50,33 +50,33 @@ def test_vibe_bare_prompt_stdin_and_native_budgets() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--prompt=x",),
-        ("-px",),
-        ("--output=text",),
-        ("--max-turns=2",),
-        ("--max-price=2",),
-        ("--model=x",),
-        ("--effort=high",),
-        ("--workdir=x",),
-        ("--worktree",),
-        ("--resume=x",),
-        ("--continue",),
-        ("--teleport",),
-        ("--teleport=true",),
-        ("--remote=x",),
-        ("--setup",),
-        ("--check-upgrade",),
-        ("--legacy-harness",),
-        ("update",),
-        ("@args",),
-        ("--max-tokens",),
-        ("--enabled-tools",),
+        (("--prompt=x",), "controlled by prat"),
+        (("-px",), "controlled by prat"),
+        (("--output=text",), "controlled by prat"),
+        (("--max-turns=2",), "controlled by prat"),
+        (("--max-price=2",), "controlled by prat"),
+        (("--model=x",), "controlled by prat"),
+        (("--effort=high",), "controlled by prat"),
+        (("--workdir=x",), "controlled by prat"),
+        (("--worktree",), "controlled by prat"),
+        (("--resume=x",), "controlled by prat"),
+        (("--continue",), "controlled by prat"),
+        (("--teleport",), "controlled by prat"),
+        (("--teleport=true",), "controlled by prat"),
+        (("--remote=x",), "controlled by prat"),
+        (("--setup",), "controlled by prat"),
+        (("--check-upgrade",), "controlled by prat"),
+        (("--legacy-harness",), "controlled by prat"),
+        (("update",), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--max-tokens",), "missing native option value"),
+        (("--enabled-tools",), "missing native option value"),
     ],
 )
-def test_vibe_rejects_contract_overrides(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError):
+def test_vibe_rejects_contract_overrides(arguments: tuple[str, ...], reason: str) -> None:
+    with pytest.raises(PratError, match=reason):
         vibe.validate(resolved_profile("vibe", Options(native_args=arguments)))
 
 

@@ -11,7 +11,7 @@ from pratfall.catalog import BY_NAME
 from pratfall.cli import main
 from pratfall.config import load_config, resolve_profile
 from pratfall.errors import PratError
-from pratfall.models import Options, ResolvedProfile, Usage
+from pratfall.models import DecodedOutput, Options, ResolvedProfile, Usage
 
 
 def result(**fields: object) -> dict[str, object]:
@@ -55,31 +55,31 @@ def test_reasonix_literal_stdin_and_native_controls() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--prompt=x",),
-        ("--print",),
-        ("-p",),
-        ("--output-format=text",),
-        ("--events-jsonl",),
-        ("--model=x",),
-        ("--effort=high",),
-        ("--dir=x",),
-        ("--cwd=x",),
-        ("--continue",),
-        ("--resume=x",),
-        ("--copy",),
-        ("--takeover",),
-        ("serve",),
-        ("login",),
-        ("@args",),
-        ("--show-thinking=true",),
-        ("--max-steps",),
-        ("--permission-mode",),
+        (("--prompt=x",), "controlled by prat"),
+        (("--print",), "controlled by prat"),
+        (("-p",), "controlled by prat"),
+        (("--output-format=text",), "controlled by prat"),
+        (("--events-jsonl",), "controlled by prat"),
+        (("--model=x",), "controlled by prat"),
+        (("--effort=high",), "controlled by prat"),
+        (("--dir=x",), "controlled by prat"),
+        (("--cwd=x",), "controlled by prat"),
+        (("--continue",), "controlled by prat"),
+        (("--resume=x",), "controlled by prat"),
+        (("--copy",), "controlled by prat"),
+        (("--takeover",), "controlled by prat"),
+        (("serve",), "positional arguments are not accepted"),
+        (("login",), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--show-thinking=true",), "this option does not take a value"),
+        (("--max-steps",), "missing native option value"),
+        (("--permission-mode",), "missing native option value"),
     ],
 )
-def test_reasonix_reserved_and_unknown_arguments(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError):
+def test_reasonix_reserved_and_unknown_arguments(arguments: tuple[str, ...], reason: str) -> None:
+    with pytest.raises(PratError, match=reason):
         reasonix.validate(resolved_profile("reasonix", Options(native_args=arguments)))
 
 
@@ -186,6 +186,11 @@ def test_reasonix_accounting_does_not_mislabel_native_aliases() -> None:
     assert decoded.usage == Usage(3, 1, None, 2)
     assert decoded.reported_models is None
     assert decoded.cost_usd is None
+
+
+def test_reasonix_usage_without_cache_field_is_accepted() -> None:
+    decoded = reasonix.decode(json.dumps(result(usage={"input_tokens": 3, "output_tokens": 2})))
+    assert decoded == DecodedOutput(output="answer", usage=Usage(input_tokens=3, output_tokens=2))
 
 
 @pytest.mark.parametrize(

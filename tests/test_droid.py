@@ -45,28 +45,28 @@ def test_droid_literal_stdin_and_native_controls() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--prompt=x",),
-        ("-fpath",),
-        ("--input-format=stream-json",),
-        ("-otext",),
-        ("--model=x",),
-        ("-rhigh",),
-        ("--session-id=x",),
-        ("--fork=x",),
-        ("--cwd=x",),
-        ("--worktree",),
-        ("--mission",),
-        ("--list-tools",),
-        ("--remote=x",),
-        ("login",),
-        ("@args",),
-        ("--auto",),
+        (("--prompt=x",), "controlled by prat"),
+        (("-fpath",), "controlled by prat"),
+        (("--input-format=stream-json",), "controlled by prat"),
+        (("-otext",), "controlled by prat"),
+        (("--model=x",), "controlled by prat"),
+        (("-rhigh",), "controlled by prat"),
+        (("--session-id=x",), "controlled by prat"),
+        (("--fork=x",), "controlled by prat"),
+        (("--cwd=x",), "controlled by prat"),
+        (("--worktree",), "controlled by prat"),
+        (("--mission",), "controlled by prat"),
+        (("--list-tools",), "controlled by prat"),
+        (("--remote=x",), "controlled by prat"),
+        (("login",), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--auto",), "missing native option value"),
     ],
 )
-def test_droid_rejects_contract_overrides(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError):
+def test_droid_rejects_contract_overrides(arguments: tuple[str, ...], reason: str) -> None:
+    with pytest.raises(PratError, match=reason):
         droid.validate(resolved_profile("droid", Options(native_args=arguments)))
 
 

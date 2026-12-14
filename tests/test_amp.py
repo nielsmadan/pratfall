@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from adapter_helpers import codex_stream as stream
 from adapter_helpers import resolved as resolved_profile
 from pratfall.adapters import amp
 from pratfall.catalog import BY_NAME
@@ -12,11 +13,7 @@ from pratfall.cli import main
 from pratfall.config import load_config, resolve_profile
 from pratfall.consumer import ConsumerFailure, ConsumerLimits
 from pratfall.errors import PratError
-from pratfall.models import Options, ResolvedProfile, Usage
-
-
-def stream(*events: object) -> str:
-    return "\n".join(json.dumps(event) for event in events) + "\n"
+from pratfall.models import Options, ResolvedProfile, ResultError, Usage
 
 
 def assistant(**fields: object) -> dict[str, object]:
@@ -49,31 +46,31 @@ def test_amp_literal_stdin_and_native_thinking() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--execute",),
-        ("-xx",),
-        ("--stream-json",),
-        ("--stream-json-input",),
-        ("--output-format=json",),
-        ("--model=x",),
-        ("--effort=high",),
-        ("--mode=smart",),
-        ("--executor=orb",),
-        ("-ox",),
-        ("--runner-id=x",),
-        ("--cwd=x",),
-        ("--thread=x",),
-        ("--resume=x",),
-        ("--no-tui",),
-        ("threads", "continue"),
-        ("login",),
-        ("@args",),
-        ("--stream-json-thinking=true",),
+        (("--execute",), "controlled by prat"),
+        (("-xx",), "controlled by prat"),
+        (("--stream-json",), "controlled by prat"),
+        (("--stream-json-input",), "controlled by prat"),
+        (("--output-format=json",), "controlled by prat"),
+        (("--model=x",), "controlled by prat"),
+        (("--effort=high",), "controlled by prat"),
+        (("--mode=smart",), "controlled by prat"),
+        (("--executor=orb",), "controlled by prat"),
+        (("-ox",), "controlled by prat"),
+        (("--runner-id=x",), "controlled by prat"),
+        (("--cwd=x",), "controlled by prat"),
+        (("--thread=x",), "controlled by prat"),
+        (("--resume=x",), "controlled by prat"),
+        (("--no-tui",), "controlled by prat"),
+        (("threads", "continue"), "positional arguments are not accepted"),
+        (("login",), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--stream-json-thinking=true",), "this option does not take a value"),
     ],
 )
-def test_amp_reserved_and_unknown_arguments(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError):
+def test_amp_reserved_and_unknown_arguments(arguments: tuple[str, ...], reason: str) -> None:
+    with pytest.raises(PratError, match=reason):
         amp.validate(resolved_profile("amp", Options(native_args=arguments)))
 
 
@@ -135,6 +132,14 @@ def test_amp_final_accounting_and_chunked_unicode() -> None:
         assistant(
             parent_tool_use_id="child", message={"content": [{"type": "text", "text": "child"}]}
         ),
+        {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "tool", "content": "雪"}],
+            },
+            "parent_tool_use_id": None,
+        },
         result(
             result="café 雪",
             usage={
@@ -180,6 +185,30 @@ def test_amp_error_strings_retain_root_text(event_type: str, subtype: str) -> No
     assert decoded.output == "partial"
     assert decoded.error is not None and decoded.error.code == "provider_error"
     assert decoded.error.message == "native failure"
+
+
+def test_amp_first_provider_error_wins() -> None:
+    decoded = amp.decode(
+        stream(
+            assistant(),
+            {"type": "system", "subtype": "error_during_execution", "error": "first failure"},
+            result(subtype="error_max_turns", is_error=True, error="second failure"),
+        )
+    )
+    assert decoded.output == "partial"
+    assert decoded.error == ResultError("provider_error", "first failure")
+
+
+@pytest.mark.parametrize(
+    ("event", "activity"),
+    [
+        (assistant(), "answering"),
+        (result(), "finishing"),
+        (result(subtype="error_max_turns", is_error=True, error="failed"), "finishing"),
+    ],
+)
+def test_amp_reports_event_activity(event: dict[str, object], activity: str) -> None:
+    assert amp.consumer().feed(stream(event).encode()) == activity
 
 
 @pytest.mark.parametrize(
@@ -251,7 +280,7 @@ def test_amp_bounds_retained_state(limits: ConsumerLimits) -> None:
 
 
 def test_amp_unicode_failure_retains_answer() -> None:
-    decoded = amp.decode(stream(assistant(), result(result="\ud800")))
+    decoded = amp.decode(stream(assistant()) + json.dumps(result(result="\ud800")) + "\n")
     assert decoded.output == "partial"
     assert decoded.error is not None and decoded.error.code == "output_encoding"
 
@@ -262,8 +291,8 @@ def test_amp_unicode_failure_retains_answer() -> None:
 )
 def test_amp_invalid_terminal_text_retains_final_accounting(text: object, error_code: str) -> None:
     decoded = amp.decode(
-        stream(
-            assistant(),
+        stream(assistant())
+        + json.dumps(
             result(
                 result=text,
                 usage={
@@ -272,8 +301,9 @@ def test_amp_invalid_terminal_text_retains_final_accounting(text: object, error_
                     "cache_read_input_tokens": 5,
                     "cache_creation_input_tokens": 3,
                 },
-            ),
+            )
         )
+        + "\n"
     )
     assert decoded.output == "partial"
     assert decoded.usage == Usage(13, 5, 3, 7)

@@ -8,7 +8,7 @@ from adapter_helpers import resolved, timeless
 from pratfall.adapters import goose
 from pratfall.cli import main
 from pratfall.errors import PratError
-from pratfall.models import Options
+from pratfall.models import DecodedOutput, Options, ResultError
 
 
 def result(**metadata: object) -> dict[str, object]:
@@ -58,6 +58,36 @@ def test_goose_requires_completion_envelope(payload: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("message", "error"),
+    [
+        (3, "Goose message is malformed"),
+        ({"role": "assistant", "content": "text"}, "Goose assistant content is malformed"),
+        ({"role": "assistant", "content": [{"type": 3}]}, "Goose content block is malformed"),
+        (
+            {"role": "assistant", "content": [{"type": "text", "text": 3}]},
+            "Goose text block is malformed",
+        ),
+    ],
+)
+def test_goose_malformed_message_keeps_earlier_answer(message: object, error: str) -> None:
+    value = {
+        "messages": [
+            {"role": "assistant", "content": [{"type": "text", "text": "earlier"}]},
+            message,
+        ],
+        "metadata": {"status": "completed"},
+    }
+    decoded = goose.decode(json.dumps(value))
+    assert decoded == DecodedOutput(output="earlier", error=ResultError("protocol_error", error))
+
+
+def test_goose_error_stdout_is_a_provider_error() -> None:
+    assert goose.decode("error: provider failed\n") == DecodedOutput(
+        error=ResultError("provider_error", "error: provider failed")
+    )
+
+
+@pytest.mark.parametrize(
     "flag",
     [
         "--resume",
@@ -69,7 +99,7 @@ def test_goose_requires_completion_envelope(payload: str) -> None:
     ],
 )
 def test_goose_rejects_contract_overrides(flag: str) -> None:
-    with pytest.raises(PratError):
+    with pytest.raises(PratError, match="controlled by prat"):
         goose.validate(resolved("goose", Options(native_args=(flag,))))
 
 

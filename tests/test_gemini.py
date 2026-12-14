@@ -4,17 +4,15 @@ import pytest
 
 from adapter_helpers import resolved
 from pratfall.adapters import gemini
-from pratfall.models import Options, ResultError, Usage
+from pratfall.models import DecodedOutput, Options, ResultError, Usage
 
 
 def test_gemini_builds_json_invocation_with_leading_dash_prompt_as_option_value() -> None:
-    invocation = gemini.build(
-        resolved(
-            "gemini",
-            Options(model="gemini-model", native_args=("--approval-mode", "plan")),
-        ),
-        b"-leading prompt",
+    profile = resolved(
+        "gemini", Options(model="gemini-model", native_args=("--approval-mode", "plan"))
     )
+    gemini.validate(profile)
+    invocation = gemini.build(profile, b"-leading prompt")
     assert invocation.argv == (
         "gemini-wrapper",
         "native",
@@ -107,19 +105,55 @@ def test_gemini_does_not_convert_malformed_timeout_error() -> None:
 
 
 @pytest.mark.parametrize(
-    "payload",
+    ("payload", "message"),
     [
-        "",
-        "{",
-        "[]",
-        "{}",
-        '{"response":3}',
-        '{"response":"ok","stats":[]}',
-        '{"response":"ok","stats":{"models":{"m":{"tokens":{"input":true}}}}}',
-        '{"error":{"type":"ApiError"}}',
+        ("", "invalid Gemini JSON: Expecting value"),
+        ("{", "invalid Gemini JSON: Expecting property name enclosed in double quotes"),
+        ("[]", "Gemini result must be a JSON object"),
+        ("{}", "Gemini result is missing a response or error"),
+        ('{"response":3}', "Gemini response must be a string when present"),
+        ('{"response":"ok","stats":[]}', "Gemini stats must be a JSON object"),
+        (
+            '{"response":"ok","stats":{"models":{"m":{"tokens":{"input":true}}}}}',
+            "Gemini token field 'input' is malformed",
+        ),
+        ('{"error":{"type":"ApiError"}}', "Gemini error field is malformed"),
     ],
 )
-def test_gemini_rejects_malformed_or_truncated_results(payload: str) -> None:
+def test_gemini_rejects_malformed_or_truncated_results(payload: str, message: str) -> None:
     decoded = gemini.decode(payload)
-    assert decoded.error is not None
-    assert decoded.error.code == "protocol_error"
+    assert decoded.error == ResultError("protocol_error", message)
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (
+            '{"response":"partial","error":"failed"}',
+            DecodedOutput(
+                output="partial",
+                error=ResultError("protocol_error", "Gemini error field is malformed"),
+            ),
+        ),
+        (
+            '{"response":"ok","stats":{"models":[]}}',
+            DecodedOutput(
+                output="ok",
+                error=ResultError("protocol_error", "Gemini stats.models must be a JSON object"),
+            ),
+        ),
+        ('{"response":"ok","stats":{"models":{}}}', DecodedOutput(output="ok")),
+        (
+            '{"response":"ok","stats":{"models":{"m":{"tokens":[]}}}}',
+            DecodedOutput(
+                output="ok",
+                reported_models=("m",),
+                error=ResultError("protocol_error", "Gemini model token statistics are malformed"),
+            ),
+        ),
+    ],
+)
+def test_gemini_maps_error_and_model_statistics_shapes(
+    payload: str, expected: DecodedOutput
+) -> None:
+    assert gemini.decode(payload) == expected

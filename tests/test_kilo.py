@@ -47,7 +47,7 @@ def test_kilo_disables_daemon_without_rewriting_command_prefix() -> None:
     ],
 )
 def test_kilo_rejects_managed_or_remote_flags(flag: str) -> None:
-    with pytest.raises(PratError):
+    with pytest.raises(PratError, match="controlled by prat"):
         kilo.validate(resolved("kilo", Options(native_args=(flag,))))
 
 

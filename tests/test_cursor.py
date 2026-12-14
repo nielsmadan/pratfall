@@ -4,18 +4,14 @@ import pytest
 
 from adapter_helpers import resolved
 from pratfall.adapters import cursor
-from pratfall.models import DecodedOutput, Options
+from pratfall.models import DecodedOutput, Options, ResultError
 
 
 @pytest.mark.parametrize("prompt", [b"login", b"--force"])
 def test_cursor_builds_explicit_agent_command_and_protected_prompt(prompt: bytes) -> None:
-    invocation = cursor.build(
-        resolved(
-            "cursor",
-            Options(model="cursor-model", native_args=("--mode", "ask")),
-        ),
-        prompt,
-    )
+    profile = resolved("cursor", Options(model="cursor-model", native_args=("--mode", "ask")))
+    cursor.validate(profile)
+    invocation = cursor.build(profile, prompt)
     assert invocation.argv == (
         "cursor-wrapper",
         "native",
@@ -51,17 +47,22 @@ def test_cursor_decodes_documented_single_json_success() -> None:
 
 
 @pytest.mark.parametrize(
-    "payload",
+    ("payload", "message"),
     [
-        "",
-        "{",
-        "[]",
-        "{}",
-        '{"type":"result","subtype":"error","is_error":true,"result":"partial"}',
-        '{"type":"result","subtype":"success","is_error":false,"result":3}',
+        ("", "invalid Cursor JSON: Expecting value"),
+        ("{", "invalid Cursor JSON: Expecting property name enclosed in double quotes"),
+        ("[]", "Cursor result must be a JSON object"),
+        ("{}", "Cursor success result envelope is malformed"),
+        (
+            '{"type":"result","subtype":"error","is_error":true,"result":"partial"}',
+            "Cursor success result envelope is malformed",
+        ),
+        (
+            '{"type":"result","subtype":"success","is_error":false,"result":3}',
+            "Cursor success result envelope is malformed",
+        ),
     ],
 )
-def test_cursor_rejects_malformed_or_unsuccessful_results(payload: str) -> None:
+def test_cursor_rejects_malformed_or_unsuccessful_results(payload: str, message: str) -> None:
     decoded = cursor.decode(payload)
-    assert decoded.error is not None
-    assert decoded.error.code == "protocol_error"
+    assert decoded.error == ResultError("protocol_error", message)

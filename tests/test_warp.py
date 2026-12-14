@@ -45,38 +45,42 @@ def test_warp_builder_keeps_model_native_options_and_literal_prompt() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--prompt=other",),
-        ("-pother",),
-        ("--file", "-"),
-        ("--saved-prompt=x",),
-        ("--output-format=json",),
-        ("--model=x",),
-        ("--cwd=x",),
-        ("-Cx",),
-        ("--conversation=x",),
-        ("--environment=x",),
-        ("--runner=x",),
-        ("--executor=x",),
-        ("--harness=x",),
-        ("--idle-on-complete=10s",),
-        ("run-cloud",),
-        ("login",),
-        ("@args",),
-        ("--name",),
-        ("--strict-mcp-startup=true",),
+        (("--prompt=other",), "controlled by prat"),
+        (("-pother",), "controlled by prat"),
+        (("--file", "-"), "controlled by prat"),
+        (("--saved-prompt=x",), "controlled by prat"),
+        (("--output-format=json",), "controlled by prat"),
+        (("--model=x",), "controlled by prat"),
+        (("--cwd=x",), "controlled by prat"),
+        (("-Cx",), "controlled by prat"),
+        (("--conversation=x",), "controlled by prat"),
+        (("--environment=x",), "controlled by prat"),
+        (("--runner=x",), "controlled by prat"),
+        (("--executor=x",), "controlled by prat"),
+        (("--harness=x",), "controlled by prat"),
+        (("--idle-on-complete=10s",), "controlled by prat"),
+        (("run-cloud",), "positional arguments are not accepted"),
+        (("login",), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--name",), "missing native option value"),
+        (("--strict-mcp-startup=true",), "this option does not take a value"),
     ],
 )
-def test_warp_rejects_reserved_and_unknown_native_arguments(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError) as failure:
+def test_warp_rejects_reserved_and_unknown_native_arguments(
+    arguments: tuple[str, ...], reason: str
+) -> None:
+    with pytest.raises(PratError, match=reason) as failure:
         warp.validate(resolved_profile("warp", Options(native_args=arguments)))
     assert failure.value.code == "invalid_arguments"
 
 
 @pytest.mark.parametrize("arguments", [("-nlabel",), ("--name=label",), ("-n", "label")])
 def test_warp_accepts_verified_name_grammar(arguments: tuple[str, ...]) -> None:
-    warp.validate(resolved_profile("warp", Options(native_args=arguments)))
+    profile = resolved_profile("warp", Options(native_args=arguments))
+    warp.validate(profile)
+    assert warp.build(profile, b"task").argv[6:] == (*arguments, "--prompt=task")
 
 
 @pytest.mark.parametrize(
@@ -144,6 +148,21 @@ def test_warp_recovers_tool_errors_joins_agent_text_and_preserves_duplicates() -
         incremental.feed(bytes((byte,)))
     decoded = incremental.finish()
     assert decoded.output == "café 雪\ncafé 雪" and decoded.error is None
+
+
+@pytest.mark.parametrize(
+    ("event", "activity"),
+    [
+        ({"type": "agent", "text": "answer"}, "answering"),
+        ({"type": "agent_reasoning", "text": "reasoning"}, "reasoning"),
+        ({"type": "tool_call", "name": "read"}, "tool"),
+        ({"type": "tool_result", "output": "done"}, "tool"),
+        ({"type": "tool_canceled"}, "tool"),
+        ({"type": "tool_error", "error": "permission denied"}, "tool"),
+    ],
+)
+def test_warp_reports_event_activity(event: dict[str, object], activity: str) -> None:
+    assert warp.consumer().feed(stream(event).encode()) == activity
 
 
 @pytest.mark.parametrize("payload", ["", " \r\n", stream({"type": "tool_canceled"})])

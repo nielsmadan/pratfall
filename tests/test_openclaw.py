@@ -5,7 +5,7 @@ import pytest
 from adapter_helpers import resolved
 from pratfall.adapters import openclaw
 from pratfall.errors import PratError
-from pratfall.models import Options, ResultError, Usage
+from pratfall.models import DecodedOutput, Options, ResultError, Usage
 
 
 def openclaw_result(**changes: object) -> dict[str, object]:
@@ -74,10 +74,9 @@ def test_openclaw_explicit_fallback_requires_model() -> None:
 
 def test_openclaw_accepts_repeatable_fallback_with_model() -> None:
     arguments = ("--fallback", "provider/backup", "--fallback=provider/last")
-    invocation = openclaw.build(
-        resolved("openclaw", Options(model="provider/primary", native_args=arguments)),
-        b"prompt",
-    )
+    profile = resolved("openclaw", Options(model="provider/primary", native_args=arguments))
+    openclaw.validate(profile)
+    invocation = openclaw.build(profile, b"prompt")
     assert invocation.argv[-3:] == arguments
 
 
@@ -246,6 +245,68 @@ def test_openclaw_provider_failure_preserves_accounting_and_outranks_malformed_c
     assert decoded.reported_models == ("provider/model",)
     assert decoded.cost_usd is None
     assert decoded.error == ResultError("provider_error", "unavailable")
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        (
+            {"ok": False, "status": "timeout"},
+            DecodedOutput(
+                output="final answer",
+                usage=Usage(input_tokens=12, output_tokens=4),
+                error=ResultError(
+                    "protocol_error", "OpenClaw failure envelope is missing an error"
+                ),
+            ),
+        ),
+        (
+            {"ok": False, "status": "timeout", "error": {"message": 3, "kind": "timeout"}},
+            DecodedOutput(
+                output="final answer",
+                usage=Usage(input_tokens=12, output_tokens=4),
+                error=ResultError("protocol_error", "OpenClaw error is malformed"),
+            ),
+        ),
+        (
+            {"ok": False, "status": "error"},
+            DecodedOutput(
+                output="final answer",
+                usage=Usage(input_tokens=12, output_tokens=4),
+                error=ResultError(
+                    "protocol_error", "OpenClaw failure envelope is missing an error"
+                ),
+            ),
+        ),
+        (
+            {"usage": []},
+            DecodedOutput(
+                output="final answer",
+                error=ResultError("protocol_error", "OpenClaw usage is malformed"),
+            ),
+        ),
+        (
+            {"error": "failed"},
+            DecodedOutput(
+                output="final answer",
+                usage=Usage(input_tokens=12, output_tokens=4),
+                error=ResultError("protocol_error", "OpenClaw error is malformed"),
+            ),
+        ),
+        (
+            {"payloads": [{"isError": True}]},
+            DecodedOutput(
+                output="final answer",
+                usage=Usage(input_tokens=12, output_tokens=4),
+                error=ResultError("provider_error", "OpenClaw reported an error payload"),
+            ),
+        ),
+    ],
+)
+def test_openclaw_maps_failure_envelope_shapes(
+    changes: dict[str, object], expected: DecodedOutput
+) -> None:
+    assert openclaw.decode(json.dumps(openclaw_result(**changes))) == expected
 
 
 @pytest.mark.parametrize(

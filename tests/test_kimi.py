@@ -3,16 +3,13 @@ from pathlib import Path
 
 import pytest
 
+from adapter_helpers import codex_stream as stream
 from adapter_helpers import resolved
 from pratfall.adapters import kimi
 from pratfall.cli import main
 from pratfall.consumer import ConsumerFailure, ConsumerLimits
 from pratfall.errors import PratError
-from pratfall.models import Options
-
-
-def stream(*events: object) -> str:
-    return "".join(json.dumps(event) + "\n" for event in events)
+from pratfall.models import DecodedOutput, Options
 
 
 def test_kimi_code_transports_literal_prompt_as_one_argv_value() -> None:
@@ -61,7 +58,7 @@ def test_kimi_native_arguments_follow_the_prompt(native: tuple[str, ...]) -> Non
     ],
 )
 def test_kimi_code_rejects_legacy_and_managed_flags(flag: str) -> None:
-    with pytest.raises(PratError):
+    with pytest.raises(PratError, match="controlled by prat"):
         kimi.validate(resolved("kimi", Options(native_args=(flag,))))
 
 
@@ -92,6 +89,22 @@ def test_kimi_code_handles_metadata_tools_goals_and_final_answer() -> None:
         assert result.session_id == "session"
         assert result.error is None
         assert result.usage is None
+
+
+def test_kimi_code_empty_stream_is_success() -> None:
+    assert kimi.decode("") == DecodedOutput()
+
+
+@pytest.mark.parametrize(
+    ("event", "activity"),
+    [
+        ({"role": "assistant", "content": "answer"}, "answering"),
+        ({"role": "tool", "content": "tool output", "tool_call_id": "t"}, "tool"),
+        ({"role": "meta", "type": "turn.step.retrying", "error_message": "transient"}, "working"),
+    ],
+)
+def test_kimi_code_reports_event_activity(event: dict[str, object], activity: str) -> None:
+    assert kimi.consumer().feed(stream(event).encode()) == activity
 
 
 @pytest.mark.parametrize(

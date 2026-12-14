@@ -4,7 +4,7 @@ import pytest
 
 from adapter_helpers import antigravity_usage, codex_stream, resolved
 from pratfall.adapters import antigravity
-from pratfall.models import Options, ResultError, Usage
+from pratfall.models import DecodedOutput, Options, ResultError, Usage
 
 
 def test_antigravity_builds_one_turn_stream_json_stdin_invocation() -> None:
@@ -162,33 +162,133 @@ def test_antigravity_provider_failure_precedes_event_order_error() -> None:
 
 
 @pytest.mark.parametrize(
-    "stream",
+    ("stream", "message"),
     [
-        "",
-        "{\n",
-        codex_stream({"event": "future"}),
-        codex_stream({"event": "result", "result": {"status": "SUCCESS", "response": "x"}}),
-        codex_stream(
-            {"event": "init", "init": {}},
-            {
-                "event": "result",
-                "result": {"status": "RUNNING", "response": "x", "usage": antigravity_usage()},
-            },
+        ("", "Antigravity stream ended without a result event"),
+        (
+            "{\n",
+            "invalid Antigravity JSONL on line 1: Expecting property name enclosed in double quotes",
         ),
-        codex_stream(
-            {"event": "init", "init": {}},
-            {
-                "event": "result",
-                "result": {
-                    "status": "SUCCESS",
-                    "response": "x",
-                    "usage": antigravity_usage(output_tokens=-1),
+        (codex_stream({"event": "future"}), "Antigravity stream ended without a result event"),
+        (
+            codex_stream({"event": "result", "result": {"status": "SUCCESS", "response": "x"}}),
+            "Antigravity result event is malformed",
+        ),
+        (
+            codex_stream(
+                {"event": "init", "init": {}},
+                {
+                    "event": "result",
+                    "result": {"status": "RUNNING", "response": "x", "usage": antigravity_usage()},
                 },
-            },
+            ),
+            "Antigravity result has nonterminal status 'RUNNING'",
+        ),
+        (
+            codex_stream(
+                {"event": "init", "init": {}},
+                {
+                    "event": "result",
+                    "result": {
+                        "status": "SUCCESS",
+                        "response": "x",
+                        "usage": antigravity_usage(output_tokens=-1),
+                    },
+                },
+            ),
+            "Antigravity usage field 'output_tokens' is malformed",
         ),
     ],
 )
-def test_antigravity_rejects_malformed_truncated_and_unknown_only_streams(stream: str) -> None:
+def test_antigravity_rejects_malformed_truncated_and_unknown_only_streams(
+    stream: str, message: str
+) -> None:
     decoded = antigravity.decode(stream)
-    assert decoded.error is not None
-    assert decoded.error.code == "protocol_error"
+    assert decoded.error == ResultError("protocol_error", message)
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (
+            {"status": 3, "response": "x", "usage": antigravity_usage()},
+            DecodedOutput(
+                error=ResultError("protocol_error", "Antigravity result envelope is malformed")
+            ),
+        ),
+        (
+            {"status": "FUTURE", "response": "x", "usage": antigravity_usage()},
+            DecodedOutput(
+                error=ResultError(
+                    "protocol_error", "Antigravity result has unknown status 'FUTURE'"
+                )
+            ),
+        ),
+        (
+            {"status": "ERROR", "response": "x", "error": 3, "usage": antigravity_usage()},
+            DecodedOutput(
+                output="x",
+                error=ResultError("protocol_error", "Antigravity error field is malformed"),
+            ),
+        ),
+        (
+            {"status": "SUCCESS", "response": "x", "usage": antigravity_usage(total_tokens=-1)},
+            DecodedOutput(
+                output="x",
+                error=ResultError(
+                    "protocol_error", "Antigravity usage field 'total_tokens' is malformed"
+                ),
+            ),
+        ),
+    ],
+)
+def test_antigravity_maps_malformed_result_fields(
+    result: dict[str, object], expected: DecodedOutput
+) -> None:
+    decoded = antigravity.decode(
+        codex_stream({"event": "init", "init": {}}, {"event": "result", "result": result})
+    )
+    assert decoded == expected
+
+
+@pytest.mark.parametrize("status", ["CANCELED", "INTERRUPTED", "INVALID"])
+def test_antigravity_unsuccessful_status_without_error_names_the_status(status: str) -> None:
+    decoded = antigravity.decode(
+        codex_stream(
+            {"event": "init", "init": {}},
+            {
+                "event": "result",
+                "result": {"status": status, "response": "partial", "usage": antigravity_usage()},
+            },
+        )
+    )
+    assert decoded == DecodedOutput(
+        output="partial",
+        usage=Usage(
+            input_tokens=10, cached_input_tokens=3, output_tokens=4, reasoning_output_tokens=2
+        ),
+        error=ResultError("provider_error", f"Antigravity reported {status}"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("events", "activity"),
+    [
+        (({"event": "init", "init": {}},), "starting"),
+        (({"event": "init", "init": {}}, {"event": "step_update", "step_update": {}}), "working"),
+        (
+            (
+                {"event": "init", "init": {}},
+                {
+                    "event": "result",
+                    "result": {"status": "SUCCESS", "response": "x", "usage": antigravity_usage()},
+                },
+            ),
+            "finishing",
+        ),
+    ],
+)
+def test_antigravity_reports_event_activity(
+    events: tuple[dict[str, object], ...], activity: str
+) -> None:
+    assert antigravity.consumer().feed(codex_stream(*events).encode()) == activity

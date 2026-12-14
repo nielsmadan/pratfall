@@ -47,36 +47,39 @@ def test_devin_defaults_preserve_native_trust_and_permissions() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--print=x",),
-        ("-px",),
-        ("--prompt=x",),
-        ("--prompt-file=-",),
-        ("--file=x",),
-        ("--output-format=json",),
-        ("--export",),
-        ("--model=x",),
-        ("--continue",),
-        ("-c",),
-        ("--resume=x",),
-        ("-rx",),
-        ("--cwd=x",),
-        ("--respect-workspace-trust", "false"),
-        ("--executor=x",),
-        ("--remote=x",),
-        ("--cloud=x",),
-        ("--help",),
-        ("auth",),
-        ("setup",),
-        ("--", "prompt"),
-        ("@args",),
-        ("--permission-mode",),
-        ("--permission-mode", "--continue"),
+        (("--print=x",), "controlled by prat"),
+        (("-px",), "controlled by prat"),
+        (("--prompt=x",), "controlled by prat"),
+        (("--prompt-file=-",), "controlled by prat"),
+        (("--file=x",), "controlled by prat"),
+        (("--output-format=json",), "controlled by prat"),
+        (("--export",), "controlled by prat"),
+        (("--model=x",), "controlled by prat"),
+        (("--continue",), "controlled by prat"),
+        (("-c",), "controlled by prat"),
+        (("--resume=x",), "controlled by prat"),
+        (("-rx",), "controlled by prat"),
+        (("--cwd=x",), "controlled by prat"),
+        (
+            ("--respect-workspace-trust", "false"),
+            "if it is the value of --respect-workspace-trust, write --respect-workspace-trust=false",
+        ),
+        (("--executor=x",), "controlled by prat"),
+        (("--remote=x",), "controlled by prat"),
+        (("--cloud=x",), "controlled by prat"),
+        (("--help",), "controlled by prat"),
+        (("auth",), "positional arguments are not accepted"),
+        (("setup",), "positional arguments are not accepted"),
+        (("--", "prompt"), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--permission-mode",), "missing native option value"),
+        (("--permission-mode", "--continue"), "missing native option value"),
     ],
 )
-def test_devin_rejects_contract_overrides(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError) as failure:
+def test_devin_rejects_contract_overrides(arguments: tuple[str, ...], reason: str) -> None:
+    with pytest.raises(PratError, match=reason) as failure:
         devin.validate(resolved_profile("devin", Options(native_args=arguments)))
     assert failure.value.code == "invalid_arguments"
 

@@ -47,38 +47,38 @@ def test_crush_defaults_add_only_one_shot_controls() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--quiet=false",),
-        ("--model=other",),
-        ("-mother",),
-        ("--reasoning-effort=high",),
-        ("--session=x",),
-        ("-sx",),
-        ("--continue",),
-        ("-C",),
-        ("--cwd=x",),
-        ("-cx",),
-        ("--data-dir=x",),
-        ("-Dx",),
-        ("--host=x",),
-        ("-Hx",),
-        ("--channels=x",),
-        ("--prompt=x",),
-        ("--file=x",),
-        ("--output-format=json",),
-        ("--executor=x",),
-        ("--remote=x",),
-        ("--cloud=x",),
-        ("--help",),
-        ("run",),
-        ("login",),
-        ("@args",),
-        ("--verbose=true",),
+        (("--quiet=false",), "controlled by prat"),
+        (("--model=other",), "controlled by prat"),
+        (("-mother",), "controlled by prat"),
+        (("--reasoning-effort=high",), "controlled by prat"),
+        (("--session=x",), "controlled by prat"),
+        (("-sx",), "controlled by prat"),
+        (("--continue",), "controlled by prat"),
+        (("-C",), "controlled by prat"),
+        (("--cwd=x",), "controlled by prat"),
+        (("-cx",), "controlled by prat"),
+        (("--data-dir=x",), "controlled by prat"),
+        (("-Dx",), "controlled by prat"),
+        (("--host=x",), "controlled by prat"),
+        (("-Hx",), "controlled by prat"),
+        (("--channels=x",), "controlled by prat"),
+        (("--prompt=x",), "controlled by prat"),
+        (("--file=x",), "controlled by prat"),
+        (("--output-format=json",), "controlled by prat"),
+        (("--executor=x",), "controlled by prat"),
+        (("--remote=x",), "controlled by prat"),
+        (("--cloud=x",), "controlled by prat"),
+        (("--help",), "controlled by prat"),
+        (("run",), "positional arguments are not accepted"),
+        (("login",), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--verbose=true",), "this option does not take a value"),
     ],
 )
-def test_crush_rejects_contract_overrides(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError) as failure:
+def test_crush_rejects_contract_overrides(arguments: tuple[str, ...], reason: str) -> None:
+    with pytest.raises(PratError, match=reason) as failure:
         crush.validate(resolved_profile("crush", Options(native_args=arguments)))
     assert failure.value.code == "invalid_arguments"
 
