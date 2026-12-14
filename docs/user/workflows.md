@@ -285,8 +285,10 @@ The exit code is the first problem's: 127 for a missing executable, 126 for one 
 executed, 2 for a usage or config problem. With `--json`, every step is `skipped` and `problems`
 lists each failing step as `{"step", "code", "message"}`; see [workflow
 results](json.md#workflow-results). A step whose prompt holds a marker (upstream output, a
-`bind` value or an `each` item) is not size-checked in advance, since the real text is not known
-yet; its own run checks the real prompt at launch. Agent login is not checked in advance either.
+`bind` value or an `each` item) is size-checked in advance with each marker counted as zero bytes,
+since the real text is not known yet: a prompt template that alone exceeds the step's limit cannot
+start, and its own run checks the real prompt at launch. Agent login is not checked in advance
+either.
 A step whose executable disappears after the check still fails when it launches.
 
 The first failed step stops new launches. Steps already running finish normally, and steps that

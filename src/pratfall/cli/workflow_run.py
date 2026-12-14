@@ -57,7 +57,7 @@ LAUNCHER: tuple[str, ...] = (sys.executable, "-P", "-m", "pratfall", "__step")
 
 class StepPreparer(Protocol):
     def __call__(
-        self, arguments: tuple[str, ...], text: str | None, *, check_limit: bool
+        self, arguments: tuple[str, ...], text: str | None, *, markers: tuple[str, ...]
     ) -> PreviewParts: ...
 
 
@@ -278,11 +278,12 @@ def _prepare_step(
 ) -> PreviewParts:
     outputs = {entry.name: f"<output of {entry.name}>" for entry in prepared.workflow.steps}
     item = None if step.each is None else f"<item of {step.each}>"
-    text, arguments, problem = launch_input(prepared, step, item, outputs)
+    marked = item is not None or bool(step.bind) or (step.input == "upstream" and bool(step.after))
+    text, arguments, problem = launch_input(prepared, step, item, outputs, check_size=not marked)
     if problem is not None:
         raise PratError(problem, code=INVALID_ARGUMENTS)
-    marked = item is not None or bool(step.bind) or (step.input == "upstream" and bool(step.after))
-    return prepare_step(arguments, text, check_limit=not marked)
+    markers = (*outputs.values(), *(() if item is None else (item,))) if marked else ()
+    return prepare_step(arguments, text, markers=markers)
 
 
 def _emit_cannot_start(

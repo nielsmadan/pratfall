@@ -119,6 +119,7 @@ from pratfall.prompt_input import (
     acquire_prompt,
     prepend_contexts,
     prompt_limit,
+    prompt_too_large,
 )
 from pratfall.prompt_templates import (
     BoundInput,
@@ -1052,19 +1053,29 @@ def _build_run(
 def _step_preparer(
     config: Config, invocation_cwd: Path, environ: Mapping[str, str]
 ) -> StepPreparer:
-    def prepare(arguments: tuple[str, ...], text: str | None, *, check_limit: bool) -> PreviewParts:
+    def prepare(
+        arguments: tuple[str, ...], text: str | None, *, markers: tuple[str, ...]
+    ) -> PreviewParts:
         parsed = _parsed_run(list(arguments), _StepRun(text, config.local_digest), invocation_cwd)
         _validate_selected_native_arguments(config, parsed.selector)
         state = _RunState()
         with _without_stdin(), state.resources:
             built = _build_run(
-                parsed, config, invocation_cwd, environ, state, check_limit=check_limit
+                parsed, config, invocation_cwd, environ, state, check_limit=not markers
             )
+            _check_marked_size(built.prompt, markers)
             return preview_parts(
                 built.prepared.resolved, built.invocation, built.prepared.cwd, built.prompt
             )
 
     return prepare
+
+
+def _check_marked_size(prompt: PromptPreview, markers: tuple[str, ...]) -> None:
+    encoded = {marker.encode("utf-8") for marker in markers}
+    size = len(prompt.text) - sum(prompt.text.count(marker) * len(marker) for marker in encoded)
+    if size > prompt.limit.size:
+        raise prompt_too_large(None, prompt.limit)
 
 
 @contextmanager

@@ -180,7 +180,7 @@ def input_problem(
     outputs: Mapping[str, str],
     item: str | None = None,
     *,
-    limit: int,
+    limit: int | None,
 ) -> str | None:
     if prompt is None and text is None:
         return "has no prompt and received no input"
@@ -190,7 +190,7 @@ def input_problem(
     parameter = () if item is None or step.as_parameter is None else (item,)
     bound = tuple(trimmed_output(outputs[source]) for source in step.bind.values())
     values = (text or "", *parameter, *bound)
-    if sum(len(value.encode("utf-8")) for value in values) > limit:
+    if limit is not None and sum(len(value.encode("utf-8")) for value in values) > limit:
         return f"input and bound parameters exceed the {limit} byte limit"
     return None
 

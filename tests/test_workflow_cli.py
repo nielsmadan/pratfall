@@ -3055,6 +3055,51 @@ def test_a_step_prompt_filled_with_markers_is_not_size_checked_before_launch(
     assert "of list_of_modules>" in block
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        '{name="t", profile="tiny"}',
+        '{name="t", profile="tiny_named", input="none", bind={x="list_of_modules"}}',
+        '{name="t", profile="tiny_named", each="list_of_modules", as="x"}',
+    ],
+)
+def test_markers_count_as_no_bytes_when_every_step_limit_is_small(
+    step: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {},
+        '[profiles.short]\nagent="claude"\nmax_prompt=16\nprompt="list"\n'
+        '[profiles.tiny]\nagent="claude"\nmax_prompt=16\nprompt="$input"\n'
+        '[profiles.tiny_named]\nagent="claude"\nmax_prompt=16\nprompt="$x"\n'
+        "[workflows.small]\n"
+        f'steps = [{{name="list_of_modules", profile="short", input="none"}}, {step}]\n',
+    )
+    assert main(["small", "--dry-run", "--config", str(config)]) == 0
+    assert "  max_prompt: 16 bytes (profiles.tiny" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_marked_step_whose_template_alone_is_over_its_limit_cannot_start(
+    extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "launched"
+    config = workflow_config(
+        tmp_path,
+        {"first": f"@touch {marker}\nlist"},
+        '[profiles.long]\nagent="claude"\nmax_prompt=16\n'
+        'prompt="a template longer than sixteen bytes: $input"\n'
+        '[workflows.w]\nsteps = [{name="a", profile="first", input="none"}, '
+        '{name="b", profile="long"}]\n',
+    )
+    assert main(["w", "--config", str(config), *extra]) == 2
+    assert capsys.readouterr().err == (
+        "prat: workflow 'w' cannot start: step 'b': prompt is more than 16 bytes; the limit is "
+        "16 (16 bytes); raise max_prompt to send more\n"
+    )
+    assert marker.exists() is False
+
+
 @pytest.mark.parametrize("extra", [[], ["--dry-run"]])
 def test_a_root_step_prompt_over_its_own_limit_cannot_start(
     extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]

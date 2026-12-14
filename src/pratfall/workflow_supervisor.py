@@ -91,6 +91,8 @@ def launch_input(
     step: WorkflowStep,
     item: str | None,
     outputs: Mapping[str, str],
+    *,
+    check_size: bool = True,
 ) -> LaunchInput:
     prompt = prepared.prompts[step.selector]
     if item is None:
@@ -101,7 +103,8 @@ def launch_input(
         arguments = instance_arguments(
             step, prompt, item, prepared.values, outputs, prepared.passthrough
         )
-    problem = input_problem(step, prompt, text, outputs, item, limit=prepared.prompt_limit)
+    limit = prepared.prompt_limit if check_size else None
+    problem = input_problem(step, prompt, text, outputs, item, limit=limit)
     return LaunchInput(text, arguments, problem)
 
 
