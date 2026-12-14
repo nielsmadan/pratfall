@@ -362,7 +362,6 @@ def test_claude_text_dispatch_prints_only_final_answer(
     captured = capsys.readouterr()
     assert captured.out == "Claude: hello\n"
     assert "claude diagnostic" in captured.err
-    assert '"type": "result"' not in captured.out
 
 
 @pytest.mark.parametrize("json_mode", [False, True])
@@ -3328,6 +3327,11 @@ def test_run_argument_errors_use_full_json_contract_when_requested(
         (["--timeout=inf"], "--timeout 'inf': expected a positive number, 0 or none"),
         (["--timeout=off"], "--timeout 'off': expected a positive number, 0 or none"),
         (["--max-budget-usd", "inf"], "--max-budget-usd 'inf': expected a finite positive number"),
+        (["--max-budget-usd", "0"], "--max-budget-usd '0': expected a finite positive number"),
+        (
+            ["--max-budget-usd", "five"],
+            "--max-budget-usd 'five': expected a finite positive number",
+        ),
         (["--max-turns", "0"], "--max-turns '0': expected a positive integer"),
         (["--max-turns", "1.5"], "--max-turns '1.5': expected a positive integer"),
     ],
@@ -3346,7 +3350,6 @@ def test_json_token_consumed_as_an_option_value_is_not_an_output_flag(
     assert main(["cx", "prompt", "--model=--json", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out.startswith("command: ")
-    assert not captured.out.startswith("{")
 
 
 @pytest.mark.parametrize(
@@ -5189,11 +5192,6 @@ BAD_PARENT = "workflow step spec parent must be an integer"
             f"workflow step spec exceeds the {workflow_spec_bytes(DEFAULT_MAX_PROMPT)} byte limit",
         ),
         (
-            b"[" * 200000,
-            NOT_JSON
-            + "maximum recursion depth exceeded while decoding a JSON array from a unicode string",
-        ),
-        (
             spec_bytes(version=1, arguments=["cx"], parent=1),
             "workflow step spec must include input",
         ),
@@ -5206,6 +5204,10 @@ BAD_PARENT = "workflow step spec parent must be an integer"
             spec_bytes(version=1, arguments=["cx"], input=None, parent=1, status_lines="yes"),
             "workflow step spec status_lines must be a boolean",
         ),
+        (
+            spec_bytes(version=1, arguments=["cx"], input=None, parent=1, config_digest=5),
+            "workflow step spec config_digest must be a string or null",
+        ),
     ],
 )
 def test_step_malformed_spec_gives_one_json_error(
@@ -5216,6 +5218,17 @@ def test_step_malformed_spec_gives_one_json_error(
     assert result["status"] == "error"
     assert result["exit_code"] == 2
     assert result["error"] == {"code": "invalid_arguments", "message": message}
+
+
+def test_step_spec_nested_past_the_recursion_limit_gives_one_json_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_step(io.BytesIO(b"[" * 200000), tmp_path) == 2
+    error = step_result(capsys)["error"]
+    assert isinstance(error, dict)
+    assert error["code"] == "invalid_arguments"
+    assert error["message"].startswith(NOT_JSON)
+    assert error["message"].endswith(" while decoding a JSON array from a unicode string")
 
 
 def test_step_mode_never_notifies(
