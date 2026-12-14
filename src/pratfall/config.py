@@ -1253,6 +1253,10 @@ def load_config(
             local_digest=None if contents is None else digest(contents),
             local_source=local_path if contents is not None and explicit is None else None,
         )
+    return _resolved(config)
+
+
+def _resolved(config: Config) -> Config:
     profiles, dependents = _resolve_layers(config.profile_layers, config.shadowed)
     config = replace(
         config,
@@ -1274,7 +1278,7 @@ def load_config_files(
             config = _merge_configs(config, _load_file(path, required=True))
         except PratError as error:
             failures.append((path, error))
-    return config, tuple(failures)
+    return _resolved(config), tuple(failures)
 
 
 def _local_refusal(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str | None:

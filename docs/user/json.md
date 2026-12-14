@@ -403,7 +403,8 @@ the search was not interrupted. When `problems` is not empty, the result also ca
 `exit_code` and `error`: the first problem's code, with every message joined by `; `. The exit code
 is that code's (2 for a config problem, 127 when no agent is installed), and 0 without problems.
 A file fails to load when it has a problem that stops every command: TOML syntax, an unknown key,
-a wrong type, an invalid profile name or `version`. That is one problem. The agents then use the
+a wrong type, an invalid profile name or `version`. That is one problem, followed by the profile
+and workflow problems of the files that did load. The agents then use the
 commands of each file that loads on its own, or their built-in command, and `notes` names the
 files whose agent commands are not applied; `notes` is empty otherwise. A failed version probe is
 not a problem and leaves the exit code unchanged. An interrupted probe adds interrupted management

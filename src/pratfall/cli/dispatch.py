@@ -357,7 +357,8 @@ def _load_failure(
     loaded = (file.path for file in files if file.loaded)
     fallback, failures = load_config_files(loaded, base=files[0].path)
     others = tuple(problem for _, problem in failures if str(problem) != str(error))
-    return fallback, (error, *others), tuple(path for path, _ in failures)
+    problems = (error, *others, *_config_problems(fallback))
+    return fallback, problems, tuple(path for path, _ in failures)
 
 
 def _warn_except_collisions(config: Config) -> None:

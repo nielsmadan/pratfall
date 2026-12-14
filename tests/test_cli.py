@@ -1305,6 +1305,47 @@ def test_validate_and_doctor_report_a_broken_global_config_beside_an_untrusted_p
     assert capsys.readouterr().out.endswith("\n2 problems found\n")
 
 
+@pytest.mark.usefixtures("real_trust")
+def test_validate_and_doctor_check_the_profiles_of_the_files_that_load_beside_a_load_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _doctor_bin(tmp_path, monkeypatch)
+    global_path = init_config(cwd=tmp_path, env=os.environ)
+    global_path.write_text(
+        'version=1\n[profiles.bad]\nagent="codex"\nmax_turns=5\n'
+        '[profiles.kid]\nextends="gone"\n'
+        '[workflows.w]\nsteps=[{name="a", profile="nope"}]\n',
+        encoding="utf-8",
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    local = repo / ".pratfile"
+    local.write_text("version=1\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+    expected = [
+        (
+            f"{local}: local config is not trusted; review it, then trust its directory and "
+            f"everything under it with: prat trust {repo}"
+        ),
+        f"{global_path}: profiles.bad.max_turns: Codex does not support a turn limit",
+        f"{global_path}: profiles.kid.extends: unknown profile 'gone'",
+        (
+            f"{global_path}: workflows.w.steps[0].profile: unknown selector 'nope'; "
+            "run 'prat list' to list choices"
+        ),
+    ]
+    assert main(["config", "validate"]) == 2
+    assert capsys.readouterr().err.splitlines() == [f"prat: {text}" for text in expected]
+    assert main(["config", "validate", "--json"]) == 2
+    validated = json.loads(capsys.readouterr().out)["problems"]
+    assert [problem["message"] for problem in validated] == expected
+    assert main(["doctor", "--json"]) == 2
+    doctored = json.loads(capsys.readouterr().out)["problems"]
+    assert [problem["message"] for problem in doctored] == expected
+    assert main(["doctor"]) == 2
+    assert capsys.readouterr().out.endswith("\n4 problems found\n")
+
+
 def test_doctor_keeps_the_commands_of_a_file_that_loads_when_the_global_config_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
