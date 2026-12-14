@@ -17,6 +17,7 @@ from types import FrameType
 import pytest
 
 import pratfall.cli as cli_module
+from cli_helpers import CLAUDE_SUCCESS, UnreadInput, write_agent
 from pratfall import __version__
 from pratfall.catalog import AGENTS, BY_NAME, BY_SELECTOR
 from pratfall.cli import dispatch as dispatch_module
@@ -42,7 +43,6 @@ from pratfall.interruption import InterruptionState
 from pratfall.models import Config, Invocation, Options, PromptTemplate, RawCapture
 from pratfall.runner import ProcessResult, RunLimits
 from pratfall.runner import run as run_process
-from test_run_cli import CLAUDE_SUCCESS, UnreadInput, write_agent
 
 
 @pytest.mark.parametrize(

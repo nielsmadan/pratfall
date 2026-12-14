@@ -20,6 +20,7 @@ from typing import cast
 import pytest
 
 from adapter_helpers import DURATION, timeless
+from cli_helpers import UnreadInput, _lock_is_available, isolate_notify_env, write_agent
 from pratfall import workflow_plan as plan_module
 from pratfall import workflow_supervisor as supervisor_module
 from pratfall.cli import dispatch as dispatch_module
@@ -30,7 +31,6 @@ from pratfall.errors import PratError
 from pratfall.limits import DEFAULT_MAX_PROMPT, workflow_spec_bytes
 from pratfall.local_trust import digest, trust
 from pratfall.prompt_input import InputInterrupted
-from test_run_cli import UnreadInput, _lock_is_available, isolate_notify_env, write_agent
 
 FAKE = """import json, os, signal, sys, time
 from pathlib import Path
