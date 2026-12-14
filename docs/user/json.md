@@ -19,9 +19,10 @@ Every `--json` output follows these rules:
 
 - `--json` prints exactly one object on stdout, with `schema_version`, for every command that has
   a result, including help. Only `prat completion` is exempt.
-- Every JSON error carries `status: "error"`, `exit_code` and `error: {code, message}`. A run error
-  also carries the other run fields, set to null. Success is the exit code, or an `error` that is
-  null or absent.
+- Every JSON error carries `status: "error"`, `exit_code` and `error: {code, message}`. A run that
+  fails before launch also carries the other run fields: `output` is `""`, `duration_ms` is `0`,
+  `agent`, `profile` and `model` are set once the selector resolved, and the rest are null.
+  Success is the exit code, or an `error` that is null or absent.
 - Keys are snake_case and equal the config key where one exists.
 - A key has one meaning and one type everywhere it appears.
 - Values a script compares are lowercase tokens, such as `success`, `invalid_config` or `inline`.
@@ -377,6 +378,9 @@ lookup `prat doctor` does. An unknown SECTION is `invalid_arguments`.
 `prat --version --json` returns `{"schema_version": 1, "version": "1.1.0"}`. A line with neither a
 selector nor a management command, such as `prat --json`, returns the standard error object with
 `invalid_arguments`.
+
+`prat config init --json` returns `path`, the file it created, and `created: true`. An existing
+file is an error, never `created: false`.
 
 `prat trust --json` and `prat trust --revoke --json` return `path` and the boolean `trusted`.
 `prat trust --list --json` returns `directories`, an array of `{"path", "exists"}` records sorted by
