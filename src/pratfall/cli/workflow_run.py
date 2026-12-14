@@ -145,7 +145,8 @@ def _prepare(
     )
     consumes = any(not step.after and step.input == "upstream" for step in workflow.steps)
     if not consumes and bound.source is not None:
-        raise PratError(f"{label} takes no input", code=INVALID_ARGUMENTS)
+        given = bound.source.flag or "a prompt word"
+        raise PratError(f"{label} takes no input; got {given}", code=INVALID_ARGUMENTS)
     resolved = {
         step.name: _step_profile(config, name, step, parsed)
         for step in workflow.steps

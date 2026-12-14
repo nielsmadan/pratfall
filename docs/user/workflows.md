@@ -98,7 +98,8 @@ A step's input is the output of its `after` steps. It is the step's base prompt,
 `$input` in the profile's prompt, or follows the prompt after two newlines when there is none, as
 for [templates](running.md#apply-a-template). A root step without `input = "none"` takes the workflow's
 own input, which is `--file`, `--prompt` or redirected stdin on the `prat` command line. A
-workflow in which no step takes that input rejects it with "takes no input."
+workflow in which no step takes that input rejects it with "takes no input", naming what was given:
+`workflow 'NAME' takes no input; got --prompt`.
 
 ## Join and bind outputs
 

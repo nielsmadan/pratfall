@@ -536,8 +536,12 @@ def test_workflow_option_value_starting_with_a_dash_is_refused(
     )
 
 
+@pytest.mark.parametrize(
+    ("source", "given"),
+    [(["--prompt=x"], "--prompt"), (["-f", "c.toml"], "-f"), (["x"], "a prompt word")],
+)
 def test_base_input_for_workflow_without_input_is_rejected(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    source: list[str], given: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = workflow_config(
         tmp_path,
@@ -546,11 +550,11 @@ def test_base_input_for_workflow_without_input_is_rejected(
         '  {name="a", profile="first", input="none"},\n'
         '  {name="b", profile="second"},\n]\n',
     )
-    assert main(["closed", "--prompt=x", "--json", "--config", str(config)]) == 2
+    assert main(["closed", *source, "--json", "--config", str(config)]) == 2
     result = json_result(capsys)
     assert result["error"] == {
         "code": "invalid_arguments",
-        "message": "workflow 'closed' takes no input",
+        "message": f"workflow 'closed' takes no input; got {given}",
     }
     assert result["steps"] == []
 
