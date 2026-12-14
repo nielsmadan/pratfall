@@ -117,6 +117,24 @@ def test_tilde_paths_expand_from_the_home_they_are_given(tmp_path: Path) -> None
     assert trust_directory("~/work", cwd=tmp_path, env=env) == Path(os.path.realpath(home / "work"))
 
 
+def test_config_file_paths_expand_tilde_from_the_home_they_are_given(tmp_path: Path) -> None:
+    home = tmp_path / "envhome"
+    config = tmp_path / "config.toml"
+    config.write_text(
+        'version = 1\n[defaults]\nadd_dirs = ["~/shared"]\n[profiles.typed]\nagent = "codex"\n'
+        'schema = "~/s.json"\ninstructions_file = "~/i.md"\nattachments = ["~/a.png"]\n',
+        encoding="utf-8",
+    )
+    loaded = load_config(config, cwd=tmp_path, env={"HOME": str(home)})
+    options = loaded.profiles["typed"].options
+    assert loaded.defaults.add_dirs == (str(home / "shared"),)
+    assert (options.schema, options.instructions_file, options.attachments) == (
+        str(home / "s.json"),
+        str(home / "i.md"),
+        (str(home / "a.png"),),
+    )
+
+
 def test_relative_xdg_cannot_make_a_repo_config_global(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

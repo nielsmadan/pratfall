@@ -1012,6 +1012,21 @@ def test_relative_prompt_file_uses_invocation_directory_not_run_cwd(
     assert answer == {"argv": answer["argv"], "prompt": "from invocation", "cwd": str(run_cwd)}
 
 
+def test_run_paths_expand_tilde_from_the_run_environment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "envhome"
+    (home / "work").mkdir(parents=True)
+    (home / "extra").mkdir()
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
+    arguments = ["cx", "hi", "--cwd=~/work", "--add-dir=~/extra", "--config", str(config), "--json"]
+    environ = {**os.environ, "HOME": str(home)}
+    assert dispatch_module._run_command(arguments, tmp_path, environ) == 0
+    answer = json.loads(json.loads(capsys.readouterr().out)["output"])
+    assert answer["cwd"] == str(home / "work")
+    assert answer["argv"][answer["argv"].index("--add-dir") + 1] == str(home / "extra")
+
+
 def test_symlink_to_regular_prompt_file_works(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

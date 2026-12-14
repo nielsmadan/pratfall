@@ -930,13 +930,7 @@ def _integer_option(value: str | None, flag: str) -> int | None:
 def _run_cwd(value: str | None, invocation_cwd: Path) -> Path:
     if value is None:
         return invocation_cwd
-    try:
-        path = Path(os.path.abspath(invocation_cwd / Path(value).expanduser()))
-    except RuntimeError as error:
-        raise PratError(
-            f"--cwd cannot expand {value!r}; use an absolute path or a valid ~user path",
-            code="invalid_arguments",
-        ) from error
+    path = Path(os.path.abspath(invocation_cwd / value))
     if not path.is_dir():
         raise PratError(f"--cwd: not a directory: {path}", code="invalid_arguments")
     return path

@@ -44,7 +44,7 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
     "schema": frozenset({"consumer", "errors", "limits", "models", "prompt_input"}),
     "instructions": frozenset({"errors", "models", "prompt_input"}),
     "prompt_templates": frozenset({"errors", "prompt_input"}),
-    "local_trust": frozenset({"errors", "limits", "prompt_input"}),
+    "local_trust": frozenset({"errors", "limits", "option_paths", "prompt_input"}),
     "adapters": frozenset({"consumer", "errors", "limits", "models", "schema"}),
     "config": frozenset(
         {

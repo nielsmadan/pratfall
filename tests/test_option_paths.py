@@ -9,12 +9,9 @@ from pratfall.models import OptionOrigin
 from pratfall.option_paths import prepare_directories, resolve_path
 
 
-def test_path_resolution_expands_home_and_preserves_parent_traversal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
+def test_path_resolution_expands_home_and_preserves_parent_traversal(tmp_path: Path) -> None:
     origin = OptionOrigin("paths")
-    assert resolve_path("~/link/../extra", Path("/other"), origin) == str(
+    assert resolve_path("~/link/../extra", Path("/other"), origin, {"HOME": str(tmp_path)}) == str(
         tmp_path / "link" / ".." / "extra"
     )
 
@@ -22,7 +19,7 @@ def test_path_resolution_expands_home_and_preserves_parent_traversal(
 def test_unknown_user_path_reports_its_origin(tmp_path: Path) -> None:
     with pytest.raises(PratError, match=r"profile\.add_dirs: cannot expand") as caught:
         resolve_path(
-            "~prat-nonexistent-test-user/extra", tmp_path, OptionOrigin("profile.add_dirs")
+            "~prat-nonexistent-test-user/extra", tmp_path, OptionOrigin("profile.add_dirs"), {}
         )
     assert caught.value.code == "invalid_config"
 

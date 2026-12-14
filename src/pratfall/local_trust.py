@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pratfall.errors import PratError
 from pratfall.limits import TRUST_STORE_BYTES
+from pratfall.option_paths import expand_home, home_directory
 from pratfall.prompt_input import read_bounded_file
 
 STORE_VERSION = 2
@@ -14,18 +15,6 @@ STORE_VERSION = 2
 
 def digest(contents: bytes) -> str:
     return hashlib.sha256(contents).hexdigest()
-
-
-def home_directory(env: Mapping[str, str]) -> Path:
-    home = env.get("HOME")
-    return Path(home) if home else Path.home()
-
-
-def expand_home(value: str | Path, env: Mapping[str, str]) -> Path:
-    text = str(value)
-    if text == "~" or text.startswith("~/"):
-        return home_directory(env) / text[2:]
-    return Path(text).expanduser()
 
 
 def store_path(env: Mapping[str, str]) -> Path:

@@ -1,14 +1,31 @@
 import os
 import stat
+from collections.abc import Mapping
 from pathlib import Path
 
 from pratfall.errors import PratError
 from pratfall.models import OptionOrigin
 
 
-def resolve_path(value: str, base: Path, origin: OptionOrigin) -> str:
+def home_directory(env: Mapping[str, str]) -> Path:
+    home = env.get("HOME")
+    return Path(home) if home else Path.home()
+
+
+def expand_home(value: str | Path, env: Mapping[str, str]) -> Path:
+    text = str(value)
+    if text == "~" or text.startswith("~/"):
+        return home_directory(env) / text[2:]
+    return Path(text).expanduser()
+
+
+def resolve_path(value: str, base: Path, origin: OptionOrigin, env: Mapping[str, str]) -> str:
+    return str(base / expand_path(value, origin, env))
+
+
+def expand_path(value: str, origin: OptionOrigin, env: Mapping[str, str]) -> Path:
     try:
-        return str(base / Path(value).expanduser())
+        return expand_home(value, env)
     except RuntimeError as error:
         raise PratError(
             f"{origin.label}: cannot expand {value!r}; use an absolute path or a valid ~user path",

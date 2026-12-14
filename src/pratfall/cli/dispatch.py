@@ -102,7 +102,12 @@ from pratfall.models import (
     ResultError,
 )
 from pratfall.notify import encode, notification_for, send, should_notify
-from pratfall.option_paths import prepare_attachments, prepare_directories, resolve_path
+from pratfall.option_paths import (
+    expand_path,
+    prepare_attachments,
+    prepare_directories,
+    resolve_path,
+)
 from pratfall.output import (
     extract_code,
     format_duration,
@@ -298,7 +303,7 @@ def _validate_config(args: argparse.Namespace, cwd: Path, environ: Mapping[str, 
         config = load_config(args.config, cwd=cwd, env=environ)
     except PratError as error:
         located = files or config_files(args.config, cwd=cwd, env=environ)
-        _, problems, _ = _load_failure(error, located)
+        _, problems, _ = _load_failure(error, located, environ)
         if not args.json:
             for problem in problems:
                 _print_diagnostic(problem)
@@ -336,7 +341,7 @@ def _check_config(
     try:
         config = load_config(explicit, cwd=cwd, env=environ)
     except PratError as error:
-        fallback, problems, failed = _load_failure(error, files)
+        fallback, problems, failed = _load_failure(error, files, environ)
         skipped = (*(file.path for file in files if file.exists and not file.loaded), *failed)
         notes = (
             (
@@ -359,10 +364,10 @@ def _check_config(
 
 
 def _load_failure(
-    error: PratError, files: tuple[ConfigFile, ...]
+    error: PratError, files: tuple[ConfigFile, ...], environ: Mapping[str, str]
 ) -> tuple[Config, tuple[PratError, ...], tuple[Path, ...]]:
     loaded = (file.path for file in files if file.loaded)
-    fallback, failures = load_config_files(loaded, base=files[0].path)
+    fallback, failures = load_config_files(loaded, base=files[0].path, env=environ)
     others = tuple(problem for _, problem in failures if str(problem) != str(error))
     problems = (error, *others, *_config_problems(fallback))
     return fallback, problems, tuple(path for path, _ in failures)
@@ -804,24 +809,34 @@ def _internal_payload(message: str, resolved: ResolvedProfile | None) -> dict[st
     )
 
 
-def _resolve_run_paths(parsed: RunArguments, invocation_cwd: Path) -> RunArguments:
+def _resolve_run_paths(
+    parsed: RunArguments, invocation_cwd: Path, environ: Mapping[str, str]
+) -> RunArguments:
     options = parsed.options
     if options.add_dirs is not None:
         origin = OptionOrigin("--add-dir", "invalid_arguments")
-        paths = tuple(resolve_path(value, invocation_cwd, origin) for value in options.add_dirs)
+        paths = tuple(
+            resolve_path(value, invocation_cwd, origin, environ) for value in options.add_dirs
+        )
         options = replace(options, add_dirs=paths)
     if options.attachments is not None:
         origin = OptionOrigin("--attachment", "invalid_arguments")
-        paths = tuple(resolve_path(value, invocation_cwd, origin) for value in options.attachments)
+        paths = tuple(
+            resolve_path(value, invocation_cwd, origin, environ) for value in options.attachments
+        )
         options = replace(options, attachments=paths)
     if options.instructions_file is not None:
         origin = OptionOrigin("--instructions-file", "invalid_arguments")
-        path = resolve_path(options.instructions_file, invocation_cwd, origin)
+        path = resolve_path(options.instructions_file, invocation_cwd, origin, environ)
         options = replace(options, instructions_file=path)
     if options.schema is not None:
         origin = OptionOrigin("--schema", "invalid_arguments")
-        options = replace(options, schema=resolve_path(options.schema, invocation_cwd, origin))
-    return replace(parsed, options=options)
+        schema = resolve_path(options.schema, invocation_cwd, origin, environ)
+        options = replace(options, schema=schema)
+    cwd = parsed.cwd
+    if cwd is not None:
+        cwd = str(expand_path(cwd, OptionOrigin("--cwd", "invalid_arguments"), environ))
+    return replace(parsed, options=options, cwd=cwd)
 
 
 def _prepare_run_instructions(
@@ -1056,7 +1071,9 @@ def _step_preparer(
     def prepare(
         arguments: tuple[str, ...], text: str | None, *, markers: tuple[str, ...]
     ) -> PreviewParts:
-        parsed = _parsed_run(list(arguments), _StepRun(text, config.local_digest), invocation_cwd)
+        parsed = _parsed_run(
+            list(arguments), _StepRun(text, config.local_digest), invocation_cwd, environ
+        )
         _validate_selected_native_arguments(config, parsed.selector)
         state = _RunState()
         with _without_stdin(), state.resources:
@@ -1239,7 +1256,7 @@ def _run_selected(
 ) -> int:
     try:
         try:
-            parsed = _parsed_run(arguments, step, invocation_cwd)
+            parsed = _parsed_run(arguments, step, invocation_cwd, environ)
         except PratError:
             refused = (
                 None
@@ -1321,8 +1338,10 @@ def _run_selected(
         return error.exit_code
 
 
-def _parsed_run(arguments: list[str], step: _StepRun | None, invocation_cwd: Path) -> RunArguments:
-    return _resolve_run_paths(_with_step(_parse_run(arguments), step), invocation_cwd)
+def _parsed_run(
+    arguments: list[str], step: _StepRun | None, invocation_cwd: Path, environ: Mapping[str, str]
+) -> RunArguments:
+    return _resolve_run_paths(_with_step(_parse_run(arguments), step), invocation_cwd, environ)
 
 
 def _workflow_refusal(

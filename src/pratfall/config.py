@@ -31,8 +31,6 @@ from pratfall.limits import (
 )
 from pratfall.local_trust import (
     digest,
-    expand_home,
-    home_directory,
     is_trusted,
     revoke,
     trust,
@@ -56,7 +54,7 @@ from pratfall.models import (
     Workflow,
     WorkflowStep,
 )
-from pratfall.option_paths import resolve_path
+from pratfall.option_paths import expand_home, home_directory, resolve_path
 from pratfall.prompt_templates import template_parameters, validate_template
 
 DEFAULT_TIMEOUT = 3600.0
@@ -258,11 +256,11 @@ def _arguments(value: object, label: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _paths(value: object, label: str, base: Path | None) -> tuple[str, ...]:
+def _paths(value: object, label: str, base: Path | None, env: Mapping[str, str]) -> tuple[str, ...]:
     paths = tuple(_string(item, label) for item in _arguments(value, label))
     if base is None:
         return paths
-    return tuple(resolve_path(item, base, OptionOrigin(label)) for item in paths)
+    return tuple(resolve_path(item, base, OptionOrigin(label), env) for item in paths)
 
 
 def _env(value: object, label: str) -> tuple[tuple[str, str], ...]:
@@ -299,7 +297,14 @@ def _expanded(value: str, origin: OptionOrigin, environ: Mapping[str, str]) -> s
     return _ENV_REFERENCE.sub(lookup, value)
 
 
-def parse_options(table: dict[str, object], label: str, *, base: Path | None = None) -> Options:
+def parse_options(
+    table: dict[str, object],
+    label: str,
+    *,
+    base: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> Options:
+    home_env = env or {}
     _known_keys(table, OPTION_FIELDS, label)
     if "instructions" in table and "instructions_file" in table:
         raise PratError(f"{label}: instructions and instructions_file cannot be used together")
@@ -310,11 +315,11 @@ def parse_options(table: dict[str, object], label: str, *, base: Path | None = N
     )
     if instructions_file is not None and base is not None:
         instructions_file = resolve_path(
-            instructions_file, base, OptionOrigin(f"{label}.instructions_file")
+            instructions_file, base, OptionOrigin(f"{label}.instructions_file"), home_env
         )
     schema = _string(table["schema"], f"{label}.schema") if "schema" in table else None
     if schema is not None and base is not None:
-        schema = resolve_path(schema, base, OptionOrigin(f"{label}.schema"))
+        schema = resolve_path(schema, base, OptionOrigin(f"{label}.schema"), home_env)
     return Options(
         schema=schema,
         instructions=(
@@ -343,10 +348,10 @@ def parse_options(table: dict[str, object], label: str, *, base: Path | None = N
             _integer(table["max_turns"], f"{label}.max_turns") if "max_turns" in table else None
         ),
         fast=_boolean(table["fast"], f"{label}.fast") if "fast" in table else None,
-        add_dirs=_paths(table["add_dirs"], f"{label}.add_dirs", base)
+        add_dirs=_paths(table["add_dirs"], f"{label}.add_dirs", base, home_env)
         if "add_dirs" in table
         else None,
-        attachments=_paths(table["attachments"], f"{label}.attachments", base)
+        attachments=_paths(table["attachments"], f"{label}.attachments", base, home_env)
         if "attachments" in table
         else None,
         session_id=(
@@ -581,7 +586,9 @@ def _shadowed(table: dict[str, object], kind: str, path: Path) -> dict[str, str]
     }
 
 
-def _profiles(table: dict[str, object], path: Path) -> dict[str, ProfileLayer]:
+def _profiles(
+    table: dict[str, object], path: Path, env: Mapping[str, str]
+) -> dict[str, ProfileLayer]:
     layers: dict[str, ProfileLayer] = {}
     for name, value in table.items():
         label = f"{path}: profiles.{name}"
@@ -606,6 +613,7 @@ def _profiles(table: dict[str, object], path: Path) -> dict[str, ProfileLayer]:
             },
             label,
             base=path.parent,
+            env=env,
         )
         layers[name] = ProfileLayer(
             name=name, agent=agent, options=options, source=path, extends=extends, prompt=prompt
@@ -1048,12 +1056,12 @@ def _read_config(path: Path, *, required: bool) -> bytes | None:
     return contents
 
 
-def _load_file(path: Path, *, required: bool) -> Config:
+def _load_file(path: Path, *, required: bool, env: Mapping[str, str]) -> Config:
     contents = _read_config(path, required=required)
-    return Config(path=path) if contents is None else _parse_file(path, contents)
+    return Config(path=path) if contents is None else _parse_file(path, contents, env)
 
 
-def _parse_file(path: Path, raw: bytes) -> Config:
+def _parse_file(path: Path, raw: bytes, env: Mapping[str, str]) -> Config:
     try:
         contents = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeError as error:
@@ -1075,11 +1083,12 @@ def _parse_file(path: Path, raw: bytes) -> Config:
         _table(table.get("defaults", {}), f"{path}: defaults"),
         f"{path}: defaults",
         base=path.parent,
+        env=env,
     )
     commands, prefixes = _agent_settings(_table(table.get("agents", {}), f"{path}: agents"), path)
     profile_table = _table(table.get("profiles", {}), f"{path}: profiles")
     workflow_table = _table(table.get("workflows", {}), f"{path}: workflows")
-    layers = _profiles(profile_table, path)
+    layers = _profiles(profile_table, path, env)
     templates = _templates(_table(table.get("templates", {}), f"{path}: templates"), path)
     workflows = _workflows(workflow_table, path)
     shadowed = _shadowed(profile_table, "profiles", path) | _shadowed(
@@ -1238,7 +1247,7 @@ def load_config(
     )
     if _same_file(global_path, local_path):
         selected = local_path if explicit is not None else global_path
-        config = _load_file(selected, required=explicit is not None)
+        config = _load_file(selected, required=explicit is not None, env=env)
     else:
         contents = _read_config(local_path, required=explicit is not None)
         if contents is not None and explicit is None:
@@ -1247,9 +1256,11 @@ def load_config(
                 raise UntrustedConfigError(refusal)
             if refusal is not None:
                 contents = None
-        local = Config(path=local_path) if contents is None else _parse_file(local_path, contents)
+        local = (
+            Config(path=local_path) if contents is None else _parse_file(local_path, contents, env)
+        )
         config = replace(
-            _merge_configs(_load_file(global_path, required=False), local),
+            _merge_configs(_load_file(global_path, required=False, env=env), local),
             local_digest=None if contents is None else digest(contents),
             local_source=local_path if contents is not None and explicit is None else None,
         )
@@ -1269,13 +1280,13 @@ def _resolved(config: Config) -> Config:
 
 
 def load_config_files(
-    paths: Iterable[Path], *, base: Path
+    paths: Iterable[Path], *, base: Path, env: Mapping[str, str]
 ) -> tuple[Config, tuple[tuple[Path, PratError], ...]]:
     config = Config(path=base)
     failures: list[tuple[Path, PratError]] = []
     for path in paths:
         try:
-            config = _merge_configs(config, _load_file(path, required=True))
+            config = _merge_configs(config, _load_file(path, required=True, env=env))
         except PratError as error:
             failures.append((path, error))
     return _resolved(config), tuple(failures)
