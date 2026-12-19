@@ -1463,7 +1463,10 @@ def test_bound_parameters_over_the_prompt_limit_fail_the_step(
     assert main(["bound", "--json", "--config", str(config)]) == 2
     assert json_result(capsys)["error"] == {
         "code": "invalid_arguments",
-        "message": "step 'm': input and bound parameters exceed the 4194304 byte limit",
+        "message": (
+            "step 'm': input and bound parameters are 4194305 bytes; the limit is 4 MiB "
+            "(largest step max_prompt in workflow 'bound'); raise max_prompt to send more"
+        ),
     }
 
 
@@ -1482,7 +1485,10 @@ def test_runtime_check_rejects_oversized_step_input(
     result = json_result(capsys)
     assert result["error"] == {
         "code": "invalid_arguments",
-        "message": "step 'm': input and bound parameters exceed the 4194304 byte limit",
+        "message": (
+            "step 'm': input and bound parameters are 4500000 bytes; the limit is 4 MiB "
+            "(largest step max_prompt in workflow 'huge'); raise max_prompt to send more"
+        ),
     }
 
 

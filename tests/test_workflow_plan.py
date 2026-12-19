@@ -19,6 +19,7 @@ from pratfall.limits import (
 from pratfall.models import ResultError, Workflow, WorkflowStep
 from pratfall.workflow_plan import (
     EachItems,
+    InputLimit,
     StepOutcome,
     StepResult,
     each_items,
@@ -646,17 +647,20 @@ def test_prompt_limit_counts_the_as_item() -> None:
     step = fan("fix", "list", as_parameter="file")
     text = "x" * (DEFAULT_MAX_PROMPT - 3)
     outputs = {"list": "a\n"}
-    limit = DEFAULT_MAX_PROMPT
+    limit = InputLimit(DEFAULT_MAX_PROMPT, "4 MiB (origin)")
     assert input_problem(step, "Fix $file", text, outputs, "abc", limit=limit) is None
     assert input_problem(step, "Fix $file", text, outputs, "abcd", limit=limit) == (
-        f"input and bound parameters exceed the {DEFAULT_MAX_PROMPT} byte limit"
+        f"input and bound parameters are {DEFAULT_MAX_PROMPT + 1} bytes; the limit is 4 MiB "
+        "(origin); raise max_prompt to send more"
     )
 
 
 def test_prompt_limit_counts_an_item_without_as_once() -> None:
     item = "x" * DEFAULT_MAX_PROMPT
     assert (
-        input_problem(fan("fix", "list"), None, item, {"list": "a\n"}, item, limit=len(item))
+        input_problem(
+            fan("fix", "list"), None, item, {"list": "a\n"}, item, limit=InputLimit(len(item), "")
+        )
         is None
     )
 

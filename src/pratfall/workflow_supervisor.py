@@ -33,7 +33,6 @@ from pratfall.codes import (
 from pratfall.errors import PratError
 from pratfall.interruption import Handler, handling
 from pratfall.limits import (
-    DEFAULT_MAX_PROMPT,
     STDERR_BYTES,
     TERMINATE_GRACE,
     WORKFLOW_RESULT_BYTES,
@@ -48,6 +47,7 @@ from pratfall.nonblocking import (
 )
 from pratfall.workflow_plan import (
     EachItems,
+    InputLimit,
     StepOutcome,
     StepResult,
     each_items,
@@ -81,9 +81,9 @@ class PreparedWorkflow:
     timeouts: Mapping[str, float]
     base: str | None
     passthrough: tuple[str, ...]
+    prompt_limit: InputLimit
     config_digest: str | None = None
     status_lines: bool = False
-    prompt_limit: int = DEFAULT_MAX_PROMPT
 
 
 class LaunchInput(NamedTuple):
@@ -317,7 +317,9 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
         "status_lines": prepared.status_lines,
     }
     try:
-        process = _spawn(state.launcher, spec, state.cwd, prepared.prompt_limit, state.open_files)
+        process = _spawn(
+            state.launcher, spec, state.cwd, prepared.prompt_limit.size, state.open_files
+        )
     except OSError as error:
         open_files = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
         _record(state, step, item, _spawn_failure(error, state.launcher[0], open_files))

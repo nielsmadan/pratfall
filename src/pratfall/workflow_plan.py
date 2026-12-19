@@ -177,6 +177,11 @@ def instance_arguments(
     return step_arguments(step, prompt, {**values, step.as_parameter: item}, outputs, passthrough)
 
 
+class InputLimit(NamedTuple):
+    size: int
+    text: str
+
+
 def input_problem(
     step: WorkflowStep,
     prompt: str | None,
@@ -184,7 +189,7 @@ def input_problem(
     outputs: Mapping[str, str],
     item: str | None = None,
     *,
-    limit: int | None,
+    limit: InputLimit | None,
 ) -> str | None:
     if prompt is None and text is None:
         return "has no prompt and received no input"
@@ -194,8 +199,14 @@ def input_problem(
     parameter = () if item is None or step.as_parameter is None else (item,)
     bound = tuple(trimmed_output(outputs[source]) for source in step.bind.values())
     values = (text or "", *parameter, *bound)
-    if limit is not None and sum(len(value.encode("utf-8")) for value in values) > limit:
-        return f"input and bound parameters exceed the {limit} byte limit"
+    if limit is None:
+        return None
+    size = sum(len(value.encode("utf-8")) for value in values)
+    if size > limit.size:
+        return (
+            f"input and bound parameters are {size} bytes; the limit is {limit.text}; "
+            "raise max_prompt to send more"
+        )
     return None
 
 

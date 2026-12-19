@@ -39,9 +39,16 @@ from pratfall.errors import PratError
 from pratfall.limits import DEFAULT_MAX_PROMPT
 from pratfall.models import Config, ResolvedProfile, Workflow, WorkflowStep
 from pratfall.notify import encode, notification_for, send, should_notify
-from pratfall.prompt_input import InputInterrupted, PromptLimit, PromptSource, acquire_prompt
+from pratfall.prompt_input import (
+    InputInterrupted,
+    PromptLimit,
+    PromptSource,
+    acquire_prompt,
+    size_text,
+)
 from pratfall.prompt_templates import bind_input
 from pratfall.workflow_plan import (
+    InputLimit,
     cannot_start_result,
     consumes_input,
     early_result,
@@ -176,9 +183,9 @@ def _prepare(
         timeouts=timeouts,
         base=base,
         passthrough=_passthrough(parsed),
+        prompt_limit=InputLimit(limit, f"{size_text(limit)} ({origin})"),
         config_digest=config.local_digest,
         status_lines=_status_lines(progress=parsed.progress),
-        prompt_limit=limit,
     )
 
 
