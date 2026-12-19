@@ -178,7 +178,7 @@ These fail with `invalid_arguments` before stdin is read, naming the template or
 - `--param` when the active prompt has no parameters or no template is active;
 - an empty, whitespace-only, NUL-containing or non-UTF-8 value.
 
-Without parameters, one word after the selector is the prompt, or `-` for stdin, as before.
+Without parameters, one word after the selector is the prompt, or `-` for stdin.
 Unquoted words fail after configuration and selector resolution with a quoted suggestion:
 `prat cc takes one prompt but got 3 words; quote it: prat cc 'explain this code'`. A word beside
 `--prompt` or `--file`, or two of those flags, fails with `provide exactly one prompt source`
@@ -285,9 +285,8 @@ least as many times, and only spaces or tabs afterward. Lines end at LF, CRLF or
 
 The first opening fence governs: if it is never closed, or no opening exists, the entire answer
 is returned unchanged. A complete empty block produces empty output. Body indentation, whitespace
-and line endings are preserved without dedenting. Ordinary text output keeps its existing behavior:
-nonempty output gets a final LF if it lacks one, while empty output writes nothing. JSON `output`
-contains the exact extracted body.
+and line endings are preserved without dedenting. In text output, nonempty output gets a final LF
+if it lacks one; empty output writes nothing. JSON `output` contains the exact extracted body.
 
 Extraction applies to successful and failed runs, including partial answers. It changes only
 `output`; errors, status, accounting, exit codes and native `--trace` remain unchanged. It has no
@@ -631,7 +630,7 @@ input is acquired. Directory contents are read by the native agent; paths are no
 Claude, Codex and Copilot use native `--add-dir`; Gemini and Qwen use `--include-directories`.
 Gemini and Qwen cannot represent commas or trailing whitespace in these paths, so Prat rejects
 those names. See [agent directory semantics](agents.md#extra-directories) for access scope.
-Native directory flags after `--` remain supported when public `add_dirs` is absent or empty;
+Native directory flags after `--` are accepted when public `add_dirs` is absent or empty;
 combining them with a nonempty public list is an error, including Qwen's `--add-dir` alias.
 
 Selected directory paths are canonicalized through the filesystem before native argv is built.
@@ -773,7 +772,7 @@ image-capable model and payload limits remain authoritative; a recognized filena
 not establish valid content. `--dry-run` performs these same local checks without launching an agent;
 only OpenCode's version probe runs.
 
-Native equivalents after `--` remain accepted when the public attachment array is absent or empty.
+Native equivalents after `--` are accepted when the public attachment array is absent or empty.
 An active public list rejects equivalent native options, including Codex `-i` and OpenCode/Kilo `-f`.
 
 ## Request schema output
