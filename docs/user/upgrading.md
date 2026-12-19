@@ -76,6 +76,9 @@ exit 2, where it used to fail at launch with exit 1. `prat list agents --json` r
 for 'gemini' is too long for the system (E2BIG)` instead of `cannot start executable 'gemini':
 [Errno 7] Argument list too long: 'gemini'`; the exit code stays 1.
 
+Antigravity's `output` now drops trailing line breaks, as text adapters do, so `PRAT_OK\n` reads
+`PRAT_OK`.
+
 ## Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`

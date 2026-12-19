@@ -19,10 +19,11 @@ The native changelog introduces stdin stream mode in 1.1.15. The locally recorde
 that interface and is not live evidence for it. The documented mode consumes prompts until stdin
 closes and returns one result per prompt. Pratfall writes one `user` event, closes stdin, requires
 an `init` followed by exactly one terminal `result`, and enforces its configured outer deadline.
-Only the terminal response is returned; step text, tools, and subagent metadata are omitted. Its
-cumulative single-turn usage maps input, cache-read, output, and thinking counts directly. `SUCCESS`
-completes; failure states remain provider failures and `WAITING` or `RUNNING` cannot serve as
-terminal evidence. Native stdin-stream timeout semantics remain unverified.
+Only the terminal response is returned, with trailing CR/LF removed; step text, tools, and
+subagent metadata are omitted. Its cumulative single-turn usage maps input, cache-read, output,
+and thinking counts directly. `SUCCESS` completes; failure states remain provider failures and
+`WAITING` or `RUNNING` cannot serve as terminal evidence. Native stdin-stream timeout semantics
+remain unverified.
 
 ## Session id (verified 2026-09-20)
 
