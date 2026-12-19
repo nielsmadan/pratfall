@@ -337,8 +337,8 @@ result was already written, Prat reports the failure only on stderr to keep stdo
 
 ## Previews and management commands
 
-`--dry-run --json` returns a preview containing `dry_run`, resolved identity, argv, cwd, timeout
-(`0.0` when it is off), `max_prompt` (the prompt limit that applies, in bytes), the stdin byte
+`--dry-run --json` returns a preview containing `dry_run`, `agent`, `profile`, `model`, `fast` (null
+when the agent decides), `argv`, `cwd`, `timeout` (`0.0` when it is off), `max_prompt` (the prompt limit that applies, in bytes), the stdin byte
 count `stdin_bytes`, and `prompt`, the composed prompt the agent receives whether it goes through
 stdin or an argument, rather than a run status. Fixed adapter environment
 overrides, such as Kilo's `KILO_NO_DAEMON`, appear in `env` with their values. Variables that may
