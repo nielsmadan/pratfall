@@ -310,6 +310,7 @@ def test_a_command_line_too_long_for_the_system_is_named(
     )
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
 def test_an_unsearchable_working_directory_is_named_instead_of_the_executable(
     tmp_path: Path,
 ) -> None:

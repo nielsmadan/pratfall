@@ -550,6 +550,7 @@ def appear_as_another_user(monkeypatch: pytest.MonkeyPatch) -> str:
     return me
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root creates root-owned files, which are trusted")
 def test_a_pratfile_owned_by_another_user_is_refused_even_when_trusted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -565,6 +566,7 @@ def test_a_pratfile_owned_by_another_user_is_refused_even_when_trusted(
     assert load_config(cwd=tmp_path, env=os.environ, skip_untrusted=True).sources == ()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root creates root-owned files, which are trusted")
 def test_a_pratfile_symlink_owned_by_another_user_is_refused_when_its_target_is_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -623,6 +625,7 @@ def test_trust_refuses_a_folder_other_users_can_write_to(tmp_path: Path, mode: i
     assert list_trusted_directories(os.environ) == ()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root creates root-owned files, which are trusted")
 def test_trust_refuses_a_folder_owned_by_another_user(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

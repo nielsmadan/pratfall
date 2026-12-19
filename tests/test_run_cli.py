@@ -1242,6 +1242,7 @@ def test_invalid_named_file_is_rejected_without_launching(
     assert not marker.exists()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads files without read permission")
 def test_unreadable_prompt_file_is_normalized(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

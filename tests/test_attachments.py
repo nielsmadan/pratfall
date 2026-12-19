@@ -197,7 +197,21 @@ def test_unsupported_attachments_fail_without_resource_or_input_reads(
 
 
 @pytest.mark.parametrize(
-    "case", ["missing", "directory", "fifo", "unreadable", "multiple", "comma", "canonical-comma"]
+    "case",
+    [
+        "missing",
+        "directory",
+        "fifo",
+        pytest.param(
+            "unreadable",
+            marks=pytest.mark.skipif(
+                os.geteuid() == 0, reason="root reads files without read permission"
+            ),
+        ),
+        "multiple",
+        "comma",
+        "canonical-comma",
+    ],
 )
 def test_invalid_attachment_fails_before_input(
     case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

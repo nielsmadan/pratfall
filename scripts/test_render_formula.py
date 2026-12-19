@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,7 @@ TEMPLATE = (
 ).read_text()
 
 
+@pytest.mark.skipif(shutil.which("ruby") is None, reason="ruby is not installed")
 def test_formula_renders_release_source_with_pinned_build_resources(tmp_path: Path) -> None:
     sha256 = "a" * 64
     formula = render("1.2.3", sha256, TEMPLATE)
