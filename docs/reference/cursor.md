@@ -27,6 +27,13 @@ The documented single-JSON success object carries `session_id` beside `result` a
 `duration_ms`. Pratfall reports it as `native_session_id` when it is a string and ignores any other
 shape, matching how the rest of that envelope is read. Cursor accepts no requested session id.
 
+## Workspace trust (observed 2026-12-20)
+
+Headless Cursor refuses a directory it does not yet trust and exits with "Workspace Trust
+Required". Pratfall adds no trust bypass. Pass native `--trust` after `--`
+(`prat cursor PROMPT -- --trust`) or in `native_args`; a live run in a fresh directory was refused
+without the flag and ran with it.
+
 ## Sources
 
 - [Parameters](https://cursor.com/docs/cli/reference/parameters)

@@ -42,6 +42,34 @@ resolved to 2.0.32.
 1.x and an effort-capable 2.x model were not rerun. `prat doctor --versions` keeps its three-second
 probe, which timed out for OpenCode in the audit above; runs use a 15-second probe.
 
+## Smoke runs, 2026-12-20
+
+Each run used the [repeatable example](#repeatable-example) prompt with cheap models:
+`prat --timeout 180 --json --cwd SCRATCH --config smoke.toml AGENT [--model MODEL] PROMPT`, stdin
+closed. Runs first went through an agent sandbox; those blocked by the sandbox or by sandbox
+credentials were repeated in the user's own terminal, and the table gives the final outcome.
+
+| Agent | Model | Result | Notes |
+| --- | --- | --- | --- |
+| Claude | haiku | Pass: success, `PRAT_OK` | Inside the sandbox it failed with `Not logged in`, reported as `native_exit` with the message and session id |
+| Codex | gpt-5.6-luna, effort low | Pass: success, `PRAT_OK`, usage | A prompt placed after `--` was rejected as a positional native argument (exit 2), as intended |
+| OpenCode | opencode-go/hy4-flash | Pass: success, `PRAT_OK`, usage, cost 0 | |
+| Droid | default | Pass: success, `PRAT_OK`, session id | No usage or cost; Droid's JSON reports none |
+| Pi | openrouter/tencent/hy4-flash | Pass: success, `PRAT_OK`, cost 0.0009 USD | The default gateway key was over its budget: `provider_error` with the 402 text, native exit 0 |
+| Devin | gpt-5.6-luna | Pass: success, `PRAT_OK` | Needed native `--respect-workspace-trust=false` in the fresh directory ([Devin](devin.md)); the default model's exhausted quota was reported as `native_exit` with Devin's message |
+| Antigravity | default | Pass: success, `PRAT_OK\n` | Output kept a trailing newline; the other passes had none |
+| Cursor | auto | Refused: "Workspace Trust Required" | Ran with `-- --trust` ([Cursor](cursor.md)) |
+| Qwen | default | Not run: "No auth type is selected" | Qwen was not set up |
+| Goose | default | Not run | The version-manager shim had no Goose version selected |
+
+Through OpenRouter (`provider = "openrouter"`):
+
+| Agent | Model | Result |
+| --- | --- | --- |
+| Claude | anthropic/claude-haiku-5.5 | Pass: success, `PRAT_OK`, usage; native `total_cost_usd` 0.0004131 |
+| Claude | deepseek/deepseek-v4.1-flash | Pass: `PRAT_OK`; native `total_cost_usd` 0.110 for a one-line reply, from Claude Code's own price table ([Claude](claude.md#openrouter-provider-recorded-2026-11-21)) |
+| Codex | openai/gpt-6.2-sol, effort low | Pass: success, `PRAT_OK`, usage |
+
 ## Repeatable example
 
 Use a disposable empty directory and a bounded prompt after completing the native agent's setup:

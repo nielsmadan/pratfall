@@ -13,7 +13,9 @@ not inferred; OS argv-size limits apply. Print/prompt/file/output/export, model,
 continue/resume, cloud/remote/executor and administrative controls are reserved or rejected;
 config, workspace-trust and refusal-fallback flags pass as native arguments. No generic effort, fast or budget controls are verified. Version probing uses `--version`.
 
-Print requires an already trusted workspace and existing native authentication. The
+Print requires an already trusted workspace and existing native authentication. A live run on
+2026-12-20 in an untrusted directory was refused without native `--respect-workspace-trust=false`
+and passed with it; pass that flag in its `=false` form after `--` or in `native_args`. The
 [permission reference](https://docs.devin.ai/cli/reference/permissions) describes configurable
 tool approvals, but does not establish every print-mode approval outcome. Pratfall retains the
 native behavior and makes no stronger claim. It captures bounded native stdout, removing only

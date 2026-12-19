@@ -129,5 +129,7 @@ OpenRouter's [Claude Code guide](https://openrouter.ai/docs/guides/guides/claude
 (fetched 2026-11-21) describes ("Provide your OpenRouter API key as
 `ANTHROPIC_AUTH_TOKEN`", "Explicitly blank out `ANTHROPIC_API_KEY`"); the guide also says the setup
 is "only guaranteed to work with the Anthropic first-party provider". `--model` passes the
-OpenRouter id unchanged. `cost_usd` is null for these runs until a live run shows what
-`total_cost_usd` means there. Not live-verified; the live check is pending.
+OpenRouter id unchanged. Live runs on 2026-12-20 with `anthropic/claude-haiku-5.5` and
+`deepseek/deepseek-v4.1-flash` passed. Claude Code computes `total_cost_usd` from its own price
+table, not from OpenRouter's bill: it reported 0.11 USD for a one-line DeepSeek Flash reply. So
+Pratfall reports `cost_usd` as null for every Claude Code run with a provider set, by design.
