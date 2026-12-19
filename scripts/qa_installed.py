@@ -4735,7 +4735,7 @@ def _exercise_w_control_rejections(prat: Path, root: Path) -> dict[str, object]:
             assert "does not support" in message
     fragments = {
         "schema-extract": "--extract cannot be combined with --schema",
-        "invalid-schema": "duplicate object key",
+        "invalid-schema": "duplicate key 'type'",
         "invalid-instructions": "cannot open instructions file",
         "invalid-directory": "not a directory",
         "invalid-attachment": "not a regular attachment file",

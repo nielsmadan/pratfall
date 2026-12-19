@@ -23,6 +23,10 @@ class ConsumerFailure(Exception):
         self.decoded = decoded
 
 
+class RejectedJson(ValueError):
+    pass
+
+
 class ByteConsumer(Protocol):
     def feed(self, data: bytes) -> Activity | None: ...
 
@@ -238,6 +242,9 @@ class JsonlConsumer:
             ) from error
         except json.JSONDecodeError as error:
             self.malformed(f"invalid {self._name} JSONL on line {self._line_number}: {error.msg}")
+            return None
+        except RejectedJson as error:
+            self.malformed(f"invalid {self._name} JSONL on line {self._line_number}: {error}")
             return None
         except (ValueError, RecursionError):
             self.malformed(

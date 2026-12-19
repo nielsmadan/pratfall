@@ -388,18 +388,28 @@ def test_codex_schema_replacement_refunds_and_charges_both_representations() -> 
 
 
 @pytest.mark.parametrize(
-    "record",
+    ("record", "reason"),
     [
-        '{"type":"item.completed","item":{"id":"x","type":"agent_message","text":"null","text":"0"}}',
-        '{"type":"future","payload":NaN}',
-        '{"type":"future","payload":' + "[" * 66 + "0" + "]" * 66 + "}",
+        (
+            '{"type":"item.completed","item":{"id":"x","type":"agent_message","text":"null","text":"0"}}',
+            "duplicate key 'text'",
+        ),
+        ('{"type":"future","payload":NaN}', "NaN is not allowed"),
+        ('{"type":"future","payload":-Infinity}', "-Infinity is not allowed"),
+        (
+            '{"type":"future","payload":' + "[" * 66 + "0" + "]" * 66 + "}",
+            "numeric value is too large or nesting is excessive",
+        ),
+        (
+            '{"type":"future","payload":' + "1" * 129 + "}",
+            "numeric value is too large or nesting is excessive",
+        ),
     ],
 )
-def test_codex_schema_strict_event_json(record: str) -> None:
+def test_codex_schema_strict_event_json(record: str, reason: str) -> None:
     decoded = codex.decode_schema(record + "\n" + codex_stream(schema_message("null"), _COMPLETED))
     assert decoded.error == ResultError(
-        "protocol_error",
-        "invalid Codex JSONL on line 1: numeric value is too large or nesting is excessive",
+        "protocol_error", f"invalid Codex JSONL on line 1: {reason}"
     )
 
 

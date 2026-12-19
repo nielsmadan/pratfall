@@ -70,9 +70,9 @@ def test_schema_accepts_input_at_exactly_the_limits(tmp_path: Path, data: bytes)
 @pytest.mark.parametrize(
     "data, message",
     [
-        (b'{"type":"object","type":"array"}', "duplicate"),
-        (b'{"enum":[NaN]}', "nonfinite"),
-        (b'{"enum":[Infinity]}', "nonfinite"),
+        (b'{"type":"object","type":"array"}', "duplicate key 'type'"),
+        (b'{"enum":[NaN]}', "NaN is not allowed"),
+        (b'{"enum":[Infinity]}', "Infinity is not allowed"),
         (b'{"enum":[1e999]}', "nonfinite"),
         (b'{"enum":[' + b"1" * 129 + b"]}", "numeric"),
         (b'{"enum":[0.' + b"1" * 128 + b"]}", "numeric"),

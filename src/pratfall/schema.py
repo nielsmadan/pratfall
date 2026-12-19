@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal, cast
 
-from pratfall.consumer import ConsumerFailure, Retention
+from pratfall.consumer import ConsumerFailure, RejectedJson, Retention
 from pratfall.errors import PratError
 from pratfall.limits import JSON_DEPTH, NUMERIC_BYTES, SCHEMA_BYTES
 from pratfall.models import JsonValue, OptionOrigin, PreparedSchema, ResultError
@@ -68,7 +68,7 @@ def _object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
     result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("JSON contains a duplicate object key")
+            raise RejectedJson(f"duplicate key {key!r}")
         result[key] = value
     return result
 
@@ -89,7 +89,7 @@ def _numeric_width(value: str, limit: int) -> None:
 
 
 def _constant(value: str) -> JsonValue:
-    raise ValueError(f"JSON contains a nonfinite number: {value}")
+    raise RejectedJson(f"{value} is not allowed")
 
 
 @contextmanager
