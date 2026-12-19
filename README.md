@@ -94,25 +94,18 @@ version` equals `prat --version`. Any help form takes `--json` for the page as o
 | --- | --- |
 | `--model MODEL` | Select a native model. |
 | `--effort EFFORT` | Set reasoning effort. |
-| `--fast` / `--no-fast` | Override fast mode for Claude, Codex or Amp. |
 | `--timeout SECONDS` | Set the execution deadline; default: 3600 seconds; `none` or `0` turns it off. |
 | `--cwd PATH` | Choose the agent's working directory. |
 | `-f PATH` / `--file PATH` | Read a prompt from a UTF-8 file; `-` reads stdin. |
 | `-t NAME` / `--template NAME` | Apply a named prompt template. |
 | `--param NAME=VALUE` | Fill a prompt parameter; repeat for several. |
-| `-e` / `--edit` | Edit the complete prompt in `VISUAL`, `EDITOR`, or `vi`. |
 | `--context PATH` | Prepend a context file, or `-` for stdin; repeat to include several. |
-| `-x` / `--extract` | Return the body of the first fenced code block. |
-| `--schema PATH` | Request native JSON Schema output. |
 | `--json` | Return one JSON result with output, status, and available usage. |
-| `--attachment PATH` | Attach a native image or file. |
-| `--add-dir PATH` | Add a native workspace directory. |
-| `--instructions TEXT` / `--instructions-file PATH` | Append native instructions. |
-| `--session-id ID` | Set the native session id. |
 | `--progress` | Show live activity on stderr. |
-| `--trace` | Copy captured native stdout to stderr. |
-| `--notify` / `--no-notify` | Show or suppress the completion notification for this run. |
 | `--dry-run` | Preview the resolved invocation without launching the agent. |
+
+Every run option is in `prat --help` and the
+[running guide](docs/user/running.md#set-options-and-limits).
 
 Budgets are available through `--max-budget-usd` and `--max-turns` where the agent supports
 them. Support for each setting varies by agent, and unsupported settings are

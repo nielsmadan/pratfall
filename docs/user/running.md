@@ -507,8 +507,8 @@ is not `interrupted`, stderr is a terminal, and the run took at least `notify_af
 failure to write it is silent and never changes output or the exit code.
 
 Disable it with `--no-notify` for one run, or `notify = false` in `[defaults]` of the global
-config, a `.pratfile`, or a profile. When `--notify` and `--no-notify` are both given, the last
-one wins.
+config, a `.pratfile`, or a profile; `--notify` turns it back on for one run. When `--notify` and
+`--no-notify` are both given, the last one wins.
 
 `notify_method` and `notify_after` are config-only settings, resolved with the same
 CLI → profile → local defaults → global defaults precedence as other options:
