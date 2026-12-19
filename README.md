@@ -71,7 +71,7 @@ Names of four letters or fewer, such as `kiro`, `qwen` and `amp`, need no alias.
 shows your profiles, workflows and templates, and which of the 24 agents are installed; `prat
 AGENT --help` shows the settings an agent supports, and
 [agents and limitations](docs/user/agents.md) has the details. See
-[profile migration](docs/user/profiles.md#upgrade-existing-profiles).
+[upgrading](docs/user/upgrading.md) for what changed in each release.
 
 ## Same flags everywhere
 

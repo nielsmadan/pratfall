@@ -11,3 +11,4 @@ workflows. Choose a guide for the details:
 | Pass a prompt, set limits, or inspect a run | [Running prompts](running.md) |
 | Chain agents, fan out in parallel, and merge results | [Workflows](workflows.md) |
 | Read JSON results, usage, and errors | [JSON output](json.md) |
+| Check what changed before upgrading | [Upgrading](upgrading.md) |

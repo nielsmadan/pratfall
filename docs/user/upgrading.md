@@ -1,0 +1,207 @@
+# Upgrading
+
+Read the notes for each release after the one you are upgrading from.
+
+- [Upgrading to 1.5.0](#upgrading-to-150)
+- [Upgrading to 1.4.0](#upgrading-to-140)
+- [Upgrading to 1.3.0](#upgrading-to-130)
+- [Upgrading to 1.2.0](#upgrading-to-120)
+- [Upgrading to 1.1.0](#upgrading-to-110)
+- [Upgrading to 0.9.1](#upgrading-to-091)
+- [Upgrading to 0.9.0](#upgrading-to-090)
+
+Built-in agent names, aliases and management commands win over profile and workflow names. When an
+upgrade adds a built-in named like one of your profiles or workflows, Prat drops only that entry,
+with one warning per invocation, and everything else keeps working. Using the name fails with the
+same text rather than running the built-in agent with your prompt: `prat NAME`, `prat help NAME`, a
+workflow step whose `profile` is NAME, and a profile that `extends` it. A management command of that
+name runs as usual. `prat config validate` reports every collision and exits 2. Rename the entry
+and update commands that use it.
+
+## Upgrading to 1.5.0
+
+An agent that dies from a signal while Prat was not interrupted, such as one the kernel kills for
+running out of memory, now reports `status: "error"` instead of `"interrupted"`; the error code
+stays `native_signal` and the exit code stays `128 + signal`. `interrupted` now always means Prat
+itself was stopped, and such a run now sends the completion notification as a failure. Every run
+result, and the result of every workflow step that ran, gains `native_signal`, the signal's name
+(`"SIGKILL"`) or null, and `native_exit_code` is null instead of a negative number when a signal
+ended the agent, including one Prat stopped on a timeout or interruption. The message reads
+`Claude Code died from SIGKILL (signal 9)`. Scripts that read a negative `native_exit_code` or
+`interrupted` as an agent crash should read `native_signal`, or `error.code` `native_signal`.
+
+`prat doctor` now checks the config as `prat config validate` does and reports the problems it
+finds instead of refusing to run. It prints a `Config` section, an `Agents` section and a last line
+`no problems found`, `1 problem found` or `N problems found`, and exits 2 for a config problem and 127 when no
+agent is installed, where it used to exit 0. A script that runs `prat doctor && …` now stops on a
+broken setup. Its JSON renames each agent's `available` to `installed`, adds `files`, `problems`
+and `notes` in the `config validate --json` shape, and adds `status`, `exit_code` and `error` when
+there is a problem. Read `.agents[].installed` instead of `.agents[].available`.
+
+A `.pratfile` owned by another user is no longer loaded, even in a trusted directory, and `prat
+trust` now refuses a directory that another user owns or that other users can write to. On a
+shared machine, a run that relied on such a file now fails with the owner's name; review the file
+and pass it with `--config PATH`, or copy it to a folder you own. A directory trusted before this
+release stays in the trust store.
+
+## Upgrading to 1.4.0
+
+`prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`
+lines with a note for a file that is not loaded, instead of printing the global path alone. Its
+JSON replaces the `path` key with `files`, an array of records; read `.files[0].path` for the
+global path.
+
+`attachment_types` values are now tokens shared across agents: Copilot reports `document` instead
+of `native document`, and Pi reports `text` instead of `text file`, in `prat list agents --json`,
+`prat help AGENT --json` and the `prat help` supported line. Compare against `image`, `document`,
+`text` and `file`.
+
+`prat config validate --json` now prints one shape whether it passes or fails: `valid`, `files`,
+`problems` and `notes`, with `status`, `exit_code` and `error` added on failure. `files` holds the
+`config path --json` records and replaces the removed `path`, `sources` and `exists` keys: read
+`[.files[] | select(.loaded) | .path]` for the loaded files. A malformed value or an untrusted
+`.pratfile` is now one record in `problems` instead of a bare error object.
+
+The default prompt limit for agents that read the prompt from stdin falls from 8 MiB to 4 MiB, and
+template definitions lose their separate 1 MiB limit. A larger prompt now fails with `prompt is N
+bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more`. Set `max_prompt = "8m"` in
+`[defaults]` or a profile to keep the old limit. `prat help AGENT` shows `max_prompt` in a settings
+table instead of `prompt_limit` in its first line, which now names `argument_prompt_limit=1 MiB`
+for agents that take the prompt as an argument.
+
+`--dry-run` now checks that the agent's executable is found, on the `PATH` the run would use, and
+fails as the run would: `executable 'gemini' was not found`, exit 127 (126 for a file that cannot be
+executed). A script that dry-runs an agent that is not installed to see its command now needs a
+stand-in executable on `PATH`, or a `command` set in `[agents.NAME]`. A workflow checks every step
+the same way, for real runs and `--dry-run`, and fails before its first launch with one `workflow
+'NAME' cannot start: step 'STEP': MESSAGE` line per failing step. Problems that stopped a workflow
+before any step launched, such as a step whose profile `env` names an unset variable, now return the
+workflow JSON result with every step `skipped` and a `problems` list, not the plain run shape, and
+are reported for every failing step instead of the first.
+
+A workflow's `--dry-run` text now follows each step line with that step's own dry-run block
+(`command:`, `cwd:`, `prompt:` and the rest), indented, with a blank line between steps; a script
+that reads the step lines should take only the lines that are not indented. Its JSON steps gain
+`invocation`, the step's single-run dry-run object.
+
+## Upgrading to 1.3.0
+
+One `prat list` command replaces the four listing commands: `prat agents`, `prat profiles`,
+`prat templates` and `prat workflows` are now `prat list agents`, `prat list profiles`, `prat list
+templates` and `prat list workflows`. With `--json` each prints the same key and records as before,
+with new fields added: `extends` and `source` on profiles, `installed` on agents. The text listing
+is now an aligned table. `agents`, `profiles`, `templates` and `workflows` are no longer reserved,
+so they are legal profile and workflow names again; `list` is now reserved, so rename a
+`[profiles.list]` or `[workflows.list]` and update invocations that select it.
+
+A separate value that starts with a dash is now refused rather than taken as the value: `--model
+-name` and `--add-dir -dir` fail with `--model requires a value; '-name' is not a value; write
+--model=-name if it is`. Write `--model=-name` and `--add-dir=-dir`. A lone `-` is still a value.
+
+Piped stdin beside an explicit prompt is no longer read: `git diff | prat cc "review"` no longer
+reads the diff; write `git diff | prat cc --context - "review"`. The diff now arrives under a
+`# Context: stdin` header. `--context -` now means stdin, so write `--context ./-` for a file named
+`-`. A workflow given text, `--prompt` or `--file` no longer reads stdin either. A template run
+with no explicit prompt still takes stdin as `$input`, so `git diff | prat cc -t review` is
+unchanged.
+
+`--max-ai-credits` and the `max_ai_credits` setting are removed; only Copilot supported them. A
+config file that still sets `max_ai_credits` fails as an unknown field naming the file and key.
+Pass Copilot's own flag instead: `native_args = ["--max-ai-credits=50"]` in a Copilot profile, or
+`prat copilot "…" -- --max-ai-credits=50`.
+
+Copilot no longer takes `--session-id` or `session_id`: an id matching an earlier Copilot session
+resumed that conversation instead of starting a new one. A Copilot run, profile or `[defaults]`
+that sets it now fails with `--session-id: Copilot does not support a session id` (or the config
+file and key). Copilot still reports `native_session_id`. Claude Code and Grok keep the setting.
+
+The default `timeout` rises from 600 to 3600 seconds, so ordinary long agent tasks are no longer
+cut off at ten minutes. Set `timeout = 600` in `[defaults]` to keep the old deadline. `timeout =
+"none"` (or `0`, or `--timeout none`) now turns the deadline off; a workflow applies it to every
+step and drops the step backstop too.
+
+Arguments after `--` are now appended to the profile's `native_args` instead of replacing them,
+so `prat reviewer "…" -- --strict-mcp-config` keeps a Claude profile's `--disallowedTools=Bash`.
+A native flag that a profile sets can no longer be dropped from the command line; select another
+profile instead.
+
+`--tools`, `--disabled-tools` and the `tools` and `disabled_tools` settings are removed: tool names
+differ on every agent, so each list only renamed one agent's own flag. A config that still sets
+`tools` or `disabled_tools` fails as an unknown field naming the file and key, and the run flags
+fail as unrecognized arguments. Move each list into the agent's own flag in `native_args`: Claude
+`native_args = ["--tools=Read,Grep", "--disallowedTools=Bash"]`, Pi `["--tools", "read,grep"]`,
+Droid `["--only-tools=Read,Grep"]`, Qwen `["--core-tools=ReadFileTool"]`, Vibe
+`["--enabled-tools=read*"]`. `prat list agents --json` no longer reports the `tools`,
+`disabled_tools`, `tools_empty`, `tools_scope` and `disabled_tools_scope` capabilities. See
+[native tool flags](running.md#limit-tools-with-native-arguments).
+
+`--native-agent` and the `native_agent` setting are removed: agent names belong to each native CLI.
+A config that still sets `native_agent` fails as an unknown field naming the file and key, and
+`--native-agent` fails as an unrecognized argument. Use `native_args = ["--agent=NAME"]` in the
+profile, or `prat cc "…" -- --agent=NAME`. Vibe's native `--agent` is no longer refused, and
+`prat list agents --json` no longer reports the `native_agent` capability.
+
+A collision reports `FILE: profiles.NAME is shadowed by the built-in agent 'NAME'; rename it`,
+naming `the alias 'NAME' of the built-in agent 'AGENT'` or `the command 'NAME'` instead where that
+applies, and `workflows.NAME` for a workflow. Templates have their own names and never collide.
+
+## Upgrading to 1.2.0
+
+`prat trust` is now a management command, so `trust` is a reserved name: rename a
+`[profiles.trust]` or `[workflows.trust]`, for example to `[profiles.my-trust]`.
+
+`.pratfile` discovery now searches parent directories. In a subdirectory below an untrusted
+`.pratfile`, Prat used to run with the global config only; it now refuses until you review that
+file and run `prat trust` on its directory. A `.pratfile` in a parent directory also now applies to
+every subdirectory that has none of its own.
+
+In `--dry-run --json` previews, `schema_transport` is now the token `inline` or `file`, replacing
+`inline JSON` and `temporary prepared file`. Update scripts that compare it; the text preview keeps
+the readable wording.
+
+A native exit status of 2, 124, 126, 127 or 128 and above now makes Prat exit 1, so those codes
+keep only their [Prat meaning](json.md#errors-and-partial-results). Other native statuses still
+pass through. Scripts that branched on such a native status should read `native_exit_code` from
+`--json` output instead.
+
+Two run flags were renamed to match their config keys, with no old spellings kept: `--attach` is
+now `--attachment` (key `attachments`) and `--disable-tools` is now `--disabled-tools` (key
+`disabled_tools`). Update scripts and aliases that pass the old flags, which now fail as
+unrecognized arguments. Native arguments after `--` are not affected.
+
+The new built-ins reserve `goose` and `kilo`. Rename colliding profiles, for example
+`[profiles.goose]` to `[profiles.my-goose]`, keeping its agent and settings.
+
+OpenHands and iFlow have been removed: delete or retarget any `[agents.openhands]`,
+`[agents.iflow]`, or profiles selecting `openhands`/`oh`/`iflow`/`if`. The `kimi` selector now
+requires Kimi Code 2.1.1+, not the retired Python package; remove legacy native flags such as
+`--thinking`, `--plan`, and `--final-message-only`. Run `prat config validate` before use.
+
+`workflows` is also reserved, for the command that lists [workflows](workflows.md). Rename an
+existing `[profiles.workflows]` and update invocations that select it. A profile and a workflow
+cannot share a name.
+
+## Upgrading to 1.1.0
+
+`completion` is also reserved, for the shell completion command. Rename an existing
+`[profiles.completion]` and update invocations that select it before upgrading.
+
+## Upgrading to 0.9.1
+
+`templates` is also reserved. Rename an existing `[profiles.templates]` and update invocations
+that select it before upgrading.
+
+## Upgrading to 0.9.0
+
+Agents with names of four letters or fewer now use their full names. Update commands and profile
+`agent` fields that use these former aliases:
+
+| Former alias | Use instead |
+| --- | --- |
+| `ki` | `kiro` |
+| `wp` | `warp` |
+| `qw` | `qwen` |
+| `km` | `kimi` |
+| `mv` | `vibe` |
+
+The former aliases are available as custom profile names.
