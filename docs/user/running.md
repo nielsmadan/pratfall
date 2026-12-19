@@ -396,16 +396,16 @@ cwd: /home/u/repo
 timeout: 3600s
 max_prompt: 4 MiB (built-in default)
 fast: native
-stdin: 40 bytes
+stdin: 37 bytes
 prompt:
-Review this change:
+Review for bugs:
 
 diff --git a/x b/x
 ```
 
 Add `--json` for a machine-readable preview: `prompt` holds the composed prompt the agent receives,
 for every agent, beside `stdin_bytes` and `max_prompt`
-(`{"argv": [...], "max_prompt": 4194304, "stdin_bytes": 40, "prompt": "Review this change:\n\n…"}`). When an adapter overrides child environment
+(`{"argv": [...], "max_prompt": 4194304, "stdin_bytes": 37, "prompt": "Review for bugs:\n\n…"}`). When an adapter overrides child environment
 variables, JSON includes an `env` object containing only those overrides; the text preview shows
 an equivalent `env NAME=VALUE command` invocation. Inherited environment values are not printed.
 Variables from a profile's [`env`](profiles.md#set-environment-variables) appear by name only: an
