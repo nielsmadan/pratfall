@@ -48,16 +48,9 @@ the [agent references](reference/overview.md).
   command selects that name, while `config validate` and `doctor` report every entry. Command
   paths, profile fields, and inherited defaults retain their defining file's location. Aliases
   of the global file load once through the selected local path, preserving that path's command
-  base. The CLI selects one diagnostics writer per invocation and sends a note
-  that a local profile, workflow or template replaces a global one through it, only on runs that
-  use that name, before reading the prompt or launching an agent.
-- [option_paths.py](../src/pratfall/option_paths.py) resolves auxiliary directory paths from their
-  defining config file or invocation directory without filesystem inspection or lexical `..`
-  normalization. Dispatch canonicalizes and checks selected directory targets before native
-  validation and prompt acquisition, preserving symlink/`..` traversal even with native lexical
-  path normalization. Adapter
-  validation owns native delimiter restrictions and marks option-specific errors so diagnostics
-  retain the winning setting's provenance.
+  base. The CLI selects one diagnostics writer per invocation and sends a warning (a note in
+  `config validate`) that a local profile, workflow or template replaces a global one through it,
+  only on runs that use that name, before reading the prompt or launching an agent.
 - [instructions.py](../src/pratfall/instructions.py) validates instruction text and reads only the
   selected winning instruction file through the bounded regular-file reader in `prompt_input`.
   Config keeps immutable declarative text/path options and grouped provenance; dispatch prepares
@@ -99,8 +92,12 @@ the [agent references](reference/overview.md).
   Cleanup removes the entire temporary directory, including atomic-save sidecars, and terminates
   owned descendants even after a successful edit. Keeping the editor in the current session lets
   it use the controlling terminal; the native runner's new-session strategy cannot be reused here.
-- [option_paths.py](../src/pratfall/option_paths.py) resolves declarative path origins without
-  filesystem reads, then prepares selected directories and attachments as canonical targets.
+- [option_paths.py](../src/pratfall/option_paths.py) resolves declarative path origins from their
+  defining config file or invocation directory without filesystem reads or lexical `..`
+  normalization. Dispatch then prepares selected directories and attachments as canonical targets
+  before native validation and prompt acquisition, preserving symlink/`..` traversal even with
+  native lexical path normalization. Adapter validation owns native delimiter restrictions and
+  marks option-specific errors so diagnostics retain the winning setting's provenance.
   Attachments use a regular-file stat, nonblocking open, descriptor type check and a one-byte read.
   Binary payloads remain native-read files, without copying or applying the UTF-8 prompt limit.
   They may change after preparation; only instruction files are read into immutable prompt data.
@@ -136,7 +133,8 @@ the [agent references](reference/overview.md).
 - [`normalize`](../src/pratfall/output.py) selects status and exit code while retaining decoded
   output and accounting. The requested model remains distinct from models reported by the agent.
   [codes.py](../src/pratfall/codes.py) owns the public `Code` vocabulary and the fixed code-to-exit
-  mapping; interruption, native signal and native exit stay computed in `normalize`.
+  mapping. codes.py also maps a native exit status and names signals; `normalize` chooses among
+  interruption, timeout, signal and native exit.
   Extraction changes only `NormalizedResult.output` after normalization and before serialization;
   failed runs retain their status, exit code, accounting and raw trace. Success and validation
   payload constructors keep separate field lists to preserve their emitted key order; update both
@@ -157,7 +155,8 @@ module's stated import allowances, absolute internal imports, and the stdlib-onl
 The allow-lists cover every module and import edge; a new module or dependency needs an explicit
 entry even if it points down the layer order. Keep [models.py](../src/pratfall/models.py) a data-only
 kernel, with presentation wording and behavior in the CLI.
-Invocation builders preserve argv execution and inherited native authentication and permissions.
+Invocation builders preserve argv execution and inherited native authentication and permissions,
+except where a profile sets `provider` or `env`.
 Native-agent stdin contains explicit bytes, including an empty input when appropriate; it never
 inherits the terminal.
 
@@ -211,7 +210,10 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   passes the soft limit it started with in `PRAT_STEP_OPEN_FILES`; the child removes it and
   restores that limit first, so the agent inherits it. The child moves the spec off fd 0, points
   fd 0 and `sys.stdin` at nothing, runs the ordinary run path with the step's input as its base
-  prompt, and writes its usual `--json` result to stdout. Arguments start with the selector,
+  prompt, and writes its usual `--json` result to stdout. A step child's result also carries
+  `error.summary`, the closing-line text the parent prints for a failed step. It is private:
+  `public_payload` in workflow_plan.py strips it from every step record and from the workflow
+  result. Any new JSON emitter must go through `public_payload`. Arguments start with the selector,
   then `--json` and `--no-notify`, then the parent's `--config`, `--cwd`, `--timeout`, `--progress`
   and `--trace` when set, then one `--param NAME=VALUE` per parameter.
 - **`-P`.** The launcher runs the interpreter with `-P` so the invocation directory, which is also
@@ -222,7 +224,8 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   `exit_code`, `output`, `duration_ms`, `usage`, `cost_usd`, `error`), null usage and cost, and the
   matching error code. A hung child is torn down after its timeout plus two termination graces and
   a fixed slack, as `timeout`. The parent relays child stderr line by line with a `[STEP] ` prefix
-  through a nonblocking sink, capping each line at 64 KiB.
+  (`[STEP ITEM] ` for an `each` instance) through a nonblocking sink, splitting a line longer than
+  64 KiB into prefixed pieces.
 - **Signals and teardown.** The parent handles SIGINT, SIGTERM and SIGHUP, forwards each to every
   running child's process group once (SIGHUP as SIGTERM), starts no further step, and reports
   `interrupted` with `128 + signal`. A signal inherited as ignored stays ignored, so `nohup` keeps
@@ -297,7 +300,7 @@ encoded structured representation and independently retained output string in on
 retention slot; replacing a value refunds both. Claude also charges usage, models, cost and errors.
 `JsonValue` represents recursive JSON in decoded and normalized results. An internal presence flag
 separates missing output from JSON null and is removed before JSON emission. All run/error
-envelopes gain nullable `structured_output`, while `output` stays a string and schema version is 1.
+envelopes carry nullable `structured_output`, while `output` stays a string and schema version is 1.
 
 ## Completion and accounting
 
@@ -438,8 +441,9 @@ run: (a) output format, streaming or verbosity that changes what Pratfall parses
 transport and input files; (c) interactive or TUI, background, remote and server modes; (d)
 session, resume and fork flags, and flags that move the session store; (e) help and version; (f)
 flags a public option sets, including the working directory behind `--cwd`. Flags that persist
-native settings, select a config file or profile, change permissions or retry are the user's
-choice, as when they type the agent's command, and pass. Native CLIs change faster than an allowlist can follow, so unknown flags pass rather
+native settings, select a config file or profile (unless it also moves the session store (d)),
+change permissions or retry are the user's choice, as when they type the agent's command, and pass.
+Native CLIs change faster than an allowlist can follow, so unknown flags pass rather
 than wait for a release. Pratfall still controls arity without knowing the flag: it never treats the next word as an
 unknown flag's value, and a bare word that is not a known flag's value is rejected, since the
 agent could read it as prompt text. Where a native parser could take a token Pratfall owns as a
@@ -497,14 +501,16 @@ conformance matrices check their membership against the adapter registry, so add
 requires a matching conformance case or an explicit text-only classification.
 
 [Installed-package checks](release.md#check-installed-packages-locally) exercise the wheel's shared
-Q/E scenarios and both wheel and sdist adapter and W01–W07 workflow scenarios. The workflow
-checks include exact composition and preview bytes, extracted success/failure answers with retained
+Q/E scenarios and both wheel and sdist adapter, W01–W07 prompt/control scenarios and F01–F02
+workflow scenarios. The prompt/control checks include exact composition and preview bytes,
+extracted success/failure answers with retained
 accounting and raw traces, and piped input/output alongside a controlling-terminal fake editor.
 Terminal restoration and temporary-file removal are observed before emergency cleanup, for both an
 accepted edit and an empty rejected edit. W04–W07 cover combined public controls, four-layer
 configuration, native schema protocols and early rejection with stdin held open. Schema snapshot
 bytes, permissions and lifetime are observed inside the native fake; removal is checked after
-the entrypoint returns. Independent expected argv covers all nine agents with public control support.
+the entrypoint returns. Independent expected argv covers eight of the ten agents with public
+control support; Kilo and Pi attachments are covered by source tests only.
 E13/E14 remain `Not run` in the installed
 report because adversarial framing and stderr transport are covered by source tests. Per-agent
 tests supply the full malformed-output and retained-state matrices;
@@ -527,3 +533,9 @@ keeping native argument validation and invocation construction separate. Kilo se
 invocation's `KILO_NO_DAEMON=1` through immutable `Invocation.env` overrides merged into the
 child environment by the runner, preventing implicit daemon attachment. The configured executable
 remains the directly spawned command, preserving startup-error classification.
+
+An adapter that needs a credential writes `${NAME}` placeholders into `Invocation.env` and lists
+those names in `private_env`. It never writes the value. Dispatch expands them after build, after
+`_check_provider_key`, and appends the profile's `env`. A name the adapter already sets is a
+conflict error. Previews show only `private_env` names. Shared provider helpers live in
+[adapters/providers.py](../src/pratfall/adapters/providers.py).
