@@ -13,7 +13,9 @@ exists but is unnecessary for final-only output. Native exits: 0 success, 1 API/
 no settings were read or changed to work around it.
 
 Prat uses the documented `--prompt=VALUE` form so leading dashes stay prompt data. The final JSON
-object is completion evidence; an `error` object is a provider failure even if native exit is zero.
+object is completion evidence; an `error` object is a provider failure even if native exit is zero,
+except that an error whose `type` contains `timeout` is reported as `timeout` (exit 124). Any
+`response` text is kept as partial output.
 Usage sums `stats.models[*].tokens` once per model: `input` is fresh input, `cached` is cache-read
 input, `candidates` is output, and `thoughts` is reasoning output. Per-role token views repeat these
 counts and are ignored. An empty model map reports nullable usage. The prompt travels in argv, so
