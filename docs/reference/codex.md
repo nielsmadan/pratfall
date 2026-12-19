@@ -109,11 +109,12 @@ inference was run. Native schema dialect and model support remain authoritative.
 ## Configuration overrides (verified 2026-09-19)
 
 `codex exec --help` declares `-c, --config <key=value>`, documents dotted paths for nested values,
-and parses the value portion as TOML, falling back to a literal string. Prat sets three of those
-keys itself: `developer_instructions` for `--instructions`, `model_reasoning_effort` for
-`--effort`, and `service_tier` for `--fast`. It also owns `model`, which it sets through native
-`--model`; that key is reserved while `--model` is active, without asserting which native source
-would win.
+and parses the value portion as TOML, falling back to a literal string. Prat sets these keys
+itself: `developer_instructions` (`--instructions`), `model_reasoning_effort` (`--effort`),
+`service_tier` (`--fast`), and `model_provider` with `model_providers.openrouter.*`
+(`--provider`, see [OpenRouter provider](#openrouter-provider-recorded-2026-11-21)). It also owns
+`model`, which it sets through native `--model`; that key is reserved while `--model` is active,
+without asserting which native source would win.
 
 Prat therefore accepts `-c` / `--config` and reserves individual keys instead of the option. An
 override is rejected when its key, or a dotted descendant of it, is one Prat sets for an active
