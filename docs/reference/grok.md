@@ -48,7 +48,7 @@ as "Use a specific UUID for a new session", distinct from `--resume [<ID>]` ("Re
 by ID") and `--fork-session` ("When resuming, fork into a new session ID"). Prat therefore
 grants the `session_id` capability and forwards it as `--session-id ID`, matching the
 two-token form this adapter uses for `--model`. Native `--session-id`, its `-s` alias and
-`--fork-session` stay reserved against an active public value.
+`--fork-session` are always reserved.
 
 ## Sources
 
