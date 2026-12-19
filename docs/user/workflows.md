@@ -74,9 +74,9 @@ defaults to `true`. A step takes:
 | `overflow` | With `each`: `"error"` (the default) fails the step when there are more than `max_items` items; `"truncate"` runs the first `max_items` and drops the rest. |
 
 A workflow name follows the profile rules: letters, digits, underscores or hyphens. It cannot equal
-a profile name, a built-in agent name or alias, or a management command, including `workflows`.
-A local workflow replaces a global one of the same name. Running it prints one warning on stderr,
-as for profiles, also when a step uses a replaced profile.
+a profile name, a built-in agent name or alias, or a management command, such as `list`.
+A local workflow replaces a global one of the same name. Running it prints a warning on stderr for
+the replaced workflow and for each replaced profile its steps use, as for profiles.
 A step table that is malformed (a bad or duplicate step name, an `after` that names no earlier
 step, a missing `profile`, an unknown key, a value out of range, or an `each` option without
 `each`) fails every command, like any malformed config. A problem that depends on other
@@ -100,9 +100,9 @@ previous step, a workflow without `after` keys is a chain.
 A step's input is the output of its `after` steps. It is the step's base prompt, so it fills
 `$input` in the profile's prompt, or follows the prompt after two newlines when there is none, as
 for [templates](running.md#apply-a-template). A root step without `input = "none"` takes the workflow's
-own input, which is `--file`, `--prompt` or redirected stdin on the `prat` command line. A
-workflow in which no step takes that input rejects it with "takes no input", naming what was given:
-`workflow 'NAME' takes no input; got --prompt`.
+own input, which is a quoted prompt after the name (when the workflow has no parameters),
+`--prompt`, `--file` or redirected stdin. A workflow in which no step takes that input rejects it
+with "takes no input", naming what was given: `workflow 'NAME' takes no input; got --prompt`.
 
 ## Join and bind outputs
 
@@ -126,7 +126,7 @@ receives no input and has no prompt fails with `invalid_arguments` before it lau
 
 `bind` passes an ancestor's output as a named parameter instead of as input. Bound parameters are
 removed from the workflow's own parameters, and the bound step is left out of the step's joined
-input. A bound output with trailing newlines removed fills the parameter literally. Binding to an
+input. A bound output with one trailing newline removed fills the parameter literally. Binding to an
 empty output fails the step with `invalid_arguments`, as does an input plus bound values over the
 largest `max_prompt` among the workflow's steps. Each step then checks its own agent's [prompt limit](running.md#supply-a-prompt) at launch,
 so a step on an agent that takes the prompt as an argument fails above 1 MiB and a step whose
@@ -177,7 +177,7 @@ after it that has no other input is handled as for any empty upstream output.
 Items are counted after empty and `null` ones are dropped. `max_items` sets how many the step may
 run, 4096 at most and by default. With `overflow = "error"`, the default, a longer list fails the
 `each` step with `invalid_arguments` before any instance launches: `output of step 'SOURCE' has N
-items, more than the M item limit.`
+items, more than the M item limit`.
 
 With `overflow = "truncate"`, the first `max_items` items run and the rest are dropped. Prat writes
 one line to stderr when it cuts the list:
@@ -319,7 +319,7 @@ terminate themselves.
 Text mode writes the combined output of the final steps, the steps no other step comes after, to
 stdout, joined as above when there are several. If that joined output exceeds 64 MiB, the
 workflow fails with `stdout_limit_exceeded` and the error `final output: joined output exceeds the
-67108864 byte limit.` On failure stdout is empty and one line goes to stderr:
+67108864 byte limit`. On failure stdout is empty and one line goes to stderr:
 
 ```text
 prat: workflow 'write' failed at step 'critique': Codex exited with status 3 after 2.4s
@@ -343,10 +343,10 @@ for the fields. Usage and cost are the sums of the steps that report them.
 
 `--dry-run` resolves parameters and prints, for each step, a line with its profile, `after`, input
 mode, bindings and the parameters it receives, followed by the block that `prat PROFILE --dry-run`
-would print for that step: `command:`, `cwd:`, `timeout:`, `max_prompt:`, `fast:`, `stdin:` and,
-for an agent that reads stdin, `prompt:` with the prompt text. The block is indented two spaces
-and the prompt four, with a blank line between steps. No agent is launched; an OpenCode
-step still runs `opencode --version`, as a single dry run does.
+would print for that step: `command:`, `env:` and `schema:` when they apply, `cwd:`, `timeout:`,
+`max_prompt:`, `fast:`, `stdin:` and, for an agent that reads stdin, `prompt:` with the prompt text.
+The block is indented two spaces and the prompt four, with a blank line between steps. No agent is
+launched; an OpenCode step still runs `opencode --version`, as a single dry run does.
 
 Output that does not exist yet appears as a marker: `<output of STEP>` for an upstream step's
 output, including a `bind` value, and `<item of STEP>` for an `each` item. A step that comes after
@@ -433,8 +433,8 @@ message says where the setting belongs:
   `--max-budget-usd`, `--max-turns`, `--schema`, `--instructions`, `--instructions-file`,
   `--add-dir`, `--attachment`, `-t`/`--template`, or `--`) belongs in the step profiles: `--model
   is not supported for workflows; set model in the step profiles (prat help NAME lists them)`. The
-  key is the profile key: `add_dirs` for `--add-dir`, `prompt` for `-t`, `native_args` for `--`. When
-  the workflow came from `--config PATH`, the help command includes it.
+  key is the profile key: `add_dirs` for `--add-dir`, `prompt` for `-t`, `native_args` for `--`. With
+  `--config PATH`, the help command includes it.
 - `--context` reads `pass the material as the workflow's input with -f`. To add material to the
   input, concatenate it and read stdin: `cat notes.md - | prat review -f -`.
 - `-e`/`--edit` reads `write the input to a file and pass it with -f`.
