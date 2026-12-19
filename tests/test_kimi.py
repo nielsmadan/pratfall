@@ -91,6 +91,19 @@ def test_kimi_code_handles_metadata_tools_goals_and_final_answer() -> None:
         assert result.usage is None
 
 
+@pytest.mark.parametrize(("session", "expected"), [(" ", None), ("", None), ("s-1", "s-1")])
+def test_kimi_code_reports_only_a_nonblank_session_id(session: str, expected: str | None) -> None:
+    decoded = kimi.decode(
+        stream(
+            {"role": "assistant", "content": "answer"},
+            {"role": "meta", "type": "session.resume_hint", "session_id": session},
+        )
+    )
+    assert decoded.output == "answer"
+    assert decoded.session_id == expected
+    assert decoded.error is None
+
+
 def test_kimi_code_empty_stream_is_success() -> None:
     assert kimi.decode("") == DecodedOutput()
 

@@ -212,6 +212,13 @@ def test_droid_provider_failure_outranks_optional_metadata() -> None:
     assert decoded.error is not None and decoded.error.code == "provider_error"
 
 
+@pytest.mark.parametrize(("session", "expected"), [(" ", None), ("", None), ("s-1", "s-1")])
+def test_droid_reports_only_a_nonblank_session_id(session: str, expected: str | None) -> None:
+    decoded = droid.decode(json.dumps(result(session_id=session)))
+    assert decoded.output == "answer"
+    assert decoded.session_id == expected
+
+
 @pytest.mark.parametrize("native_exit", [0, 17])
 def test_droid_runner_preserves_structured_failure(
     tmp_path: Path,

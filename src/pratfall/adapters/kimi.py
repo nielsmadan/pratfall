@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from pratfall.adapters.native_args import Flag, validate_flags
+from pratfall.adapters.whole_json import session_text
 from pratfall.consumer import DEFAULT_CONSUMER_LIMITS, ConsumerLimits, JsonlConsumer, decode_with
 from pratfall.models import Activity, DecodedOutput, Invocation, ResolvedProfile
 
@@ -109,7 +110,7 @@ class _Consumer(JsonlConsumer):
             session = event.get("session_id")
             if not isinstance(session, str):
                 self.malformed("Kimi Code session id is malformed")
-            else:
+            elif session_text(session) is not None:
                 self.retain.text("session", session)
                 self._session = session
         elif kind == "turn.step.retrying":

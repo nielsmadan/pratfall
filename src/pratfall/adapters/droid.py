@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from pratfall.adapters.native_args import Flag, validate_flags
-from pratfall.adapters.whole_json import document_error, encoding_error, parse
+from pratfall.adapters.whole_json import document_error, encoding_error, parse, session_text
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError
 
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
@@ -79,10 +79,9 @@ def decode(stdout: str) -> DecodedOutput:
     except UnicodeEncodeError:
         output = ""
         output_error = encoding_error()
-    session = value.get("session_id")
     return DecodedOutput(
         output=output,
-        session_id=session if isinstance(session, str) else None,
+        session_id=session_text(value.get("session_id")),
         error=_completion(value) or output_error or document_error(value, "Droid"),
     )
 
