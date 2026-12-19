@@ -29,6 +29,19 @@ def test_cursor_builds_explicit_agent_command_and_protected_prompt(prompt: bytes
     assert invocation.stdin == b""
 
 
+@pytest.mark.parametrize(
+    ("model", "warnings"),
+    [
+        ("m", ("Cursor saves the model from --model as its default for later sessions",)),
+        (None, ()),
+    ],
+)
+def test_cursor_warns_only_when_prat_passes_a_model(
+    model: str | None, warnings: tuple[str, ...]
+) -> None:
+    assert cursor.warnings(resolved("cursor", Options(model=model))) == warnings
+
+
 def test_cursor_decodes_documented_single_json_success() -> None:
     decoded = cursor.decode(
         json.dumps(

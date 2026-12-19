@@ -263,6 +263,15 @@ Droid uses `exec --output-format json` with plain stdin.
 - **Output:** Pratfall requires a successful native result object. Usage, observed models and USD
   cost stay unknown.
 
+### Cursor
+
+Cursor saves the model from its `--model` flag as its default for later sessions, so a run that
+sets a model through `--model`, a profile or `[defaults]` changes the model a plain `agent` opens
+on. Each such run prints `prat: warning: Cursor saves the model from --model as its default for
+later sessions` on stderr once, also with `--dry-run` and `--json`, and so does each workflow step
+that runs Cursor with a model; stdout is unchanged. Leave the model unset to keep Cursor's saved
+default. See the [Cursor reference](../reference/cursor.md).
+
 ### Kimi Code
 
 Support targets `@moonshot-ai/kimi-code` 2.1.1+, executable `kimi`; the retired Python `kimi-cli`

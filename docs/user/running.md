@@ -322,7 +322,7 @@ object, with each setting's origin and whether the selector's agent supports eac
 
 | Control | Flags and behavior |
 | --- | --- |
-| Model and effort | `--model`, `--effort`; support depends on the agent. |
+| Model and effort | `--model`, `--effort`; support depends on the agent. [Cursor](agents.md#cursor) saves the model as its default for later sessions, and Pratfall warns on stderr when a run sets one. |
 | Provider | `--provider openrouter` routes the run through OpenRouter on Claude Code, Codex, OpenCode, Kilo, Pi, OpenClaw, Goose and Hermes; other agents refuse it. See [providers](agents.md#providers). |
 | Fast mode | `--fast` or `--no-fast` for Claude, Codex and Amp. Omitting both preserves native settings; when both are given, the last one wins. |
 | Execution deadline | `--timeout SECONDS`; defaults to 3600 seconds. `--timeout none` or `--timeout 0` runs with no deadline (as with `timeout(1)`); the preview then shows `timeout: none`, and JSON `"timeout": 0.0`. Negative numbers, `inf` and `nan` are rejected. |

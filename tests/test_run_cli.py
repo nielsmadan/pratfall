@@ -4,6 +4,7 @@ import json
 import os
 import re
 import selectors
+import shlex
 import signal
 import stat
 import subprocess
@@ -559,6 +560,72 @@ def test_kiro_fake_cli_dispatches_model_override(
         "--",
         "prompt",
     ]
+
+
+CURSOR_MODEL_WARNING = (
+    "prat: warning: Cursor saves the model from --model as its default for later sessions\n"
+)
+
+
+def cursor_preview(tmp_path: Path, *model: str) -> str:
+    command = [sys.executable, str(tmp_path / "cursor_fake.py"), "--print", "--output-format"]
+    command += ["json", *model, "agent", "--", "hi"]
+    return (
+        f"command: {shlex.join(command)}\ncwd: {Path.cwd()}\ntimeout: 3600s\n"
+        "max_prompt: 1 MiB (Cursor takes the prompt as an argument)\nfast: native\n"
+        "stdin: 0 bytes\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "settings"),
+    [
+        (["cursor", "--model", "m"], ""),
+        (["pinned"], '\n[profiles.pinned]\nagent="cursor"\nmodel="m"\n'),
+        (["cursor"], '\n[defaults]\nmodel="m"\n'),
+    ],
+)
+def test_cursor_model_from_any_prat_source_warns_once_beside_an_unchanged_preview(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], arguments: list[str], settings: str
+) -> None:
+    config = write_agent(tmp_path, "cursor", NEW_ADAPTER_FIXTURES["cursor"])
+    config.write_text(config.read_text(encoding="utf-8") + settings, encoding="utf-8")
+    assert main([*arguments, "hi", "--config", str(config), "--dry-run"]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == cursor_preview(tmp_path, "--model", "m")
+    assert captured.err == CURSOR_MODEL_WARNING
+
+
+def test_cursor_run_without_a_prat_model_prints_no_warning(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "cursor", NEW_ADAPTER_FIXTURES["cursor"])
+    assert main(["cursor", "hi", "--config", str(config), "--dry-run"]) == 0
+    captured = capfd.readouterr()
+    assert (captured.out, captured.err) == (cursor_preview(tmp_path), "")
+
+
+def test_cursor_native_model_flag_is_refused_without_the_model_warning(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "cursor", NEW_ADAPTER_FIXTURES["cursor"])
+    assert main(["cursor", "hi", "--config", str(config), "--dry-run", "--", "--model", "m"]) == 2
+    assert capfd.readouterr().err == (
+        "prat: arguments after --: Cursor native argument '--model': this option is controlled "
+        "by prat; use a trusted executable wrapper for unsupported native arguments\n"
+    )
+
+
+@pytest.mark.parametrize("flags", [["--dry-run"], []])
+def test_cursor_model_warning_leaves_json_stdout_one_document(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    config = write_agent(tmp_path, "cursor", NEW_ADAPTER_FIXTURES["cursor"])
+    arguments = ["cursor", "hi", "--model", "m", "--config", str(config), "--json", *flags]
+    assert main(arguments) == 0
+    captured = capfd.readouterr()
+    assert json.loads(captured.out)["model"] == "m"
+    assert captured.err == CURSOR_MODEL_WARNING
 
 
 def test_copilot_profile_transmits_optional_variadic_native_arguments(

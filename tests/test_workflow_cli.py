@@ -906,6 +906,30 @@ def test_child_stderr_is_relayed_with_step_prefix(
     assert "[b] prat: launching Claude Code\n" in captured.err
 
 
+CURSOR_FAKE = """import json, sys
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "done"}))
+"""
+
+
+def test_a_cursor_step_with_a_model_warns_once_under_its_step_prefix(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "cursor", CURSOR_FAKE)
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[profiles.pinned]\nagent="cursor"\nmodel="m"\n'
+        + '[profiles.plain]\nagent="cursor"\n'
+        + '[workflows.pair]\nsteps = [{name="a", profile="pinned"}, {name="b", profile="plain"}]\n',
+        encoding="utf-8",
+    )
+    assert main(["pair", "hi", "--config", str(config)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == "done\n"
+    assert captured.err == (
+        "[a] prat: warning: Cursor saves the model from --model as its default for later sessions\n"
+    )
+
+
 def test_piped_workflow_stderr_relays_only_native_lines(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:

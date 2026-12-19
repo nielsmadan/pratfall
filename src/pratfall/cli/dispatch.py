@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
+from pratfall.adapters.cursor import warnings as cursor_warnings
 from pratfall.adapters.providers import KEY_AGENTS, OPENROUTER_KEY, UNVERIFIED_COST_AGENTS
 from pratfall.adapters.registry import ADAPTER_VARIANTS, ADAPTERS, Adapter
 from pratfall.catalog import MANAGEMENT_COMMANDS
@@ -679,6 +680,10 @@ def _run_warnings(config: Config, parsed: RunArguments) -> Config:
     )
 
 
+def _agent_warnings(resolved: ResolvedProfile) -> tuple[str, ...]:
+    return cursor_warnings(resolved) if resolved.agent.name == "cursor" else ()
+
+
 def _print_notes(notes: tuple[str, ...], *, json_mode: bool) -> None:
     if not json_mode:
         for note in notes:
@@ -1298,6 +1303,9 @@ def _run_selected(
                     return run_workflow(arguments, parsed, setup, state.stdout)
             built = _build_run(parsed, config, invocation_cwd, environ, state)
             prepared, invocation = built.prepared, built.invocation
+            _config_warnings(
+                replace(config, warnings=_agent_warnings(prepared.resolved)), diagnostics
+            )
             if parsed.dry_run:
                 _preview(
                     prepared.resolved,

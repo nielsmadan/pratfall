@@ -79,6 +79,12 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     return Invocation(tuple(argv), b"")
 
 
+def warnings(resolved: ResolvedProfile) -> tuple[str, ...]:
+    if resolved.options.model is None:
+        return ()
+    return ("Cursor saves the model from --model as its default for later sessions",)
+
+
 def validate(resolved: ResolvedProfile) -> None:
     validate_flags("Cursor", resolved.options.native_args or (), _ALLOWED, _RESERVED)
 

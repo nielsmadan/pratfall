@@ -63,6 +63,11 @@ such as `duplicate key 'x'` or `NaN is not allowed`. Scripts that match the old
 `error.code`, which is unchanged. A number too large for a float, such as `1e400`, still reads
 `JSON contains a nonfinite number`.
 
+A Cursor run that sets a model through `--model`, a profile or `[defaults]` now prints `prat:
+warning: Cursor saves the model from --model as its default for later sessions` on stderr, also
+with `--dry-run` and `--json`; stdout and exit codes are unchanged. A script that expects an empty
+stderr from such a run should allow this line. See [Cursor](agents.md#cursor).
+
 ## Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`
