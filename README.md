@@ -70,9 +70,8 @@ Choose an agent by name or short alias:
 Names of four letters or fewer, such as `kiro`, `qwen` and `amp`, need no alias. `prat list`
 shows your profiles, workflows and templates, and which of the 24 agents are installed; `prat
 AGENT --help` shows the settings an agent supports, and
-[agents and limitations](docs/user/agents.md) has the details. Goose and Kilo are supported; `kimi` targets Kimi Code. Unmaintained OpenHands and
-iFlow are removed. See [profile migration](docs/user/profiles.md#upgrade-existing-profiles) and the
-[installation/test queue](docs/reference/live-verification.md).
+[agents and limitations](docs/user/agents.md) has the details. See
+[profile migration](docs/user/profiles.md#upgrade-existing-profiles).
 
 ## Same flags everywhere
 
