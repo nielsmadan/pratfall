@@ -243,10 +243,9 @@ the error `item 'LABEL': MESSAGE`, and the workflow error reads `step 'NAME': it
 MESSAGE`. Items that never started are listed with `status: "skipped"`.
 
 An `each` step that is cut short by another step's failure, with none of its own instances failed,
-is reported `skipped`, not as a failure. If an instance of the `each` step was running when the
-workflow was interrupted, the step is reported `interrupted`. Otherwise it is reported `skipped`:
-with its item entries when its items were already computed, or as never started,
-`{"step": NAME, "status": "skipped", "items": []}`, when it had not begun.
+is skipped, not failed. If an instance of the `each` step was running when the workflow was
+interrupted, the step is interrupted; otherwise it is skipped. See
+[workflow results](json.md#workflow-results) for how each case is reported.
 
 ## Fill parameters
 
@@ -286,12 +285,11 @@ prat: workflow 'audit' cannot start: step 'summarize': executable 'gemini' was n
 
 The exit code is the first problem's: 127 for a missing executable, 126 for one that cannot be
 executed, 2 for a usage or config problem. With `--json`, every step is `skipped` and `problems`
-lists each failing step as `{"step", "code", "message"}`; see [workflow
-results](json.md#workflow-results). A step whose prompt holds a marker (upstream output, a
-`bind` value or an `each` item) is size-checked in advance with each marker counted as zero bytes,
-since the real text is not known yet: a prompt template that alone exceeds the step's limit cannot
-start, and its own run checks the real prompt at launch. Agent login is not checked in advance
-either.
+lists each failing step; see [workflow results](json.md#workflow-results). A step whose prompt
+holds a marker (upstream output, a `bind` value or an `each` item) is size-checked in advance with
+each marker counted as zero bytes, since the real text is not known yet: a prompt template that
+alone exceeds the step's limit cannot start, and its own run checks the real prompt at launch.
+Agent login is not checked in advance either.
 A step whose executable disappears after the check still fails when it launches.
 
 The first failed step stops new launches. Steps already running finish normally, and steps that
