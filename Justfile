@@ -24,6 +24,7 @@ doctor:
     need uv "install: https://docs.astral.sh/uv/getting-started/installation/"
     need just "install: https://github.com/casey/just#installation"
     need lefthook "install: brew install lefthook"
+    need curtains "install: brew install nielsmadan/tap/curtaincall"
     if [ -f "$(git rev-parse --git-path hooks/pre-commit)" ]; then
         printf '  ok       git hooks\n'
     else
