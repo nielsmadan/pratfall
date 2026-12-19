@@ -70,7 +70,8 @@ The [v2.25.2 parser](https://github.com/mistralai/mistral-vibe/blob/v2.25.2/vibe
 defines `--agent NAME` with built-ins `ask`, `plan`, `accept-edits`, `smart-approve`,
 `auto-approve`, and custom definitions under `~/.vibe/agents/NAME.toml`. Its programmatic help
 states: “Tool approval follows the selected --agent (or 'default_agent' config)”.
-Native `--agent` passes as a one-value native argument and Vibe resolves the name.
+Native `--agent` passes as a one-value native argument and Vibe resolves the name. The value can
+follow as the next word, as in `prat vibe "plan this change" -- --agent plan`.
 
 Selecting `auto-approve` can automatically approve tools, so the chosen agent changes native
 permission behavior; Prat injects no `--auto-approve`, `--yolo`, or other approval flags. Prat

@@ -104,7 +104,8 @@ The [headless guide](https://code.claude.com/docs/en/headless#get-structured-out
 structured output is in the `structured_output` field. Prat maps `--schema PATH` to inline
 `--json-schema JSON` alongside its existing `--output-format json`. It validates and reads only
 the selected source before acquiring input. Native-only `--json-schema` remains compatible;
-an active public schema rejects the native duplicate.
+an active public schema rejects the native duplicate. Because the schema travels inline in argv,
+the operating system's argument-size limit may be reached before the 1 MiB schema file limit.
 
 The [SDK error contract](https://code.claude.com/docs/en/agent-sdk/structured-outputs#error-handling)
 says of success without structured output: “Treat that case as a failure as well.” Prat requires
