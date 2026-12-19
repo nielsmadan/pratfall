@@ -701,11 +701,11 @@ emitting a result reports nothing — and that is exactly when a transcript is w
 requested id is echoed in `native_session_id` on those runs, so the path stays derivable. When
 both exist the reported value wins, since it is what the agent actually used.
 
-Claude, Copilot and Grok accept a requested id; Codex and Cursor report one without accepting
-any. Both sides are declared per agent by `prat list agents --json` as `session_id` and
-`reports_session_id`. Which agents support which, and why some similarly named native flags are
-excluded, is in [session ids](agents.md#session-ids). Claude's native `--name`, accepted as a
-passthrough, is a separate thing: a human label for the resume picker, not the id.
+Both sides are declared per agent by `prat list agents --json` as `session_id` and
+`reports_session_id`. Which agents accept a requested id, which report one, and why some similarly
+named native flags are excluded, is in [session ids](agents.md#session-ids). Claude's native
+`--name`, accepted as a passthrough, is a separate thing: a human label for the resume picker, not
+the id.
 
 Native `--session-id` stays reserved and conflicts with the public flag. Unsupported public
 selection fails before prompt input or editor startup.
