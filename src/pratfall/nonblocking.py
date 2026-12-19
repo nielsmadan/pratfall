@@ -3,8 +3,14 @@ import os
 import select
 import time
 
+POST_RUN_WAIT = 1.0
+TRUNCATION_NOTE_WAIT = 0.25
+TRUNCATION_NOTE = b"prat: stderr output truncated; the reader did not keep up\n"
 
-def write_nonblocking(descriptor: int, data: bytes, deadline: float | None = None) -> int:
+
+def write_nonblocking(
+    descriptor: int, data: bytes | bytearray, deadline: float | None = None
+) -> int:
     offset = 0
     while offset < len(data):
         try:

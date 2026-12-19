@@ -149,7 +149,9 @@ def test_signal_to_a_vanished_child_group_is_not_counted(monkeypatch: pytest.Mon
         process.wait()
 
 
-def test_relay_drops_output_under_backpressure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_relay_holds_output_under_backpressure_until_the_final_flush(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     read_end, write_end = os.pipe()
     os.set_blocking(write_end, False)
     with suppress(BlockingIOError):
@@ -159,12 +161,18 @@ def test_relay_drops_output_under_backpressure(monkeypatch: pytest.MonkeyPatch) 
     with os.fdopen(write_end, "w") as stream, os.fdopen(read_end, "rb") as reader:
         monkeypatch.setattr(sys, "stderr", stream)
         relay = supervisor_module._Relay()
-        relay.write(b"dropped\n")
+        relay.write(b"held\n")
         assert relay.failed is False
         assert os.get_blocking(write_end) is True
+        os.set_blocking(read_end, False)
+        with suppress(BlockingIOError):
+            while reader.read(65536):
+                pass
+        os.set_blocking(read_end, True)
+        relay.finish()
         monkeypatch.undo()
         stream.close()
-        assert set(reader.read()) == {ord("x")}
+        assert reader.read() == b"held\n"
 
 
 def test_relay_marks_failure_on_broken_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -179,38 +187,102 @@ def test_relay_marks_failure_on_broken_stderr(monkeypatch: pytest.MonkeyPatch) -
     assert relay.failed is True
 
 
-def test_relay_ends_a_partially_written_line(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[bytes] = []
+def scripted_writes(
+    monkeypatch: pytest.MonkeyPatch, amounts: list[int]
+) -> list[tuple[bytes, bool]]:
+    writes: list[tuple[bytes, bool]] = []
 
-    def short_write(_descriptor: int, data: bytes) -> int:
-        calls.append(data)
-        if len(calls) == 1:
-            return 3
-        if len(calls) == 2:
-            raise BlockingIOError
-        return len(data)
+    def write(_descriptor: int, data: bytes | bytearray, deadline: float | None = None) -> int:
+        amount = amounts.pop(0) if amounts else len(data)
+        writes.append((bytes(data[:amount]), deadline is not None))
+        return amount
 
-    with monkeypatch.context() as patch:
-        patch.setattr(os, "write", short_write)
-        supervisor_module._write_available(2, b"abcdef\n")
-    assert calls == [b"abcdef\n", b"def\n", b"\n"]
+    monkeypatch.setattr(supervisor_module, "write_nonblocking", write)
+    return writes
 
 
-def test_relay_adds_no_newline_when_a_short_write_ends_on_a_line(
+def test_relay_final_flush_ends_a_cut_line_before_the_truncation_note(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[bytes] = []
+    writes = scripted_writes(monkeypatch, [3, 0])
+    relay = supervisor_module._Relay()
+    relay.write(b"abcdef\n")
+    relay.finish()
+    assert writes == [
+        (b"abc", False),
+        (b"", True),
+        (b"\nprat: stderr output truncated; the reader did not keep up\n", True),
+    ]
 
-    def short_write(_descriptor: int, data: bytes) -> int:
-        calls.append(data)
-        if len(calls) == 1:
-            return 4
-        raise BlockingIOError
 
-    with monkeypatch.context() as patch:
-        patch.setattr(os, "write", short_write)
-        supervisor_module._write_available(2, b"abc\ndef\n")
-    assert calls == [b"abc\ndef\n", b"def\n"]
+def test_relay_final_flush_adds_no_newline_when_the_cut_ends_on_a_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writes = scripted_writes(monkeypatch, [4, 0])
+    relay = supervisor_module._Relay()
+    relay.write(b"abc\ndef\n")
+    relay.finish()
+    assert writes == [
+        (b"abc\n", False),
+        (b"", True),
+        (b"prat: stderr output truncated; the reader did not keep up\n", True),
+    ]
+
+
+def test_relay_final_flush_writes_held_lines_within_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writes = scripted_writes(monkeypatch, [0, 0, 0])
+    relay = supervisor_module._Relay()
+    relay.write(b"one\n")
+    relay.write(b"two\n")
+    relay.finish()
+    assert writes == [(b"", False), (b"", False), (b"", False), (b"one\ntwo\n", True)]
+
+
+def test_relay_drops_lines_beyond_the_hold_limit_and_notes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(supervisor_module, "STDERR_BYTES", 8)
+    writes = scripted_writes(monkeypatch, [0, 0, 0, 0, 0])
+    relay = supervisor_module._Relay()
+    relay.write(b"one\n")
+    relay.write(b"two\n")
+    relay.write(b"three\n")
+    relay.finish()
+    assert writes[-2:] == [
+        (b"one\ntwo\n", True),
+        (b"prat: stderr output truncated; the reader did not keep up\n", True),
+    ]
+
+
+def test_relay_sends_held_lines_on_flush(monkeypatch: pytest.MonkeyPatch) -> None:
+    writes = scripted_writes(monkeypatch, [0])
+    relay = supervisor_module._Relay()
+    relay.write(b"one\n")
+    relay.flush()
+    assert writes == [(b"", False), (b"one\n", False)]
+
+
+def test_relay_sends_held_lines_before_checking_the_hold_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(supervisor_module, "STDERR_BYTES", 4)
+    writes = scripted_writes(monkeypatch, [0])
+    relay = supervisor_module._Relay()
+    relay.write(b"one\n")
+    relay.write(b"two\n")
+    assert (writes, relay.dropped) == ([(b"", False), (b"one\n", False), (b"two\n", False)], False)
+
+
+def test_each_tick_sends_held_relay_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    writes = scripted_writes(monkeypatch, [0])
+    relay = supervisor_module._Relay()
+    relay.write(b"one\n")
+    with selectors.DefaultSelector() as selector:
+        state = SimpleNamespace(selector=selector, running={}, relay=relay)
+        supervisor_module._tick(cast(supervisor_module._Supervision, state))
+    assert writes == [(b"", False), (b"one\n", False)]
 
 
 def relay_state(

@@ -34,12 +34,18 @@ from pratfall.errors import PratError
 from pratfall.interruption import Handler, handling
 from pratfall.limits import (
     DEFAULT_MAX_PROMPT,
+    STDERR_BYTES,
     TERMINATE_GRACE,
     WORKFLOW_RESULT_BYTES,
     workflow_spec_bytes,
 )
 from pratfall.models import Workflow, WorkflowStep
-from pratfall.nonblocking import write_nonblocking
+from pratfall.nonblocking import (
+    POST_RUN_WAIT,
+    TRUNCATION_NOTE,
+    TRUNCATION_NOTE_WAIT,
+    write_nonblocking,
+)
 from pratfall.workflow_plan import (
     EachItems,
     StepOutcome,
@@ -136,14 +142,43 @@ class _Child:
 @dataclass
 class _Relay:
     failed: bool = False
+    pending: bytearray = field(default_factory=bytearray)
+    dropped: bool = False
+    cut: bool = False
 
     def write(self, data: bytes) -> None:
         if self.failed:
             return
+        self.flush()
+        if len(self.pending) + len(data) > STDERR_BYTES:
+            self.dropped = True
+        else:
+            self.pending.extend(data)
+        self.flush()
+
+    def flush(self) -> None:
+        self._send(None)
+
+    def finish(self) -> None:
+        self._send(time.monotonic() + POST_RUN_WAIT)
+        if self.failed or not (self.pending or self.dropped):
+            return
+        note = (b"\n" if self.cut else b"") + TRUNCATION_NOTE
+        self.pending.clear()
+        with suppress(AttributeError, OSError, ValueError):
+            write_nonblocking(sys.stderr.fileno(), note, time.monotonic() + TRUNCATION_NOTE_WAIT)
+
+    def _send(self, deadline: float | None) -> None:
+        if self.failed or not self.pending:
+            return
         try:
-            _write_available(sys.stderr.fileno(), data)
+            written = write_nonblocking(sys.stderr.fileno(), self.pending, deadline)
         except (AttributeError, OSError, ValueError):
             self.failed = True
+            return
+        if written:
+            self.cut = self.pending[written - 1] != ord("\n")
+            del self.pending[:written]
 
 
 @dataclass
@@ -185,6 +220,7 @@ def supervise(prepared: PreparedWorkflow, launcher: tuple[str, ...], cwd: Path) 
                         _launch_ready(state)
                 finally:
                     _teardown(state, list(state.running.values()))
+                    state.relay.finish()
     finally:
         if target is not None:
             _set_open_files(soft, hard)
@@ -414,6 +450,7 @@ def _tick(state: _Supervision) -> None:
         del state.running[child.step.name, child.item]
         state.active[child.step.name] -= 1
         _record(state, child.step, child.item, _outcome_of(state, child, expired=child in expired))
+    state.relay.flush()
 
 
 def _outcome_of(state: _Supervision, child: _Child, *, expired: bool) -> StepResult:
@@ -474,13 +511,6 @@ def _relay_lines(state: _Supervision, child: _Child) -> None:
 
 def _relay(state: _Supervision, child: _Child, line: bytes) -> None:
     state.relay.write(child.prefix + line)
-
-
-def _write_available(descriptor: int, data: bytes) -> None:
-    offset = write_nonblocking(descriptor, data)
-    if 0 < offset < len(data) and data[offset - 1] != ord("\n"):
-        with suppress(OSError):
-            write_nonblocking(descriptor, b"\n")
 
 
 def _close_stream(state: _Supervision, child: _Child, stream: IO[bytes]) -> None:

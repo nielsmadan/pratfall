@@ -21,7 +21,12 @@ from pratfall.models import (
     ResultError,
     WorkflowStep,
 )
-from pratfall.nonblocking import write_nonblocking
+from pratfall.nonblocking import (
+    POST_RUN_WAIT,
+    TRUNCATION_NOTE,
+    TRUNCATION_NOTE_WAIT,
+    write_nonblocking,
+)
 from pratfall.output import format_duration
 from pratfall.prompt_input import PromptLimit, size_text
 
@@ -239,11 +244,6 @@ class _StreamDiagnostics:
         sys.stderr.flush()
 
 
-_POST_RUN_WAIT = 1.0
-_TRUNCATION_NOTE_WAIT = 0.25
-_TRUNCATION_NOTE = b"prat: stderr output truncated; the reader did not keep up\n"
-
-
 class _ProgressDiagnostics:
     start_errors: ClassVar[tuple[type[Exception], ...]] = (AttributeError, OSError, ValueError)
     write_errors: ClassVar[tuple[type[Exception], ...]] = (OSError,)
@@ -265,7 +265,7 @@ class _ProgressDiagnostics:
         return self.progress
 
     def after_run(self) -> None:
-        self.deadline = time.monotonic() + _POST_RUN_WAIT
+        self.deadline = time.monotonic() + POST_RUN_WAIT
 
     def fail(self) -> None:
         self.failed = True
@@ -287,7 +287,7 @@ class _ProgressDiagnostics:
             raise
         if self.deadline is not None and written < len(value):
             cut = written > 0 and value[written - 1] != ord("\n")
-            self.truncation = (b"\n" if cut else b"") + _TRUNCATION_NOTE
+            self.truncation = (b"\n" if cut else b"") + TRUNCATION_NOTE
 
     def flush(self) -> None:
         descriptor, note = self.fd, self.truncation
@@ -295,7 +295,7 @@ class _ProgressDiagnostics:
             return
         self.truncation = b""
         try:
-            write_nonblocking(descriptor, note, time.monotonic() + _TRUNCATION_NOTE_WAIT)
+            write_nonblocking(descriptor, note, time.monotonic() + TRUNCATION_NOTE_WAIT)
         except OSError:
             self.failed = True
             raise

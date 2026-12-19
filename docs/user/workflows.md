@@ -327,8 +327,10 @@ again: each step's stderr is relayed to Prat's stderr one line at a time with a 
 When Prat's stderr is a terminal, or with `--progress`, this includes each step's launch and closing
 lines, such as `[draft] prat: launching Claude Code`; otherwise only the agents' own stderr and
 error messages are relayed.
-Very long lines are split at 64 KiB, and relayed lines are dropped rather than delaying the run
-when stderr is blocked.
+Very long lines are split at 64 KiB. When stderr is blocked, relayed lines wait in memory, up to
+2 MiB, rather than delaying the run; once the last step has exited, Prat waits up to a second for
+the reader. Lines that still do not fit are dropped, and stderr ends with
+`prat: stderr output truncated; the reader did not keep up`.
 
 `--json` writes one object with a `steps` array holding every declared step's result, with
 `status: "skipped"` for steps that never ran. See [workflow results](json.md#workflow-results)

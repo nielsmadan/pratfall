@@ -20,7 +20,13 @@ from typing import cast
 import pytest
 
 from adapter_helpers import DURATION, timeless
-from cli_helpers import UnreadInput, _lock_is_available, isolate_notify_env, write_agent
+from cli_helpers import (
+    CLAUDE_SUCCESS,
+    UnreadInput,
+    _lock_is_available,
+    isolate_notify_env,
+    write_agent,
+)
 from pratfall import workflow_plan as plan_module
 from pratfall import workflow_supervisor as supervisor_module
 from pratfall.cli import dispatch as dispatch_module
@@ -885,6 +891,57 @@ def test_long_stderr_lines_are_split_at_the_relay_cap(
     assert main(["chain", "--config", str(config)]) == 0
     err = capfd.readouterr().err
     assert "[a] 01234567\n[a] 89abcdef\n[a] XY\n" in err
+
+
+def test_progress_relays_all_post_run_stderr_of_a_step_to_a_terminal_that_keeps_reading(
+    tmp_path: Path,
+) -> None:
+    noise = "import sys\nfor index in range(4000): print(f'line {index} ' + 'x' * 70, file=sys.stderr)\n"
+    config = write_agent(tmp_path, "claude", noise + CLAUDE_SUCCESS, profile="p")
+    workflow = '\n[workflows.one]\nsteps = [{name="a", profile="p"}]\n'
+    config.write_text(config.read_text() + workflow, encoding="utf-8")
+    primary, secondary = os.openpty()
+    try:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "pratfall",
+                "one",
+                "hello",
+                "--progress",
+                "--config",
+                str(config),
+            ],
+            cwd=tmp_path,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+                "XDG_CONFIG_HOME": str(tmp_path / "xdg"),
+            },
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=secondary,
+        )
+    finally:
+        os.close(secondary)
+    chunks: list[bytes] = []
+    try:
+        with suppress(OSError):
+            while chunk := os.read(primary, 65536):
+                chunks.append(chunk)
+    finally:
+        os.close(primary)
+    stdout = process.communicate(timeout=30)[0]
+    lines = b"".join(chunks).decode("utf-8").replace("\r\n", "\n").split("\n")
+    assert process.returncode == 0
+    assert stdout == b"Claude: hello\n"
+    assert [line for line in lines if line.startswith("[a] line ")] == [
+        f"[a] line {index} " + "x" * 70 for index in range(4000)
+    ]
+    assert lines[-3] == "[a] claude diagnostic"
+    assert re.fullmatch(rf"\[a\] prat: Claude Code finished in {DURATION}", lines[-2])
+    assert lines[-1] == ""
 
 
 def claude_block(tmp_path: Path, prompt: str) -> str:
