@@ -6,8 +6,8 @@ This audit separates documentation/source checks, executable discovery, version 
 authenticated one-shot runs. Discovery and fake-native tests do not establish live compatibility.
 Individual [agent references](overview.md) hold the source evidence and contract limitations.
 
-`uv run prat doctor --json` discovered eight configured commands. Its `sops-exec` entries resolve
-configured wrappers; the version results below confirm the native commands where probes succeeded.
+`uv run prat doctor --json` discovered eight configured commands. The version results below
+confirm the native commands where probes succeeded.
 
 | Agent | Local version probe | Example status |
 | --- | --- | --- |
@@ -23,11 +23,8 @@ configured wrappers; the version results below confirm the native commands where
 Before the catalog refresh, the remaining sixteen commands were absent from discovery: Copilot, Kiro, Cursor, OpenClaw,
 Hermes, OpenHands, Warp/Oz, iFlow, Amp, Reasonix, Kimi, Vibe, Crush, Devin, Cortex, and Grok.
 
-Gemini and Qwen both returned native exit 52 and empty output. `nono why --self` confirmed
-`path_not_granted` for each named file and for Droid's settings file. These failures establish a
-local access blocker, not authentication failure or adapter incompatibility. The global install
-destinations `/opt/homebrew/bin` and `~/.local/bin` have read-only grants in this session.
-The user will perform all installations, authentication and real examples in their own terminal.
+Gemini, Qwen and Droid were blocked by the local sandbox before inference, not by authentication
+or the adapter. The user will perform all installations, authentication and real examples in their own terminal.
 These historical agent-side failures do not block that workflow.
 
 ## OpenCode 2.0.32 runs, 2026-10-18 to 2026-10-21
@@ -50,9 +47,9 @@ probe, which timed out for OpenCode in the audit above; runs use a 15-second pro
 Use a disposable empty directory and a bounded prompt after completing the native agent's setup:
 
 ```sh
-mkdir -p "$HOME/wrksp/pratfall-agent-smoke"
+mkdir -p /tmp/pratfall-agent-smoke
 uv run prat --timeout 60 --json \
-  --cwd "$HOME/wrksp/pratfall-agent-smoke" AGENT \
+  --cwd /tmp/pratfall-agent-smoke AGENT \
   'Reply with exactly PRAT_OK. Do not use tools or access files.'
 ```
 
