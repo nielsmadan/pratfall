@@ -67,8 +67,8 @@ Use `[defaults]` for shared settings. `timeout` is in seconds and defaults to 36
 "none"` or `timeout = 0` turns the deadline off, and like any value it overrides lower layers, so
 `--timeout 600` on the command line restores one.
 
-`max_prompt` is the largest prompt prat sends, 4 MiB by default (about a million tokens). Give it
-a positive byte count or a string with a `k`, `m` or `g` suffix in 1024 units, either case
+`max_prompt` is the largest prompt Pratfall sends, 4 MiB by default (about a million tokens). Give
+it a positive byte count or a string with a `k`, `m` or `g` suffix in 1024 units, either case
 (`"512k"`, `"16m"`); `0`, `"none"`, negatives and fractions fail naming the file, key and value.
 Agents that take the prompt as an argument stay capped at 1 MiB. Raise it for a long-context
 profile, or lower it to stop an accidental paste to a small model:
@@ -80,7 +80,7 @@ max_prompt = "16m"
 ```
 
 Values in `[defaults]` reach every agent a run selects, through a profile or a bare agent alias. A
-value that agent cannot take fails that run: prat rejects an unsupported setting or a reserved
+value that agent cannot take fails that run: Pratfall rejects an unsupported setting or a reserved
 native argument before launch, and a model the agent does not know fails in the agent. An
 OpenRouter `provider/model` default, for example, suits OpenCode, Kilo, OpenClaw and Pi, not
 Claude or Codex.
@@ -154,10 +154,10 @@ one run. The prompt is validated like a template, even for unused profiles.
 | Scope | Path |
 | --- | --- |
 | Global | `$XDG_CONFIG_HOME/pratfall/config.toml`, or `~/.config/pratfall/config.toml` when `XDG_CONFIG_HOME` is absent, empty or relative. |
-| Local | The nearest `.pratfile` in the directory where you invoke Prat or one of its parents. |
+| Local | The nearest `.pratfile` in the directory where you run `prat` or one of its parents. |
 | Explicit local | `--config PATH`, which replaces automatic `.pratfile` discovery. |
 
-Prat searches the invocation directory, then each parent up to the filesystem root, and uses the
+Pratfall searches the invocation directory, then each parent up to the filesystem root, and uses the
 first `.pratfile` it finds; it never merges several local files. It merges that file over the
 global config. `--cwd` does not affect config discovery. Relative `--config` paths resolve from
 the invocation directory.
@@ -169,7 +169,7 @@ at most 4 MiB.
 ### Trust a `.pratfile`
 
 A `.pratfile` can set agent commands, command prefixes and native arguments, so cloning a
-repository and running `prat` in it would otherwise execute whatever that repository chose. Prat
+repository and running `prat` in it would otherwise execute whatever that repository chose. Pratfall
 therefore loads an automatically discovered `.pratfile` only when its directory, or a directory
 above it, is trusted. Review the file, then trust its directory:
 
@@ -179,11 +179,11 @@ prat trust ~/src/team-repo
 ```
 
 Trust covers the directory and everything under it, so trusting a repository root also covers
-running Prat from its subdirectories, and trusting `~/src` covers every repository below it,
+running `prat` from its subdirectories, and trusting `~/src` covers every repository below it,
 including the `.pratfile` of any repository cloned there later. Edits
 to a trusted `.pratfile`, such as a teammate's change arriving with `git pull`, keep it trusted.
-Prat records the directory's resolved real path in `$XDG_STATE_HOME/pratfall/trusted.json` (default
-`~/.local/state/pratfall/trusted.json`, also used when `XDG_STATE_HOME` is relative).
+Pratfall records the directory's resolved real path in `$XDG_STATE_HOME/pratfall/trusted.json`
+(default `~/.local/state/pratfall/trusted.json`, also used when `XDG_STATE_HOME` is relative).
 
 An untrusted `.pratfile` fails every command, naming the file and the directory to trust:
 
@@ -199,7 +199,7 @@ there. For such a file the message points to the global config instead of `prat 
 prat: /home/me/.pratfile: local config is not trusted; a .pratfile in your home directory applies to every folder under it; use the global config instead: /home/me/.config/pratfall/config.toml
 ```
 
-Like git's `safe.directory`, Prat also checks who owns the file and who can write its folder:
+Like git's `safe.directory`, Pratfall also checks who owns the file and who can write its folder:
 
 - A `.pratfile` owned by another user (not you and not root) is never loaded, even in a trusted
   directory. It fails like an untrusted one, names the owner, and points to `--config`.
@@ -230,7 +230,7 @@ with ` (missing)`; with an empty store it prints nothing. `--revoke [DIR]` remov
 (default: the invocation directory), resolved like `prat trust DIR`. DIR need not exist, so a
 `(missing)` entry can be removed by the path `--list` printed. Revoking a directory that was never
 trusted reports `DIR was not trusted` and succeeds. A directory that is trusted only through a
-trusted parent cannot be revoked on its own: Prat exits 2, names the parent and leaves the store
+trusted parent cannot be revoked on its own: Pratfall exits 2, names the parent and leaves the store
 unchanged. `--list` cannot be combined with `--revoke` or a `DIR` (exit 2).
 
 With `--json`, `prat trust` prints the directory's `path` and `"trusted": true`, `--revoke` prints
@@ -377,7 +377,7 @@ command = ["codex"]
 ```
 
 Bare executable names use `PATH`. Relative executable paths containing `/` resolve from the config
-file's directory. Arguments are literal strings: Prat performs no shell, variable, or tilde
+file's directory. Arguments are literal strings: Pratfall performs no shell, variable, or tilde
 expansion.
 
 To use a shell function, expose it through a trusted executable wrapper and configure that command.
@@ -394,7 +394,7 @@ command_prefix = ["sops-exec"]
 command_prefix = []
 ```
 
-Prat prepends the prefix to the agent's resolved command, whether built in or set through
+Pratfall prepends the prefix to the agent's resolved command, whether built in or set through
 `[agents.NAME].command`, so `prat cx` above runs `sops-exec codex`. The prefix resolves in this
 order: selected profile and its `extends` chain, then `[agents.NAME].command_prefix`, then local
 and global `[defaults]`. An empty array removes an inherited prefix, as for `droid` above. There is
@@ -419,16 +419,16 @@ env = { CLAUDE_CODE_MAX_OUTPUT_TOKENS = "16000", MY_TOKEN = "${REVIEW_TOKEN}", D
 ```
 
 Names use letters, digits and underscores and do not start with a digit. Each value is a string;
-`""` sets the variable to an empty value. `${NAME}` expands from prat's own environment when the
+`""` sets the variable to an empty value. `${NAME}` expands from Pratfall's own environment when the
 profile runs, with no shell, so other `$` text stays literal. A `${NAME}` that is unset fails that
 run, exit 2, naming the file and key. Keys merge by name: the profile and its `extends` chain
 override `[defaults]`, and local values override global ones, one name at a time. There is no
 command-line flag. There is no escape: `$$` is not special in `env`, so a value cannot contain a
 literal `${NAME}`; use a wrapper in `command_prefix` for such a value.
 
-The agent inherits prat's environment with these values added. `--dry-run` lists the names
+The agent inherits Pratfall's environment with these values added. `--dry-run` lists the names
 (`env: CLAUDE_CODE_MAX_OUTPUT_TOKENS, MY_TOKEN, DEBUG`) and never the values; `prat help NAME`,
-`prat list profiles` and their JSON show names only. A name that prat itself sets for the agent,
+`prat list profiles` and their JSON show names only. A name that Pratfall itself sets for the agent,
 such as Kilo's `KILO_NO_DAEMON` or the Claude variables that `provider` sets, fails the run.
 
 `OPENROUTER_API_KEY` is not one of those: `provider = "openrouter"` reads it from the agent's
@@ -508,8 +508,8 @@ and `version` before merging, and fail on the first error. `prat doctor` and `pr
 report every file that fails to load (see below). A problem that belongs to one profile or
 workflow is reported only when that profile or workflow is used: a setting its agent does not
 support (including one from `[defaults]` or a parent), an `extends` that names no profile or forms
-a cycle, a native argument prat reserves, or an invalid workflow step. A run of it, or `prat help
-NAME`, fails with that problem and exit 2; a workflow fails before any step starts
+a cycle, a native argument Pratfall reserves, or an invalid workflow step. A run of it, or
+`prat help NAME`, fails with that problem and exit 2; a workflow fails before any step starts
 when a step names a broken profile. Other profiles and `prat list` keep working, `prat doctor`
 reports the problem and exits 2, and a profile that extends a broken parent fails like the parent.
 
@@ -606,8 +606,8 @@ agent = "claude"
 native_args = ["--agent=reviewer"]
 ```
 
-`agent` chooses the Prat backend, `review` names the Prat profile, and `--agent=reviewer` selects an
-existing Claude Code agent. To run another persona, select another profile. See
+`agent` chooses the Pratfall backend, `review` names the Pratfall profile, and `--agent=reviewer`
+selects an existing Claude Code agent. To run another persona, select another profile. See
 [native agent selection](running.md#select-a-native-agent).
 
 ## Attachments
@@ -639,9 +639,9 @@ schema = "schemas/answer.json"
 
 Schemas are supported for Claude, Codex and Qwen (v0.24.0+).
 `schema` is a nonempty path string relative to its defining config file. CLI `--schema PATH`
-overrides it relative to the invocation directory. Prat preserves symlink/`..` traversal and reads
-only the winning selected file, before prompt acquisition. `prat help NAME` shows source paths;
-`prat config validate` checks structure and capabilities without opening schema files.
+overrides it relative to the invocation directory. Pratfall preserves symlink/`..` traversal and
+reads only the winning selected file, before prompt acquisition. `prat help NAME` shows source
+paths; `prat config validate` checks structure and capabilities without opening schema files.
 An agent that does not support this setting fails when a `[defaults]` value reaches it (see
 [Create a profile](#create-a-profile)); share it through a base profile instead
 ([Extend a profile](#extend-a-profile)).

@@ -70,7 +70,7 @@ complete `prat`:
 prat completion fish > ~/.config/fish/completions/prat.fish
 ```
 
-Run it again after upgrading Prat.
+Run it again after upgrading Pratfall.
 
 Without an argument, `prat completion` picks the shell from `$SHELL`, or bash when `$SHELL` is
 unset; any other shell is refused. Only bash, fish and zsh are supported, and the command rejects

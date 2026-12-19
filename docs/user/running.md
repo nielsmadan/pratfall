@@ -43,8 +43,8 @@ Choose one explicit prompt source:
 
 `-f PATH` and `--file=PATH` also read files, with `~` expanded in both; `--file -` reads stdin.
 Text starting with a dash needs the `=` form, as in `prat cc --prompt=-leading-dash`. `--prompt -`
-passes a literal dash. Without an explicit source, Prat reads redirected stdin; at a terminal, it
-reports a missing prompt. With an explicit source (text, `--prompt` or `--file PATH`), Prat
+passes a literal dash. Without an explicit source, Pratfall reads redirected stdin; at a terminal,
+it reports a missing prompt. With an explicit source (text, `--prompt` or `--file PATH`), Pratfall
 neither reads nor inspects stdin, so an open stdin that never closes cannot hold up a run.
 
 Every run needs a selector. Bare `prat` at a terminal prints help and exits 0; any other line
@@ -53,8 +53,8 @@ without a selector or management command, including `generate-notes | prat`, `pr
 stdin.
 
 To send piped input together with an explicit prompt, ask for it with
-[`--context -`](#include-context-files). Prat then reads stdin to end-of-file and places it before
-the task under a `# Context: stdin` header:
+[`--context -`](#include-context-files). Pratfall then reads stdin to end-of-file and places it
+before the task under a `# Context: stdin` header:
 
 ```sh
 prat cx "how many Rs in strawberry" | prat cx --context - "times 5"
@@ -86,12 +86,12 @@ the process list (`ps`); keep secrets out of prompts sent to these agents.
 before launch with its size, the limit and where the limit was set: `prompt is 5242880 bytes; the
 limit is 4 MiB (built-in default); raise max_prompt to send more`, or, where the argument limit
 applies, `prompt is 1100001 bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)`.
-Prat reads stdin and
+Pratfall reads stdin and
 prompt files only up to the limit: when stdin overflows, it stops reading one byte past the limit
 and reports `prompt is more than 4194304 bytes; …`. A size reported for a file covers the parts
 composed when the check fired.
 Reasonix, Vibe, Grok and Pi trim surrounding whitespace natively. Crush 0.98.1 adds two trailing
-newlines to the original input. Prat supplies the same prompt bytes before these native changes.
+newlines to the original input. Pratfall supplies the same prompt bytes before these native changes.
 
 ## Apply a template
 
@@ -186,8 +186,8 @@ followed by what was given, such as `; got --file and a prompt word`.
 
 `$input` works alongside parameters. With a `$input` placeholder, an explicit source or, without
 one, redirected stdin fills it; without a placeholder, nonempty base input is appended as usual.
-Parameter words are not a prompt source, so a loop over files should close stdin to keep Prat from
-reading the loop's input as base input:
+Parameter words are not a prompt source, so a loop over files should close stdin to keep Pratfall
+from reading the loop's input as base input:
 
 ```sh
 for dir in src tests; do prat remove-empty "$dir" </dev/null; done
@@ -227,7 +227,7 @@ git diff | prat cc --context - "Review these changes"
 git diff | prat cc --context - --context notes.md -t review
 ```
 
-The agent's prompt limit covers the task, every context block and its label; Prat stops before
+The agent's prompt limit covers the task, every context block and its label; Pratfall stops before
 reading past it. `--dry-run` uses the same composition and validation.
 
 ## Edit the prompt
@@ -248,21 +248,21 @@ can run. Saving by replacing the file is supported. The editor opens only once t
 executable is found on the `PATH` the run would use, so a missing agent fails with
 `executable 'gemini' was not found` before you write a draft.
 
-Prat selects the first nonblank `VISUAL`, then `EDITOR`, then `vi`. The command is split using
+Pratfall selects the first nonblank `VISUAL`, then `EDITOR`, then `vi`. The command is split using
 shell-style quoting and run as arguments without a shell; variables, pipelines and command
 substitutions are not expanded. Relative editor paths and the editor's working directory use the
 invocation directory, independently of `--cwd`. Configure a GUI editor's wait flag when needed.
 The draft lives in a private temporary Markdown file, removed after success or failure.
 
 The editor reads and writes `/dev/tty`, so redirected stdin remains prompt input and stdout
-remains the final answer or JSON result. A controlling terminal is required. Prat gives the editor
-foreground terminal ownership and restores ownership and terminal settings afterward. Editor
+remains the final answer or JSON result. A controlling terminal is required. Pratfall gives the
+editor foreground terminal ownership and restores ownership and terminal settings afterward. Editor
 failures return a normalized error before agent execution; SIGINT, SIGTERM and SIGHUP return
 `128 + signal` and terminate the editor's process group, escalating to SIGKILL after a bounded grace
 period.
 Repeated signals accelerate cleanup. Editor descendants in that group are cleaned up on completion.
-Suspending the editor with Ctrl-Z suspends Prat with it, as `git commit` does; `fg` returns to the
-editor with the draft intact.
+Suspending the editor with Ctrl-Z suspends Pratfall with it, as `git commit` does; `fg` returns to
+the editor with the draft intact.
 
 Editing time is outside `--timeout`. `--edit` and `--dry-run` are incompatible and fail before any
 prompt or context input is read. The flag can appear before or after the selector, before `--`.
@@ -333,7 +333,7 @@ object, with each setting's origin and whether the selector's agent supports eac
 See [agent controls and limitations](agents.md#shared-controls-and-limitations) for budget
 semantics and [profiles](profiles.md) for configuration merging. Native limits retain the agent's
 counting and overshoot behavior. Hermes `--run-budget` controls native wrap-up time;
-Prat's `--timeout` remains the outer deadline.
+Pratfall's `--timeout` remains the outer deadline.
 
 ## Pass native arguments
 
@@ -347,12 +347,12 @@ prat cx --effort high "review this" -- -c shell_environment_policy.inherit=all
 
 These arguments are appended after the profile's `native_args`, so a profile's native flags stay
 in place; select another profile to run without them. Any native flag passes except the ones that
-would break Prat's run: its prompt, output format, interactive mode, session, working directory,
+would break Pratfall's run: its prompt, output format, interactive mode, session, working directory,
 and the native flags behind its model, effort, fast mode, budget and other run options. An unknown
 long flag that abbreviates a controlled one, such as `--out` for `--output-format`, counts as
 controlled.
 
-Prat knows the value count of each agent's documented flags, so `--sandbox read-only` works.
+Pratfall knows the value count of each agent's documented flags, so `--sandbox read-only` works.
 For any other flag it cannot tell a value from a stray word, so an unknown flag is passed as one
 token and its value is joined with `=`, as in `--some-flag=value` (or `-xVALUE` for a short flag).
 A bare word that is not a known flag's value is rejected rather than sent on, because an agent may
@@ -363,13 +363,13 @@ prat: arguments after --: Codex native argument 'bar': positional arguments are 
 ```
 
 Response files (`@file`) and a second `--` are rejected too. Codex's `-c` / `--config`
-overrides are accepted; only the individual keys Prat sets are rejected, and only while the
+overrides are accepted; only the individual keys Pratfall sets are rejected, and only while the
 matching public option is active. See [agent-specific options](agents.md#native-behavior) and the
 [Codex configuration contract](../reference/codex.md#configuration-overrides-verified-2026-09-19).
 A controlled option can still be supplied through a trusted
 [command wrapper](profiles.md#configure-commands-and-wrappers).
 
-Prat preserves native permission defaults and inherits authentication and settings. It does not
+Pratfall preserves native permission defaults and inherits authentication and settings. It does not
 install agents, log in, or edit native configuration.
 
 ## Preview a run
@@ -419,8 +419,8 @@ Variables from a profile's [`env`](profiles.md#set-environment-variables) appear
 Final output goes to stdout; progress and diagnostics go to stderr. With `--json`, stdout contains
 one [result object](json.md).
 
-When stderr is a terminal, Prat marks the start and end of a successful run with two lines of its
-own:
+When stderr is a terminal, Pratfall marks the start and end of a successful run with two lines of
+its own:
 
 ```text
 prat: launching Claude Code
@@ -430,7 +430,7 @@ prat: Claude Code finished in 1.5s
 Durations here, on `--progress` lines and in completion notifications read as `41ms`, `1.5s`,
 `4m 12s` or `1h 2m 5s`, rounded half up. A failed run ends with its closing line
 instead of the finish line (see below). When stderr is a file, a pipe or a log, the launch and
-finish lines are left out, so `2>>nightly.log` collects only the agent's own stderr and Prat's
+finish lines are left out, so `2>>nightly.log` collects only the agent's own stderr and Pratfall's
 error messages and warnings. `--progress` prints them regardless, together with its activity
 lines.
 
@@ -498,7 +498,7 @@ stderr is a file or a pipe. `NO_COLOR` and `TERM=dumb` take precedence over `CLI
 
 ## Get a completion notification
 
-Prat asks the terminal emulator for a desktop notification after a run, on by default.
+Pratfall asks the terminal emulator for a desktop notification after a run, on by default.
 
 A notification fires only when all of these hold: `notify` is not disabled, the agent was
 launched (not `--dry-run`, and not a validation or config error before launch), the final status
@@ -524,7 +524,7 @@ notify_method = "osc777"
 `notify_method` is `"auto"` (default), `"osc9"`, `"osc777"`, `"osc99"`, or `"bel"`. `notify_after`
 is a non-negative number of seconds; `0` notifies on every run.
 
-Under `"auto"`, the terminal emulator decides which escape sequence Prat sends:
+Under `"auto"`, the terminal emulator decides which escape sequence Pratfall sends:
 
 | Terminal | Sequence |
 | --- | --- |
@@ -537,13 +537,13 @@ iTerm2 and WezTerm show the notification while focused by default; kitty shows i
 unfocused.
 
 Inside tmux, set `set -g allow-passthrough on` or the notification is dropped silently. Inside
-GNU screen, Prat wraps the sequence automatically and no configuration is needed. Over SSH,
+GNU screen, Pratfall wraps the sequence automatically and no configuration is needed. Over SSH,
 detection sees only the variables the session forwards: usually `TERM`, plus iTerm2's
 `LC_TERMINAL` where `LC_*` is forwarded. Set `notify_method` explicitly when those are not enough.
 
 ## Handle timeouts and failures
 
-Prat validates configuration, template names, prompt parameters, native options, and `--cwd`
+Pratfall validates configuration, template names, prompt parameters, native options, and `--cwd`
 before reading input. It waits for EOF before starting the execution timeout. Closed or
 unavailable stdin is an input error when stdin is explicitly requested or no other prompt source
 or template is supplied. With a template or `--edit` and no explicit source, it counts as absent
@@ -554,11 +554,11 @@ SIGINT, SIGTERM and SIGHUP during a run stop the agent's process group and exit 
 `128 + signal` and status `interrupted`, so closing the terminal stops the agent too. A signal that
 was already ignored when `prat` started stays ignored, so `nohup prat …` survives a hangup.
 
-A run that exceeds `--timeout` is stopped and exits 124. Every exit code Prat uses, with or without
-`--json`, is listed under [exit codes](#exit-codes).
+A run that exceeds `--timeout` is stopped and exits 124. Every exit code Pratfall uses, with or
+without `--json`, is listed under [exit codes](#exit-codes).
 
-A failed or timed-out run can leave edits in the working directory. Prat does not retry, roll back
-edits, or fall back to another agent or model. A manual rerun starts a fresh invocation.
+A failed or timed-out run can leave edits in the working directory. Pratfall does not retry, roll
+back edits, or fall back to another agent or model. A manual rerun starts a fresh invocation.
 
 Failed results can retain partial output and accounting. Diagnostic write failures trigger
 process-group cleanup while preserving final output and accounting. JSON reports `output_io_error`
@@ -568,25 +568,26 @@ unless a timeout, interruption, or runner error takes precedence. Unexpected fai
 
 ## Exit codes
 
-Prat exits with one of these codes, with or without `--json`:
+Pratfall exits with one of these codes, with or without `--json`:
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The run succeeded, or a help page or management command finished without a problem. |
-| 1 | The agent exited with status 1 or with a status that collides with a Prat code (see below); or the run failed in another way: the agent reported an error in its output, its output broke the agent's protocol or an [output limit](#output-limits), the agent could not be started for another reason, or I/O or Prat itself failed. |
+| 1 | The agent exited with status 1 or with a status that collides with a Pratfall code (see below); or the run failed in another way: the agent reported an error in its output, its output broke the agent's protocol or an [output limit](#output-limits), the agent could not be started for another reason, or I/O or Pratfall itself failed. |
 | 2 | The command line, input, configuration or native arguments were rejected, or the `--edit` editor failed; the run stopped before its agent launched. |
 | 124 | The run exceeded `--timeout`, or the agent reported a timeout of its own. |
 | 126 | The agent's executable was found but cannot be executed. |
 | 127 | The agent's executable was not found, or `prat doctor` found no installed agent. |
-| 128 + N | Prat received signal N and stopped the run (129 for SIGHUP, 130 for SIGINT, 143 for SIGTERM), or the agent died from signal N on its own, such as 137 for SIGKILL. |
+| 128 + N | Pratfall received signal N and stopped the run (129 for SIGHUP, 130 for SIGINT, 143 for SIGTERM), or the agent died from signal N on its own, such as 137 for SIGKILL. |
 | Any other | The agent exited with that status. |
 
-Prat exits with the native status, except that 2, 124, 126, 127 and 128 and above exit 1, so those
-codes keep their Prat meaning; `--json` reports the original in `native_exit_code`. An agent that
-exits 3 makes Prat exit 3, and one that exits 2 makes it exit 1. With `--json`, `error.code` tells
-apart the failures that share an exit code; [JSON errors](json.md#errors-and-partial-results)
-lists each code with its exit code. A [workflow](workflows.md#failure-and-interruption) exits with
-the code of its first failed step, or `128 + signal` when it is interrupted.
+Pratfall exits with the native status, except that 2, 124, 126, 127 and 128 and above exit 1, so
+those codes keep their Pratfall meaning; `--json` reports the original in `native_exit_code`. An
+agent that exits 3 makes Pratfall exit 3, and one that exits 2 makes it exit 1. With `--json`,
+`error.code` tells apart the failures that share an exit code;
+[JSON errors](json.md#errors-and-partial-results) lists each code with its exit code. A
+[workflow](workflows.md#failure-and-interruption) exits with the code of its first failed step, or
+`128 + signal` when it is interrupted.
 
 ## Output limits
 
@@ -643,10 +644,10 @@ prat cx --instructions-file rules.md "review this change"
 [Appended instructions](agents.md#appended-instructions) lists the agents that accept them and
 each one's native flag. Choose exactly one form per invocation or config table. The text is native
 instruction content, separate from the task prompt, templates and context files; instructions alone
-do not supply a task. Prat preserves built-in guidance. Native settings files are never changed.
+do not supply a task. Pratfall preserves built-in guidance. Native settings files are never changed.
 
 Text and file content must be nonempty UTF-8 without NUL bytes and at most **1 MiB (1,048,576
-bytes)**, independently of the agent's prompt limit. Whitespace-only content is rejected. Prat
+bytes)**, independently of the agent's prompt limit. Whitespace-only content is rejected. Pratfall
 preserves newlines and all accepted text exactly. It reads the winning file once, with a bounded
 read from a regular file, before acquiring prompt stdin or starting an editor. Missing,
 unreadable, nonregular, oversized and invalid UTF-8 files fail with the setting's source.
@@ -660,15 +661,15 @@ Only the selected winning file is read; see [override rules](profiles.md#appende
 
 Every supporting adapter passes the prepared content in native argv, so other local processes can
 read it through the process list (`ps`), including the contents of `--instructions-file`.
-Operating-system argument-size limits can be lower than Prat's input limit.
+Operating-system argument-size limits can be lower than Pratfall's input limit.
 The native flags in the [appended instructions](agents.md#appended-instructions) table are
 accepted after `--` or in `native_args` when neither public instruction form is active; combining
 them with public instructions is an error.
 
 ## Limit tools with native arguments
 
-Tool names differ on every agent, so Prat has no tool flag of its own. Pass the agent's own flags
-after `--`, or keep them in a profile's `native_args`:
+Tool names differ on every agent, so Pratfall has no tool flag of its own. Pass the agent's own
+flags after `--`, or keep them in a profile's `native_args`:
 
 ```sh
 prat cc "review this checkout" -- --tools=Read,Grep --disallowedTools='mcp__*'
@@ -702,9 +703,9 @@ after `--`, or keep it in a profile's `native_args`:
 prat cc "review this change" -- --agent=reviewer
 ```
 
-The Prat selector still chooses the backend or a Prat profile. Prat does not discover names,
-create agent definitions, or check that a name exists; the native CLI resolves it. Selecting a
-persona can change native instructions, models, tools and permissions, including whether tool
+The Pratfall selector still chooses the backend or a Pratfall profile. Pratfall does not discover
+names, create agent definitions, or check that a name exists; the native CLI resolves it. Selecting
+a persona can change native instructions, models, tools and permissions, including whether tool
 calls are approved automatically.
 
 ## Name the session
@@ -714,7 +715,7 @@ prat cc --session-id "$(uuidgen)" "review this change"
 ```
 
 `--session-id ID` sets the native session id before the run starts. Claude Code and Grok support
-it, each mapped to its own native flag; Prat requires only a nonblank, NUL-free UTF-8 string and
+it, each mapped to its own native flag; Pratfall requires only a nonblank, NUL-free UTF-8 string and
 leaves format rules to the native CLI. Other agents reject the setting.
 
 Use a freshly generated UUID. Claude and Grok both document the value as naming a *new* session
@@ -758,8 +759,8 @@ Attachments supplement a task supplied through normal prompt input, a template o
 They do not supply a task themselves, prepend text or consume stdin. Redirected stdin still follows
 the usual prompt composition rules. `--attachment -` names a local file called `-`.
 
-The files must be local, regular and readable; Prat does not decode or snapshot them, so native
-agents read them later as they are then. Prat imposes no attachment size cap: native format,
+The files must be local, regular and readable; Pratfall does not decode or snapshot them, so native
+agents read them later as they are then. Pratfall imposes no attachment size cap: native format,
 image-capable model and payload limits apply, and a recognized filename extension does not establish
 valid content. `--dry-run` performs the same local checks without launching an agent; only
 OpenCode's version probe runs.
@@ -776,17 +777,17 @@ prat cc --schema answer.schema.json --json "Summarize the project's public APIs"
 
 Claude, Codex and Qwen support `--schema PATH` and the `schema` profile/default setting. The native agent
 receives the validated schema and enforces its own JSON Schema dialect and keyword support.
-Prat does not validate answers against the schema, fetch `$ref` URLs, or retry failed output.
+Pratfall does not validate answers against the schema, fetch `$ref` URLs, or retry failed output.
 Claude uses draft-07 validation; `format` is an annotation. Native versions before 2.1.205 could
-silently ignore invalid schemas; Prat still rejects a claimed success without structured output.
-Qwen requires v0.24.0 or newer for schemas; ordinary v0.23 output remains supported. Prat does not
-probe versions automatically. Qwen roots must accept objects and cannot use root `$ref`; wrap a
-reference in `allOf`. Prat rejects obvious nonobject roots; uncertain composition and dialect
+silently ignore invalid schemas; Pratfall still rejects a claimed success without structured output.
+Qwen requires v0.24.0 or newer for schemas; ordinary v0.23 output remains supported. Pratfall does
+not probe versions automatically. Qwen roots must accept objects and cannot use root `$ref`; wrap a
+reference in `allOf`. Pratfall rejects obvious nonobject roots; uncertain composition and dialect
 validation remain native. Explicit tool excludes and native permission denials still apply to
 Qwen's synthetic `structured_output` tool, even if they prevent a schema answer.
 
 The selected schema must be a regular UTF-8 JSON file, at most 1 MiB, with an object or boolean
-root. Prat rejects duplicate keys, nonfinite numbers, numeric literals wider than 128 bytes,
+root. Pratfall rejects duplicate keys, nonfinite numbers, numeric literals wider than 128 bytes,
 unpaired Unicode surrogates and nesting beyond 64 containers. These checks validate safe JSON
 transport, not the native dialect. Paths resolve from the invocation directory, independently of
 `--cwd`; config paths resolve from the defining file. Only the selected winning file is read,
@@ -801,7 +802,7 @@ The encoded structured value and output string both count toward the 8 MiB retai
 `--extract` cannot be combined with schema output, including an inherited schema. An active public
 schema conflicts with the corresponding native flag: Claude `--json-schema` or Codex
 `--output-schema`. Native-only passthrough remains accepted for these two without activating
-Prat's schema decoder. Qwen's native `--json-schema` remains reserved.
+Pratfall's schema decoder. Qwen's native `--json-schema` remains reserved.
 
 Each agent's native transport and the part of its output that counts as the answer are listed
 under [schema output](agents.md#schema-output). An inline transport is subject to the operating

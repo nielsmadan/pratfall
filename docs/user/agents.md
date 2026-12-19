@@ -8,7 +8,7 @@ prat cc "fix this bug"
 ```
 
 Both commands run Claude Code. Run `prat list agents` to list available names and aliases, and `prat AGENT --help` for the
-settings an agent supports. Where model selection is supported, Prat passes model identifiers to the native CLI;
+settings an agent supports. Where model selection is supported, Pratfall passes model identifiers to the native CLI;
 it does not maintain a fixed model catalog.
 
 - [Selectors](#selectors)
@@ -61,7 +61,7 @@ selected quiet one-shot path.
 | Codex | `--output-schema FILE` | Last completed `agent_message`, with `turn.completed`. |
 | Qwen 0.24+ | `--json-schema @FILE` | Terminal success `structured_result`. |
 
-Prat emits compact JSON as `output` and the parsed value as `structured_output`. Native dialect
+Pratfall emits compact JSON as `output` and the parsed value as `structured_output`. Native dialect
 validation remains authoritative; Qwen roots must accept objects. No implicit version probe runs.
 See [schema output rules](running.md#request-schema-output) and the verified contracts for
 [Claude](../reference/claude.md#schema-output-verified-2026-09-18),
@@ -72,7 +72,7 @@ See [schema output rules](running.md#request-schema-output) and the verified con
 
 There is no verified hard token cap shared by all agents. Claude and Vibe expose native USD and
 turn budgets. Copilot's soft per-response AI-credit limit is a native argument:
-`prat copilot "…" -- --max-ai-credits=50`. Hermes, Qwen, Cortex, Grok and Goose support native turn counts. Prat forwards these controls with their
+`prat copilot "…" -- --max-ai-credits=50`. Hermes, Qwen, Cortex, Grok and Goose support native turn counts. Pratfall forwards these controls with their
 native guarantees.
 
 ### Fast mode
@@ -87,9 +87,9 @@ not edit native settings, choose a different model, or infer account eligibility
 
 `provider = "openrouter"` (or `--provider openrouter`) runs the agent's own harness on an
 OpenRouter model. `--model` is then an OpenRouter model id such as `openai/gpt-6.2-sol` on every
-supporting agent; prat adds the `openrouter/` prefix where the agent expects it and never doubles
-it. OpenCode, Kilo, Pi and OpenClaw select the provider only through the model, so a run there
-without a model fails before launch.
+supporting agent; Pratfall adds the `openrouter/` prefix where the agent expects it and never
+doubles it. OpenCode, Kilo, Pi and OpenClaw select the provider only through the model, so a run
+there without a model fails before launch.
 
 | Agent | Native mapping |
 | --- | --- |
@@ -98,7 +98,7 @@ without a model fails before launch.
 | OpenCode, Kilo, Pi, OpenClaw | `--model openrouter/MODEL`. |
 | Goose, Hermes | `--provider openrouter`. |
 
-Claude Code and Codex need `OPENROUTER_API_KEY` in prat's environment or the profile's `env`:
+Claude Code and Codex need `OPENROUTER_API_KEY` in Pratfall's environment or the profile's `env`:
 unset or empty fails before launch, exit 2, naming the variable, with no fallback to your
 subscription. To bill profiles to different keys, set it per profile from another variable:
 
@@ -115,7 +115,7 @@ their own OpenRouter credentials. The key never appears in `--dry-run` output, J
 preview lists the Claude variables by name. A Claude Code run through OpenRouter reports
 `cost_usd` as null, since its native figure assumes Anthropic pricing. While `provider` is set,
 Goose, Hermes and Pi refuse a native `--provider`, Codex refuses native `-c model_provider` and
-`model_providers.*` keys, and a profile `env` entry for a variable prat sets fails the run.
+`model_providers.*` keys, and a profile `env` entry for a variable Pratfall sets fails the run.
 OpenRouter notes that Claude Code is only guaranteed to work with Anthropic's own models.
 
 ### Extra directories
@@ -129,9 +129,9 @@ OpenRouter notes that Claude Code is only guaranteed to work with Anthropic's ow
 | Copilot | `--add-dir=PATH` | Additional entries in the allowed-paths list. |
 
 `--add-dir` / `add_dirs` is unsupported for other agents unless the configured list is empty.
-These settings retain each agent's native permissions and tool approvals; Prat adds no automatic
-approval flags. Gemini and Qwen split commas and trim each value, so Prat rejects directory names
-that would change during parsing. Directory availability does not prepend files to the prompt;
+These settings retain each agent's native permissions and tool approvals; Pratfall adds no automatic
+approval flags. Gemini and Qwen split commas and trim each value, so Pratfall rejects directory
+names that would change during parsing. Directory availability does not prepend files to the prompt;
 use `--context` for that behavior.
 
 ### Appended instructions
@@ -145,7 +145,7 @@ use `--context` for that behavior.
 
 Other agents reject both `instructions` and `instructions_file`. Built-in guidance remains in
 place; Codex's value replaces an existing native configured `developer_instructions` value.
-Prat reads file content itself and forwards validated text through the same mapping. Native
+Pratfall reads file content itself and forwards validated text through the same mapping. Native
 argument-size limits still apply. See [instruction inputs](running.md#append-instructions).
 
 ### Tool limits
@@ -156,21 +156,21 @@ an OS sandbox or a permission approval mechanism.
 
 ### Antigravity timeouts
 
-Prat's own `--timeout` bounds an Antigravity run; native `--print-timeout` applies to print mode
+Pratfall's own `--timeout` bounds an Antigravity run; native `--print-timeout` applies to print mode
 only and is reserved.
 
 ## Native behavior
 
 Agents without a section below are described in their [reference page](../reference/overview.md).
 
-Native flags after `--` pass unless Prat controls them; see
+Native flags after `--` pass unless Pratfall controls them; see
 [Pass native arguments](running.md#pass-native-arguments). Native flags you pass may change the
 agent's saved settings, as when you type them yourself. The flags listed per agent below are
-the ones Prat knows, with their value counts, so they also accept a value as the next word. Any
+the ones Pratfall knows, with their value counts, so they also accept a value as the next word. Any
 other flag passes as one token, with its value joined by `=`.
 
 Every supported agent's parser accepts `--flag=value` except Pi's, whose
-built-in flags take their value only as the next word; Prat splits `--flag=value` into two words
+built-in flags take their value only as the next word; Pratfall splits `--flag=value` into two words
 for the Pi flags it knows, and Pi hands any other `--flag=value` to its extensions. Short flags differ:
 Gemini, Qwen, Kilo, Cortex and OpenCode read `-xVALUE` as a group of short flags, so use the long
 form or `-x=VALUE` there. Antigravity's Go parser treats `-name` and `--name` as the same flag.
@@ -187,7 +187,7 @@ Use `--model provider/model`, `--effort high` or `--attachment screenshot.png`. 
 model. Limit tools with Pi's own flags, as in `prat pi "review" -- --tools read,grep
 --exclude-tools bash`; they cover built-in, extension and custom tools.
 
-Prat returns the latest completed assistant text after Pi settles its native retries and
+Pratfall returns the latest completed assistant text after Pi settles its native retries and
 compaction. Provider failures are detected even when Pi exits zero. Usage and USD cost cover
 emitted assistant messages; hidden compaction or extension inference is not included.
 
@@ -202,11 +202,11 @@ extra directories, fast mode and budgets are unsupported. See the
 Warp uses local `oz agent run`. Its
 [legacy `oz` interface](https://docs.warp.dev/reference/cli/) remains supported; the current docs
 promise guidance before support changes. The newer `warp` TUI has no verified one-shot
-invocation, so Prat does not use it.
+invocation, so Pratfall does not use it.
 
 - **Permissions:** native permissions and authentication remain active.
 - **Native arguments:** `--name`/`-n`, `--strict-mcp-startup` and `--mcp-startup-timeout`.
-- **Output:** Prat joins NDJSON agent messages in order, excluding reasoning and tool output.
+- **Output:** Pratfall joins NDJSON agent messages in order, excluding reasoning and tool output.
   Tool errors can be recovered from. Exit zero and end of stream complete the run, even without text.
 
 ### Qwen Code
@@ -226,9 +226,9 @@ Support targets 0.23.3 with plain stdin and stream-json output.
 Amp uses `--execute --stream-json` with plain stdin and one terminal result.
 
 - **Permissions:** Amp defaults to automatic tool approval unless existing native settings enable
-  permissions. Prat preserves that behavior.
+  permissions. Pratfall preserves that behavior.
 - **Controls:** fast mode maps to `--fast`; model, effort and budget overrides are unsupported.
-  Native flags pass unless Prat controls them; with `--stream-json-thinking`, thinking stays
+  Native flags pass unless Pratfall controls them; with `--stream-json-thinking`, thinking stays
   excluded from final output.
 - **Output:** native error strings and system errors remain failures. Usage is optional, and
   native mode does not identify a model. The version diagnostic is `amp version`.
@@ -255,22 +255,22 @@ no setup.
 
 Droid uses `exec --output-format json` with plain stdin.
 
-- **Permissions:** read-only by default. You can pass `--auto low|medium|high` after `--`; Prat
+- **Permissions:** read-only by default. You can pass `--auto low|medium|high` after `--`; Pratfall
   never adds it automatically.
 - **Controls:** model and reasoning effort are supported. Effort values are
   `none|dynamic|off|minimal|low|medium|high|xhigh|max`; each model accepts its own subset. Custom
   models control reasoning through native provider settings.
-- **Output:** Prat requires a successful native result object. Usage, observed models and USD
+- **Output:** Pratfall requires a successful native result object. Usage, observed models and USD
   cost stay unknown.
 
 ### Kimi Code
 
 Support targets `@moonshot-ai/kimi-code` 2.1.1+, executable `kimi`; the retired Python `kimi-cli`
-is incompatible. Prat sends `--output-format stream-json --prompt=TEXT` with empty stdin.
+is incompatible. Pratfall sends `--output-format stream-json --prompt=TEXT` with empty stdin.
 Model selection is supported. Native `--skills-dir` and `--add-dir` accept paths after `--`.
 Legacy thinking/print/input-format flags are rejected.
 
-Headless execution automatically approves tools subject to native deny rules. Prat returns the
+Headless execution automatically approves tools subject to native deny rules. Pratfall returns the
 latest nonempty assistant text and the session ID from native resume metadata. Tools, retry
 metadata and goal summaries do not become answers. Native exit status and EOF determine success;
 usage and cost remain unknown. See the [Kimi Code contract](../reference/kimi.md).
@@ -281,12 +281,13 @@ usage and cost remain unknown. See the [Kimi Code contract](../reference/kimi.md
 provider authentication with `goose configure` first. Public model and turn limits are supported;
 select an already-configured provider with native `--provider NAME` after `--`.
 
-Prat returns the last assistant text from completed JSON history and native USD cost when present.
-Token usage remains unknown. Native permissions remain active. See the [Goose contract](../reference/goose.md).
+Pratfall returns the last assistant text from completed JSON history and native USD cost when
+present. Token usage remains unknown. Native permissions remain active. See the
+[Goose contract](../reference/goose.md).
 
 ### OpenCode
 
-Prat supports OpenCode 1.x and 2.x. Each run first calls `opencode --version` through the
+Pratfall supports OpenCode 1.x and 2.x. Each run first calls `opencode --version` through the
 configured prefix and builds the matching command; a probe that fails stops the run before launch.
 1.x receives `run --format json` with effort as `--variant`. 2.x receives
 `run --standalone --format json`, so the session runs in a private server that ends with the
@@ -298,9 +299,9 @@ report `usage` and `cost_usd` as `null`. Authentication and permissions remain n
 
 ### Kilo
 
-`kilo run --format json` reads stdin. Prat disables automatic daemon attachment through the child
-invocation's `KILO_NO_DAEMON=1`, keeping execution in its owned process group. Authentication and
-permissions remain native; no approval flag is injected.
+`kilo run --format json` reads stdin. Pratfall disables automatic daemon attachment through the
+child invocation's `KILO_NO_DAEMON=1`, keeping execution in its owned process group. Authentication
+and permissions remain native; no approval flag is injected.
 
 Model, effort (`--variant`) and file attachments are supported. Output, token usage and cost use
 the shared OpenCode protocol decoder. See the [Kilo contract](../reference/kilo.md).
@@ -319,7 +320,7 @@ complete public history.
   Native usage can exceed these limits before interruption. Native `--max-tokens` counts cumulative
   prompt plus completion tokens. It is available after `--`, alongside `--enabled-tools` and
   `--disabled-tools`.
-- **Output:** Prat selects the last nonempty assistant message and joins text blocks with blank
+- **Output:** Pratfall selects the last nonempty assistant message and joins text blocks with blank
   lines, excluding reasoning, tool output and notices. A valid array without assistant text can
   succeed with empty output. Accounting stays unknown.
 
@@ -328,7 +329,7 @@ setup or configuration changes.
 
 ### Crush
 
-Support targets 0.98.1. `run --quiet` reads stdin and hides the native spinner. Prat sends the
+Support targets 0.98.1. `run --quiet` reads stdin and hides the native spinner. Pratfall sends the
 original prompt bytes; Crush adds two trailing newlines without trimming the input.
 
 - **Setup and permissions:** existing provider setup is required. Local run automatically
@@ -336,17 +337,17 @@ original prompt bytes; Crush adds two trailing newlines without trimming the inp
 - **Controls:** model and effort selection are supported; fast and budgets are unsupported.
   Effort maps to `--reasoning-effort`; accepted values depend on the model.
   Optional native flags are `--verbose`/`-v` and `--debug`/`-d`.
-- **Server backend:** `CRUSH_CLIENT_SERVER` can select a server whose lifetime is outside Prat's
+- **Server backend:** `CRUSH_CLIENT_SERVER` can select a server whose lifetime is outside Pratfall's
   child process group. Native model overrides there can update workspace preferences.
 
 ### Devin
 
 Support uses the 3000.10.21 baseline and documented `-p -- PROMPT` path. The prompt is one literal
-argument, so operating-system argument-size limits can apply below Prat's input limit.
+argument, so operating-system argument-size limits can apply below Pratfall's input limit.
 
 - **Setup and permissions:** print mode requires existing authentication and an already trusted
-  workspace. Prat adds no trust bypass. You can pass native `--permission-mode VALUE` after `--`;
-  the outcome of every headless tool approval is not established.
+  workspace. Pratfall adds no trust bypass. You can pass native `--permission-mode VALUE` after
+  `--`; the outcome of every headless tool approval is not established.
 - **Controls:** model selection is supported; effort, fast and budgets are unsupported.
 
 ### Cortex Code
@@ -355,27 +356,27 @@ Cortex Code / CoCo uses executable `cortex` and the 1.1.78 baseline. `exec --fil
 
 - **Setup:** an existing Snowflake account, connection and native authentication/policies are
   required. Pass `--connection`/`-c` after `--` to select an already configured connection.
-  Native startup can update its installation and settings; Prat performs no setup or configuration
-  changes.
+  Native startup can update its installation and settings; Pratfall performs no setup or
+  configuration changes.
 - **Permissions:** exec disables plan mode and rejects interactive asks. Cloud controls are
   blocked, including `--github`, which implies cloud execution.
 - **Controls:** model selection, effort `minimal|low|medium|high|max` and `max_turns` are supported.
   Turns retain native per-conversation-round counting.
 
-**Shared by Crush, Devin and Cortex:** Prat returns bounded, complete stdout with trailing
+**Shared by Crush, Devin and Cortex:** Pratfall returns bounded, complete stdout with trailing
 carriage returns and newlines removed. Banners and progress may appear alongside the answer;
-Prat cannot detect errors in prose. Native exit status determines success, including empty
+Pratfall cannot detect errors in prose. Native exit status determines success, including empty
 output. Usage, reported models and USD cost stay null. Their version diagnostic is `--version`;
 normal doctor does not execute it.
 
 ### Grok Build
 
-Grok Build uses executable `grok` and the official headless `--single` path. Prat selects
+Grok Build uses executable `grok` and the official headless `--single` path. Pratfall selects
 whole-document JSON and disables the invocation's auto-update check.
 
-- **Setup and input:** existing xAI API-key or OAuth authentication is required. Prat passes the
+- **Setup and input:** existing xAI API-key or OAuth authentication is required. Pratfall passes the
   prompt as one argument; Grok trims surrounding whitespace.
-- **Permissions:** native headless defaults cancel unresolved approvals. Prat does not add
+- **Permissions:** native headless defaults cancel unresolved approvals. Pratfall does not add
   `--always-approve`. Explicit permission, tool, agent, rules, sandbox, approval, structured-output
   and background-wait controls can be passed after `--`.
 - **Controls:** model selection, effort `none|minimal|low|medium|high|xhigh|max` and `max_turns` are
@@ -384,7 +385,7 @@ whole-document JSON and disables the invocation's auto-update check.
 - **Completion:** only `stopReason: end_turn` succeeds. Other terminal reasons return a provider
   error with partial text. Native JSON errors preserve their message on exit zero; a nonzero exit
   reports the native exit status instead.
-- **Accounting:** Prat maps native fresh input, cache-read, cache-creation, output and reasoning
+- **Accounting:** Pratfall maps native fresh input, cache-read, cache-creation, output and reasoning
   tokens, `modelUsage` keys and complete USD cost. Missing cost stays null. Incomplete usage is a
   protocol error rather than exact accounting.
 
@@ -399,7 +400,7 @@ mapped to its own native flag. `prat list agents --json` exposes the boolean `se
 other agents reject the setting.
 
 Copilot, Droid, Antigravity and Kimi have a native flag that resumes an existing session instead,
-and Prat runs one fresh session per run, so it does not map them; `amp --thread`,
+and Pratfall runs one fresh session per run, so it does not map them; `amp --thread`,
 `cortex`/`crush --session`, `warp --conversation` and native `--session-id` on Qwen and Pi are
 reserved. See [requested session ids](../reference/overview.md#requested-session-ids) for the
 native wording behind each decision.
@@ -420,7 +421,7 @@ See [naming a session](running.md#name-the-session).
 
 Claude Code, Copilot, Vibe and OpenCode take a native agent or persona through their own
 `--agent=NAME` after `--` or in `native_args`. This is a native persona within the selected
-backend, separate from Prat profiles and selectors. Personas can change native permission
+backend, separate from Pratfall profiles and selectors. Personas can change native permission
 behavior; Vibe's `auto-approve` persona can approve tool calls automatically. OpenCode falls back
 to its default agent for an unknown or subagent-only name. See
 [selection](running.md#select-a-native-agent).
@@ -436,11 +437,11 @@ to its default agent for an unknown or subagent-only name. See
 | Pi | Repeated `@PATH` | Images and text files; Pi adds native text wrappers and skips empty files. |
 
 Other agents reject nonempty `attachments`. `prat list agents --json` exposes `attachments`,
-`attachment_types` and `attachment_max_count` (one for Hermes; null means no Prat count cap).
+`attachment_types` and `attachment_max_count` (one for Hermes; null means no Pratfall count cap).
 `attachment_types` lists tokens: `image` is an image file, `document` a native document type the
 agent reads itself, such as PDF, `text` a UTF-8 text file, and `file` any file the agent accepts.
 Codex and Hermes report `image`, Copilot `image` and `document`, OpenCode and Kilo `file`, and Pi
 `image` and `text`.
-Native formats, model support and limits still apply. Prat only checks regular-file readability;
+Native formats, model support and limits still apply. Pratfall only checks regular-file readability;
 it does not decode images or turn attachments into prompt text. Native agents read the canonical
 file paths after validation, without a snapshot. See [attachment input](running.md#native-attachments).

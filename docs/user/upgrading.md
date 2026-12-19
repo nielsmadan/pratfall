@@ -11,24 +11,25 @@ Read the notes for each release after the one you are upgrading from.
 - [Upgrading to 0.9.0](#upgrading-to-090)
 
 Built-in agent names, aliases and management commands win over profile and workflow names. When an
-upgrade adds a built-in named like one of your profiles or workflows, Prat drops only that entry,
-with one warning per invocation, and everything else keeps working. Using the name fails with the
-same text rather than running the built-in agent with your prompt: `prat NAME`, `prat help NAME`, a
-workflow step whose `profile` is NAME, and a profile that `extends` it. A management command of that
-name runs as usual. `prat config validate` reports every collision and exits 2. Rename the entry
-and update commands that use it.
+upgrade adds a built-in named like one of your profiles or workflows, Pratfall drops only that
+entry, with one warning per invocation, and everything else keeps working. Using the name fails with
+the same text rather than running the built-in agent with your prompt: `prat NAME`,
+`prat help NAME`, a workflow step whose `profile` is NAME, and a profile that `extends` it. A
+management command of that name runs as usual. `prat config validate` reports every collision and
+exits 2. Rename the entry and update commands that use it.
 
 ## Upgrading to 1.5.0
 
-An agent that dies from a signal while Prat was not interrupted, such as one the kernel kills for
-running out of memory, now reports `status: "error"` instead of `"interrupted"`; the error code
-stays `native_signal` and the exit code stays `128 + signal`. `interrupted` now always means Prat
-itself was stopped, and such a run now sends the completion notification as a failure. Every run
-result, and the result of every workflow step that ran, gains `native_signal`, the signal's name
-(`"SIGKILL"`) or null, and `native_exit_code` is null instead of a negative number when a signal
-ended the agent, including one Prat stopped on a timeout or interruption. The message reads
-`Claude Code died from SIGKILL (signal 9)`. Scripts that read a negative `native_exit_code` or
-`interrupted` as an agent crash should read `native_signal`, or `error.code` `native_signal`.
+An agent that dies from a signal while Pratfall was not interrupted, such as one the kernel kills
+for running out of memory, now reports `status: "error"` instead of `"interrupted"`; the error code
+stays `native_signal` and the exit code stays `128 + signal`. `interrupted` now always means
+Pratfall itself was stopped, and such a run now sends the completion notification as a failure.
+Every run result, and the result of every workflow step that ran, gains `native_signal`, the
+signal's name (`"SIGKILL"`) or null, and `native_exit_code` is null instead of a negative number
+when a signal ended the agent, including one Pratfall stopped on a timeout or interruption. The
+message reads `Claude Code died from SIGKILL (signal 9)`. Scripts that read a negative
+`native_exit_code` or `interrupted` as an agent crash should read `native_signal`, or `error.code`
+`native_signal`.
 
 `prat doctor` now checks the config as `prat config validate` does and reports the problems it
 finds instead of refusing to run. It prints a `Config` section, an `Agents` section and a last line
@@ -169,7 +170,7 @@ applies, and `workflows.NAME` for a workflow. Templates have their own names and
 `[profiles.trust]` or `[workflows.trust]`, for example to `[profiles.my-trust]`.
 
 `.pratfile` discovery now searches parent directories. In a subdirectory below an untrusted
-`.pratfile`, Prat used to run with the global config only; it now refuses until you review that
+`.pratfile`, Pratfall used to run with the global config only; it now refuses until you review that
 file and run `prat trust` on its directory. A `.pratfile` in a parent directory also now applies to
 every subdirectory that has none of its own.
 
@@ -177,8 +178,8 @@ In `--dry-run --json` previews, `schema_transport` is now the token `inline` or 
 `inline JSON` and `temporary prepared file`. Update scripts that compare it; the text preview keeps
 the readable wording.
 
-A native exit status of 2, 124, 126, 127 or 128 and above now makes Prat exit 1, so those codes
-keep only their [Prat meaning](json.md#errors-and-partial-results). Other native statuses still
+A native exit status of 2, 124, 126, 127 or 128 and above now makes Pratfall exit 1, so those codes
+keep only their [Pratfall meaning](json.md#errors-and-partial-results). Other native statuses still
 pass through. Scripts that branched on such a native status should read `native_exit_code` from
 `--json` output instead.
 

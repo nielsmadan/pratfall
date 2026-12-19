@@ -31,14 +31,15 @@ Every `--json` output follows these rules:
   Prose appears only in `message`-like fields.
 - A definition carries its own `name`. A report names what it ran by type: `agent`, `profile`,
   `workflow`, `step` or `item`.
-- `null` means the agent decides. A default that Prat applies shows its value.
+- `null` means the agent decides. A default that Pratfall applies shows its value.
 - Durations are integers in milliseconds with an `_ms` suffix. Settings keep their config units,
   such as `timeout` in seconds, emitted as a float (`3600.0`). `timeout` `0` (`0.0`) means no
   timeout and `null` means not set, in profile options, help settings and the dry-run preview
   alike; text output shows `none`.
-- `error.message` is the same text Prat prints on stderr without `--json`: lowercase, no trailing
-  period, naming the flag or config key and the rejected value, such as `--effort 'ultra': Claude
-  Code accepts low, medium, high, xhigh, max`. Its wording can change; match `error.code`.
+- `error.message` is the same text Pratfall prints on stderr without `--json`: lowercase, no
+  trailing period, naming the flag or config key and the rejected value, such as
+  `--effort 'ultra': Claude Code accepts low, medium, high, xhigh, max`. Its wording can change;
+  match `error.code`.
 
 ## Run results
 
@@ -72,7 +73,7 @@ For example, `prat cx --model gpt-5.6-luna --json "review this change"` returns 
 ```
 
 `status` is `success`, `error`, `timeout`, or `interrupted`. Success has `exit_code: 0` and
-`error: null`. `interrupted` means Prat itself received the signal; an agent that dies from a
+`error: null`. `interrupted` means Pratfall itself received the signal; an agent that dies from a
 signal on its own, such as one the kernel kills for running out of memory, is an `error` with
 code `native_signal`.
 
@@ -93,9 +94,9 @@ SIGKILL reports:
 }
 ```
 
-When Prat stops the agent itself, because Prat was interrupted, the run timed out or the agent
-exceeded an output limit, and the signal Prat sent ends the agent, `native_signal` names it, such
-as `"SIGTERM"`, while `status` and `error` report why Prat stopped it.
+When Pratfall stops the agent itself, because Pratfall was interrupted, the run timed out or the
+agent exceeded an output limit, and the signal Pratfall sent ends the agent, `native_signal` names
+it, such as `"SIGTERM"`, while `status` and `error` report why Pratfall stopped it.
 
 For text adapters, `output` contains complete native stdout with trailing CR/LF removed, which may
 include banners and progress text.
@@ -134,7 +135,7 @@ intermediate tool arguments and child messages do not supply a final answer.
 | `usage` | Native token counters, or null if unknown. Individual counters can also be null. |
 | `native_session_id` | The session this run used: what the agent reported, else the id requested with `--session-id`, else null. Agents with the `reports_session_id` capability report one; the rest leave it null. A reported id that is blank or cannot be encoded is dropped rather than emitted. |
 
-Unknown model and cost data stay null; Prat does not substitute the requested model or zero.
+Unknown model and cost data stay null; Pratfall does not substitute the requested model or zero.
 Copilot credits are not converted to USD.
 
 The token counters are `input_tokens`, `cached_input_tokens`, `cache_write_input_tokens`,
@@ -196,7 +197,7 @@ number, it is null while individual costs remain intact. This also applies to `e
 
 Every declared step appears in `steps`, in declared order. A step that ran carries its
 [run result](#run-results) fields after `step`; a step that never started is
-`{"step": NAME, "status": "skipped"}`. A step Prat could not launch or whose child returned an
+`{"step": NAME, "status": "skipped"}`. A step Pratfall could not launch or whose child returned an
 unusable result carries a synthesized result with `output: ""`, null `usage` and `cost_usd`, and
 an `error`. It has only `schema_version`, `status`, `exit_code`, `output`, `duration_ms`, `usage`,
 `cost_usd` and `error`: the run-result keys `agent`, `profile`, `model`, `native_exit_code`,
@@ -273,7 +274,7 @@ Each step's `invocation` is the object `prat PROFILE --dry-run --json` prints fo
 the same keys, `prompt` included. Output that does not exist yet appears as `<output of STEP>` and
 `<item of STEP>` markers, as in the [text preview](workflows.md#preview-a-workflow).
 
-Two errors are reported before Prat treats the selector as a workflow and use the plain
+Two errors are reported before Pratfall treats the selector as a workflow and use the plain
 [run shape](#run-results): a flag value that fails to parse, such as `--timeout abc`, and a config
 problem in the workflow itself, such as a `bind` or `each` source that is not an ancestor or a step
 naming an unknown selector. Read `error` and `exit_code`; `workflow` and `steps` are absent.
@@ -297,21 +298,21 @@ stable error codes and their exit codes:
 | `executable_not_found` | 127 | Configured command does not exist, or `prat doctor` found no installed agent. |
 | `executable_not_executable` | 126 | Configured command exists but cannot be executed. |
 | `timeout` | 124 | Run deadline elapsed, or the native CLI reported its own timeout. |
-| `interrupted` | `128 + signal` | Prat received SIGINT, SIGTERM or SIGHUP; a signal inherited as ignored stays ignored. The message names it, such as `interrupted by SIGHUP (signal 1)`. |
-| `native_signal` | `128 + signal` | The native CLI died from a signal Prat did not send; `native_signal` names it. |
+| `interrupted` | `128 + signal` | Pratfall received SIGINT, SIGTERM or SIGHUP; a signal inherited as ignored stays ignored. The message names it, such as `interrupted by SIGHUP (signal 1)`. |
+| `native_signal` | `128 + signal` | The native CLI died from a signal Pratfall did not send; `native_signal` names it. |
 | `native_exit` | the native status, or 1 | The native CLI exited nonzero without another failure. |
 | `protocol_error` | 1 | Native output violated the agent's documented protocol. |
 | `provider_error` | 1 | The native CLI reported a provider or model failure. |
 | `output_encoding` | 1 | Native output was not valid UTF-8 or not representable text. |
-| `output_io_error` | 1 | Prat could not read agent output or write diagnostics. |
+| `output_io_error` | 1 | Pratfall could not read agent output or write diagnostics. |
 | `process_io_error` | 1 | Process setup or I/O failed before a result existed. |
-| `internal_error` | 1 | Prat hit an unexpected failure and normalized it instead of aborting. |
+| `internal_error` | 1 | Pratfall hit an unexpected failure and normalized it instead of aborting. |
 | `stdout_limit_exceeded` | 1 | Native stdout or retained decoder state exceeded its budget. |
 | `stderr_limit_exceeded` | 1 | Native stderr exceeded its budget. |
 | `unsupported_platform` | 1 | Process execution requires POSIX. |
 
 The three signal- and status-derived exit codes vary per run; all others are fixed. A native
-status of 2, 124, 126, 127 or 128 and above would collide with Prat's own codes, so it exits 1;
+status of 2, 124, 126, 127 or 128 and above would collide with Pratfall's own codes, so it exits 1;
 `native_exit_code` keeps the original. Provider and protocol failures exit 1 unless a native
 nonzero exit takes precedence.
 
@@ -334,7 +335,8 @@ Two agent-specific cases:
   is retained.
 
 Unexpected failures use `internal_error` and still clean up the owned process group. If the
-result was already written, Prat reports the failure only on stderr to keep stdout to one object.
+result was already written, Pratfall reports the failure only on stderr to keep stdout to one
+object.
 
 ## Previews and management commands
 

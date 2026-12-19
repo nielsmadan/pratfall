@@ -1,6 +1,6 @@
 # Workflows
 
-A workflow is a named set of profile steps. Prat runs each step as its own `prat` invocation,
+A workflow is a named set of profile steps. Pratfall runs each step as its own `prat` invocation,
 passes outputs downstream, and runs independent steps in parallel. Define workflows globally or in
 a project's `.pratfile`.
 
@@ -158,7 +158,7 @@ Here `list` prints one path per line and `review` runs once per path, with the p
 With `split = "lines"`, the default, each line of the source output is an item. Lines are
 stripped, and empty lines are dropped.
 
-With `split = "json"` the source must produce a JSON array. Prat uses the source's
+With `split = "json"` the source must produce a JSON array. Pratfall uses the source's
 [structured output](json.md#run-results) when that is an array; otherwise it parses the output
 text, and then the content of its first fenced code block. Anything else fails the `each` step
 with `invalid_arguments`, as does a document containing `NaN`, `Infinity` or `-Infinity`. Each
@@ -179,8 +179,8 @@ run, 4096 at most and by default. With `overflow = "error"`, the default, a long
 `each` step with `invalid_arguments` before any instance launches: `output of step 'SOURCE' has N
 items, more than the M item limit`.
 
-With `overflow = "truncate"`, the first `max_items` items run and the rest are dropped. Prat writes
-one line to stderr when it cuts the list:
+With `overflow = "truncate"`, the first `max_items` items run and the rest are dropped. Pratfall
+writes one line to stderr when it cuts the list:
 
 ```text
 prat: workflow 'review-files' step 'review': running the first 20 of 57 items
@@ -230,10 +230,10 @@ or step runs at a time, whatever `max_parallel` says: the workflow runs the next
 declared order, and within an `each` step the next item.
 
 Each running step holds two pipes in the workflow process, so wide fan-outs need open files. While
-a workflow runs, Prat raises its own soft open-file limit to the hard limit (on macOS, at most
+a workflow runs, Pratfall raises its own soft open-file limit to the hard limit (on macOS, at most
 `kern.maxfilesperproc`); `--dry-run` leaves it alone. Each step process and its agent run with the
-limit Prat started with. If the hard limit is too low, the step that cannot start fails with `too
-many open files (limit N); lower max_parallel or raise the limit with ulimit -n`.
+limit Pratfall started with. If the hard limit is too low, the step that cannot start fails with
+`too many open files (limit N); lower max_parallel or raise the limit with ulimit -n`.
 
 ### Failed and interrupted items
 
@@ -263,21 +263,21 @@ children are launched in declared order. With `parallel = false`, one step runs 
 declared order among the ready steps.
 
 Parallel steps share one working directory. Two steps that edit files can overwrite each other's
-changes, and Prat does not detect it. Run editing steps in sequence, limit parallel steps to
+changes, and Pratfall does not detect it. Run editing steps in sequence, limit parallel steps to
 read-only tools with each agent's native flags in `native_args`, or select separate trees with each
 profile's own settings.
 
 ## Failure and interruption
 
-Before the first launch, Prat prepares every step the way the step's own run will, with a
+Before the first launch, Pratfall prepares every step the way the step's own run will, with a
 marker such as `<output of STEP>` in place of output that does not exist yet: the profile resolves,
 the agent supports its controls and native arguments, the schema, instruction, attachment and
 `add_dirs` paths can be read, the profile's `env` variables are set and do not clash with the ones
-Prat sets for the agent, an OpenRouter key is present for `provider = "openrouter"`, a step without
-a prompt receives input, and the agent's executable is found on the `PATH` the step will run with,
-the profile's `env` included. For OpenCode this runs its `opencode --version` probe, as a single
-run does. An `each` step is checked once, not per item. Every failing step prints one line, in step
-order, and nothing launches:
+Pratfall sets for the agent, an OpenRouter key is present for `provider = "openrouter"`, a step
+without a prompt receives input, and the agent's executable is found on the `PATH` the step will run
+with, the profile's `env` included. For OpenCode this runs its `opencode --version` probe, as a
+single run does. An `each` step is checked once, not per item. Every failing step prints one line,
+in step order, and nothing launches:
 
 ```text
 prat: workflow 'audit' cannot start: step 'summarize': executable 'gemini' was not found
@@ -300,15 +300,15 @@ single run.
 The JSON results returned by all steps and instances of one workflow share a 64 MiB budget. The
 step or instance whose result crosses it fails with `stdout_limit_exceeded`, which stops new
 launches like any failure. Because the budget is shared, a large `each` step cannot keep growing
-Prat's memory or the workflow result with every instance.
+Pratfall's memory or the workflow result with every instance.
 
 `--timeout` applies to each step, not to the workflow. A step that is still running after its
 timeout plus twice the termination grace plus 10 seconds is torn down and reported as `timeout`.
 `--timeout none` (or `0`) gives each step no deadline and no backstop.
 
-SIGINT, SIGTERM and SIGHUP stop the workflow. Prat forwards the signal to each running step (SIGHUP
-as SIGTERM), starts no further step, and exits with `128 + signal` and status `interrupted`. A
-signal that was already ignored when `prat` started stays ignored, so `nohup prat NAME` survives a
+SIGINT, SIGTERM and SIGHUP stop the workflow. Pratfall forwards the signal to each running step
+(SIGHUP as SIGTERM), starts no further step, and exits with `128 + signal` and status `interrupted`.
+A signal that was already ignored when `prat` started stays ignored, so `nohup prat NAME` survives a
 hangup. If the workflow process dies without cleaning up, its steps notice the parent has gone and
 terminate themselves.
 
@@ -324,13 +324,13 @@ prat: workflow 'write' failed at step 'critique': Codex exited with status 3 aft
 ```
 
 The line names the agent's status and any failure it reported in its output, not its stderr
-again: each step's stderr is relayed to Prat's stderr one line at a time with a `[STEP] ` prefix.
-When Prat's stderr is a terminal, or with `--progress`, this includes each step's launch and closing
-lines, such as `[draft] prat: launching Claude Code`; otherwise only the agents' own stderr and
-error messages are relayed.
+again: each step's stderr is relayed to Pratfall's stderr one line at a time with a `[STEP] `
+prefix. When Pratfall's stderr is a terminal, or with `--progress`, this includes each step's launch
+and closing lines, such as `[draft] prat: launching Claude Code`; otherwise only the agents' own
+stderr and error messages are relayed.
 Very long lines are split at 64 KiB. When stderr is blocked, relayed lines wait in memory, up to
-2 MiB, rather than delaying the run; once the last step has exited, Prat waits up to a second for
-the reader. Lines that still do not fit are dropped, and stderr ends with
+2 MiB, rather than delaying the run; once the last step has exited, Pratfall waits up to a second
+for the reader. Lines that still do not fit are dropped, and stderr ends with
 `prat: stderr output truncated; the reader did not keep up`.
 
 `--json` writes one object with a `steps` array holding every declared step's result, with
@@ -411,7 +411,7 @@ merge: profile=merge after=critique,polish input=upstream
     <output of polish>
 ```
 
-Before a real run, and for `--dry-run`, Prat checks the flags, the parameters, each step's
+Before a real run, and for `--dry-run`, Pratfall checks the flags, the parameters, each step's
 timeout, the working directory and the base input, then runs the [checks before the first
 launch](#failure-and-interruption) on every step; the preview prints only when they pass. A dry
 run that passes means the real run would launch its first step. It does not check that an agent is
@@ -442,7 +442,7 @@ message says where the setting belongs:
 
 A refused flag is reported before its value is checked, so `prat review --max-turns abc` gets the
 refusal rather than a number error. A malformed value of an allowed flag, such as `--timeout abc`,
-fails in the argument parser before Prat knows the selector is a workflow, so its JSON error has
+fails in the argument parser before Pratfall knows the selector is a workflow, so its JSON error has
 the [plain run shape](json.md#run-results) rather than the workflow shape.
 
 The completion notification, when enabled, names the workflow and fires once when it ends; steps
