@@ -17,7 +17,6 @@ Native `session.error` is surfaced as `type: error`, `error: {name,data: {messag
 name when no message exists. Reasoning and tool events are separate. Native CLI waits for its own
 session to become idle without emitting that idle event, so decoder completion must use the
 verified step-finish reason.
-Root cached source in `.cache/research/opencode-run.ts`.
 
 The run source reads stdin whenever no positional message is supplied, so Prat uses stdin for the
 prompt. Completed text parts are deduplicated by part ID. The latest token snapshot for each step ID
