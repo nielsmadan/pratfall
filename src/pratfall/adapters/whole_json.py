@@ -14,7 +14,11 @@ def parse(stdout: str, agent: str) -> object:
         return ResultError("stdout_limit_exceeded", f"{agent} JSON exceeds {STDOUT_BYTES} bytes")
     try:
         return json.loads(
-            stdout, parse_int=_integer, parse_float=_number, object_pairs_hook=_object
+            stdout,
+            parse_int=_integer,
+            parse_float=_number,
+            parse_constant=_constant,
+            object_pairs_hook=_object,
         )
     except json.JSONDecodeError as error:
         return _invalid(agent, error.msg)
@@ -43,6 +47,8 @@ def document_error(value: object, agent: str) -> ResultError | None:
                 item.encode("utf-8")
             except UnicodeEncodeError:
                 return encoding_error()
+        elif isinstance(item, _Constant):
+            return _invalid(agent, f"{item.literal} is not allowed")
         elif isinstance(item, float) and not math.isfinite(item):
             return ResultError("protocol_error", f"{agent} JSON contains a nonfinite number")
         elif isinstance(item, dict):
@@ -65,6 +71,10 @@ def encoding_error() -> ResultError:
     return ResultError("output_encoding", "agent output contains invalid Unicode text")
 
 
+class _Constant(float):
+    literal: str
+
+
 def _invalid(agent: str, detail: str) -> ResultError:
     return ResultError("protocol_error", f"invalid {agent} JSON: {detail}")
 
@@ -85,6 +95,12 @@ def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("duplicate object key")
+            raise ValueError(f"duplicate key {key!r}")
         result[key] = value
     return result
+
+
+def _constant(value: str) -> float:
+    number = _Constant(value)
+    number.literal = value
+    return number

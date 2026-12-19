@@ -52,10 +52,11 @@ paths in it resolve from the global file's directory instead of the repository. 
 A prompt over its limit now names where the limit was set: `prompt is N bytes; the limit is 4 MiB
 (built-in default); raise max_prompt to send more`, or `the limit is 1 MiB (Gemini takes the
 prompt as an argument)` for an agent that takes the prompt as an argument. Invalid Codex or Qwen
-JSONL and a bad `--schema` file name the reason, such as `duplicate key 'x'` or `NaN is not
-allowed`. Scripts that match the old `the limit is 4194304 (4 MiB)`, `the limit for Gemini is`,
-`duplicate object key` or `nonfinite number` text should match the new messages, or read
-`error.code`, which is unchanged.
+JSONL, an invalid JSON document from Claude Code, Cursor, Droid, Gemini, Goose, Grok Build,
+OpenClaw, Reasonix or Mistral Vibe, and a bad `--schema` file name the reason, such as
+`duplicate key 'x'` or `NaN is not allowed`. Scripts that match the old
+`the limit is 4194304 (4 MiB)`, `the limit for Gemini is`, `duplicate object key` or
+`nonfinite number` text should match the new messages, or read `error.code`, which is unchanged.
 
 ## Upgrading to 1.4.0
 
