@@ -595,7 +595,7 @@ form, as in `--add-dir=-directory`.
 The selected paths must exist as directories, including for `--dry-run`. Unsupported settings,
 native flag collisions and invalid directories fail before prompt files, stdin, context or editor
 input is acquired. Directory contents are read by the native agent; paths are not snapshots.
-`config validate` and `profiles` do not inspect those directories.
+`prat list`, `prat help` and `prat config validate` do not inspect those directories.
 
 Claude, Codex and Copilot use native `--add-dir`; Gemini and Qwen use `--include-directories`.
 Gemini and Qwen cannot represent commas or trailing whitespace in these paths, so Prat rejects
