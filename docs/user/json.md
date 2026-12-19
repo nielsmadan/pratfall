@@ -19,8 +19,9 @@ Every `--json` output follows these rules:
 
 - `--json` prints exactly one object on stdout, with `schema_version`, for every command that has
   a result, including help. Only `prat completion` is exempt.
-- Every JSON error carries `status: "error"`, `exit_code` and `error: {code, message}`. A run that
-  fails before launch also carries the other run fields: `output` is `""`, `duration_ms` is `0`,
+- Every JSON failure carries a `status` other than `success` (`error`, or `timeout` and
+  `interrupted` for those failures), `exit_code` and `error: {code, message}`. A run that fails
+  before launch also carries the other run fields: `output` is `""`, `duration_ms` is `0`,
   `agent`, `profile` and `model` are set once the selector resolved, and the rest are null.
   Success is the exit code, or an `error` that is null or absent.
 - Keys are snake_case and equal the config key where one exists.
@@ -418,8 +419,8 @@ a wrong type, an invalid profile name or `version`. That is one problem, followe
 and workflow problems of the files that did load. The agents then use the
 commands of each file that loads on its own, or their built-in command, and `notes` names the
 files whose agent commands are not applied; `notes` is empty otherwise. A failed version probe is
-not a problem and leaves the exit code unchanged. An interrupted probe adds interrupted management
-status and exits with `128 + signal`.
+not a problem and leaves the exit code unchanged. An interrupted probe adds `status: "interrupted"`,
+`exit_code` `128 + signal` and an `error` with code `interrupted`.
 
 ## Help pages
 
