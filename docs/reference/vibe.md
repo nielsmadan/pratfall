@@ -13,8 +13,8 @@ use native settings or a trusted command prefix selecting an existing `VIBE_ACTI
 limits may interrupt after usage exceeds them, so Prat adds no stronger spending guarantee.
 Accepted native flags `--max-tokens`, `--enabled-tools`, `--disabled-tools` and `--agent` each take
 one value. Max tokens counts cumulative prompt plus completion tokens; it is only native passthrough.
-Prompt/output, budgets, model/effort, config/cwd/worktree/session/resume/continue, harness,
-setup/update and remote controls are reserved or rejected. `--teleport` is explicitly reserved:
+Prompt/output, budgets, model/effort, cwd/worktree/session/resume/continue, harness,
+setup/update and remote controls are reserved; config flags pass as native arguments. `--teleport` is explicitly reserved:
 it may synchronize/push Git state and changes JSON to a remote-history object. No remote aliases
 are declared by the pinned parser. Version probing uses `--version`.
 
