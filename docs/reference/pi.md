@@ -86,4 +86,5 @@ messages, not unreported native work such as compaction or extension-owned infer
 ## OpenRouter provider (recorded 2026-11-21)
 
 With `provider = "openrouter"` Prat passes `--model openrouter/MODEL`, adding the prefix only when
-the model lacks it. Pi reads its own OpenRouter credentials. Not live-verified; the live check is pending.
+the model lacks it. A provider run without a model fails before launch. Pi reads its own OpenRouter
+credentials. Not live-verified; the live check is pending.

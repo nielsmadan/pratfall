@@ -122,5 +122,6 @@ tests, without native inference.
 ## OpenRouter provider (recorded 2026-11-21)
 
 With `provider = "openrouter"` Prat passes `--model openrouter/MODEL`, adding the prefix only when
-the model lacks it; on 2.x a variant still follows as `#EFFORT`. OpenCode reads its own OpenRouter
-credentials. Not live-verified; the live check is pending.
+the model lacks it; on 2.x a variant still follows as `#EFFORT`. A provider run without a model
+fails before launch. OpenCode reads its own OpenRouter credentials. Not live-verified; the live
+check is pending.
