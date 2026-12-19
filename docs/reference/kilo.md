@@ -16,9 +16,9 @@ still checks `kilo`, not `env`. No shell is involved and the parent environment 
 
 Public model, effort and attachments map to `--model provider/model`, `--variant VALUE`, and
 repeated `--file=PATH`. Prat knows `--auto`, `--thinking` and `--print-logs` (no value) and
-`--agent`, `--title` and `--log-level` (one value); other native flags pass as one token. No
-approval flag is injected. Remote attachment, resume, cwd, prompt and output selectors are
-reserved; sharing passes.
+`--agent`, `--title`, `--log-level` and `--file`/`-f` (one value); other native flags pass as one
+token. Native `--file`/`-f` conflicts with active public attachments. No approval flag is
+injected. Remote attachment, resume, cwd, prompt and output selectors are reserved; sharing passes.
 
 The [schema](https://github.com/Kilo-Org/kilocode/blob/main/packages/schema/src/v1/session.ts)
 and run emitter match the [OpenCode streaming contract](opencode.md): completed text parts,
