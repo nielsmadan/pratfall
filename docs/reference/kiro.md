@@ -10,7 +10,8 @@
 Docs advertise `--output-format stream-json` on V2/V3, but omit complete event schemas.
 The 2026-10-13 [headless reference](https://kiro.dev/docs/cli/headless/) documents
 `kiro-cli chat --v3 --no-interactive` and `--agent-engine <v1|v2|v3>`; the earlier claim that
-classic chat cannot use V3 is stale. Prat does not force an engine.
+classic chat cannot use V3 is stale. Prat does not force an engine. Engine selectors (`--v2`,
+`--v3`, `--classic`, `--agent-engine`) are reserved, so the native default engine runs.
 Native exit codes include 0 success, 1 failure, 3 mandatory MCP startup failure, and 4 for an
 unavailable selected agent. In V3, an unavailable requested model can produce a warning and the
 run continues; passing `--model` does not guarantee the requested model was used.
