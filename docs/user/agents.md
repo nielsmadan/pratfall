@@ -31,7 +31,7 @@ it does not maintain a fixed model catalog.
 | OpenCode | `opencode` | `oc` | Structured stream, token usage, and per-step native USD cost (usually unknown on 2.x); model IDs unavailable |
 | Warp | `warp` | none | Legacy executable `oz`; NDJSON agent text; model override, no effort or accounting |
 | Qwen Code | `qwen` | none | JSONL final result, token counts and root-message model IDs; model and native session-turn limit |
-| Amp | `amp` | none | JSONL final result and optional token counts; no generic model, effort or budget override |
+| Amp | `amp` | none | JSONL final result and optional token counts; invocation-only fast override; no generic model, effort or budget override |
 | Reasonix | `reasonix` | `rx` | Whole JSON final result and native token counts; configured provider selector and provider-specific effort |
 | Droid | `droid` | `dr` | Whole JSON result; model and provider-specific reasoning effort; accounting unknown |
 | Kimi Code | `kimi` | none | Latest assistant text and returned session ID; native autoapproval; model override; accounting unknown |
@@ -74,7 +74,7 @@ See [schema output rules](running.md#request-schema-output) and the verified con
 
 There is no verified hard token cap shared by all agents. Claude and Vibe expose native USD and
 turn budgets. Copilot's soft per-response AI-credit limit is a native argument:
-`prat copilot "…" -- --max-ai-credits=50`. Hermes, Qwen, Cortex and Grok support native turn counts. Prat forwards these controls with their
+`prat copilot "…" -- --max-ai-credits=50`. Hermes, Qwen, Cortex, Grok and Goose support native turn counts. Prat forwards these controls with their
 native guarantees.
 
 ### Fast mode
@@ -432,7 +432,7 @@ to its default agent for an unknown or subagent-only name. See
 
 | Agent | Native mapping | Supported input |
 | --- | --- | --- |
-| Codex | Repeated `--image=PATH`, followed by `-- -` for the stdin task | Images; comma-free paths. |
+| Codex | Repeated `--image=PATH`, after the `-` that reads the task from stdin | Images; comma-free paths. |
 | Hermes | `--image=PATH` | One image per query. |
 | Copilot | Repeated `--attachment=PATH` | Images and native documents. |
 | OpenCode / Kilo | Repeated `--file=PATH` | Files; public attachments reject directories. |
