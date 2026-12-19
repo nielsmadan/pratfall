@@ -200,7 +200,9 @@ _RUN_OPTIONS: tuple[_RunOption, ...] = (
         "Enable or disable supported native fast mode for this run.",
     ),
     _RunOption(
-        "--timeout SECONDS", ("--timeout",), "Set the wall-clock deadline in seconds, or none."
+        "--timeout SECONDS",
+        ("--timeout",),
+        "Set the wall-clock deadline in seconds, or none (0 also turns it off).",
     ),
     _RunOption("--max-budget-usd USD", ("--max-budget-usd",), "Set a supported native USD budget."),
     _RunOption("--max-turns COUNT", ("--max-turns",), "Set a supported native turn limit."),

@@ -5628,6 +5628,7 @@ def test_default_timeout_is_an_hour(tmp_path: Path, capsys: pytest.CaptureFixtur
         ("timeout = 0", ["--timeout", "5"], 5.0),
         ('timeout = "none"', [], 0),
         ("timeout = 30", ["--timeout", "none"], 0),
+        ("timeout = 30", ["--timeout", "0"], 0),
     ],
 )
 def test_an_off_timeout_overrides_like_any_value(

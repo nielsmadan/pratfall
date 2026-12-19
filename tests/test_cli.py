@@ -138,6 +138,10 @@ def test_top_level_help_exposes_run_contract(capsys: pytest.CaptureFixture[str])
     output = capsys.readouterr().out
     assert "prat [RUN_OPTIONS] SELECTOR [PROMPT | VALUE...] [-- NATIVE_ARGS]" in output
     assert "  --param NAME=VALUE        Fill a prompt parameter; repeat for several." in output
+    assert (
+        "  --timeout SECONDS         Set the wall-clock deadline in seconds, or none "
+        "(0 also turns it off).\n"
+    ) in output
     for flag in (
         "--prompt TEXT",
         "-f, --file PATH",
