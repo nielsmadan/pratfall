@@ -112,8 +112,9 @@ meanings; case variants of `input` such as `$Input` are rejected, and any other 
 Malformed placeholders fail configuration loading even in unused templates.
 See [applying templates](running.md#apply-a-template) for input composition and limits.
 
-A template is a prompt for any agent or profile, chosen per run with `-t`. To keep a prompt together with an agent and its settings, or to give a workflow step a
-prompt, [give a profile its own prompt](#give-a-profile-its-own-prompt) instead.
+A template is a prompt for any agent or profile, chosen per run with `-t`. To keep a prompt
+together with an agent and its settings, or to give a workflow step a prompt,
+[give a profile its own prompt](#give-a-profile-its-own-prompt) instead.
 
 ## Give a profile its own prompt
 
@@ -145,8 +146,8 @@ one run. The prompt is validated like a template, even for unused profiles.
   agent = "codex"
   ```
 - `[defaults]` does not accept `prompt`.
-- `prat list profiles` shows the prompt and its parameters, and `prat help NAME` the full
-  prompt.
+- `prat list profiles` shows a prompt's parameters (`--json` the prompt), and `prat help NAME`
+  the full prompt.
 
 ## Choose a config file
 
@@ -246,21 +247,27 @@ prat config init --local
 ```
 
 `config init` creates the commented starter with mode `0600` and fails if the file already exists.
-`--local` writes `./.pratfile` instead of the global file. It refuses, exit 2, when a `.pratfile` in
-a folder above already applies here (`--local: PATH already applies here; edit it, or run from its
-folder`; for a `.pratfile` in your home directory or above it, the message gives the same advice
-as an ordinary run: `a .pratfile in your home directory applies to every folder under it; use the
-global config instead: PATH`), or when the current folder is your home directory or contains it
-(`--local: DIR: a .pratfile in your home directory …; use the global config instead: PATH (prat
-config init)`), and cannot be combined with `--config`. Unless the folder is already trusted, it prints the
-`prat trust DIR` command to run once you have reviewed the file; it never trusts the folder itself.
+`--local` writes `./.pratfile` instead of the global file:
+
+- It refuses, exit 2, when a `.pratfile` in a folder above already applies here: `--local: PATH
+  already applies here; edit it, or run from its folder`. For a `.pratfile` in your home directory
+  or above it, the message gives the same advice as an ordinary run: `a .pratfile in your home
+  directory applies to every folder under it; use the global config instead: PATH`.
+- It refuses, exit 2, when the current folder is your home directory or contains it: `--local:
+  DIR: a .pratfile in your home directory …; use the global config instead: PATH (prat config
+  init)`.
+- It cannot be combined with `--config`.
+- Unless the folder is already trusted, it prints the `prat trust DIR` command to run once you have
+  reviewed the file; it never trusts the folder itself.
+
 Ordinary runs never write configuration.
 
 ## Merge global and local settings
 
 Settings resolve from highest to lowest priority:
 
-**Invocation flags → selected profile → its `extends` chain → local defaults → global defaults.**
+**Invocation flags → selected profile → its `extends` chain → local defaults → global
+defaults.**
 
 | Setting | Merge rule |
 | --- | --- |
@@ -336,8 +343,9 @@ profile reaches only the children that ask for it.
 
 Rules:
 
-- `extends` takes one profile name. Chains are allowed (`weekly` → `claude-slow` → `claude-base`)
-  and give composition without a precedence rule to memorise: the nearest ancestor wins.
+- `extends` takes one profile name. Chains are allowed (`weekly` → `claude-slow` →
+  `claude-base`) and give composition without a precedence rule to memorise: the nearest ancestor
+  wins.
 - The parent is looked up in the merged namespace of both loaded files, so a `.pratfile` child
   can extend a base defined in the global config.
 - A profile with `extends` may omit `agent` and takes its nearest ancestor's. A profile without
@@ -442,11 +450,11 @@ prat --config custom.toml config validate
 list SECTION` prints one of them, and `--json` returns every field. A profile row shows NAME,
 AGENT, EXTENDS, SETS (what the profile itself sets) and FROM: `global` for the global config file,
 `local` for the `.pratfile` or a `--config` file, or `local, replaces global` when a local profile
-replaces a global one of the same name. A profile
-that cannot be resolved, such as one whose `extends` names no profile, stays listed with AGENT `-`
-and FROM `… (broken; prat config validate)`. SETS shows short values in full and text or list settings, such as
-`prompt`, `instructions` and `native_args`, by key only, with a prompt's parameters in
-brackets: `prompt (topic)`. On a terminal a long SETS cell is cut with `…` to fit the width, never
+replaces a global one of the same name. A profile that cannot be resolved, such as one whose
+`extends` names no profile, stays listed with AGENT `-` and FROM `… (broken; prat config
+validate)`. SETS shows short values in full and text or list settings, such as `prompt`,
+`instructions` and `native_args`, by key only, with a prompt's parameters in brackets: `prompt
+(topic)`. On a terminal a long SETS cell is cut with `…` to fit the width, never
 below 20 columns; piped output is never cut.
 
 `prat help NAME` shows a profile's resolved settings with the origin of each value:
@@ -468,10 +476,10 @@ prompt:
 ```
 
 ORIGIN names the profile layer or `defaults` table that set the value, with ` (local)` when it came
-from the `.pratfile` or `--config` file; `agents.NAME` for a `command_prefix` from `[agents.NAME]`; or `built-in
-default`. `prompt` and `instructions`, and any other value that would make a row wider than 100
-columns, read `(below)` in VALUE and follow the table under their own heading, indented and in
-full.
+from the `.pratfile` or `--config` file; `agents.NAME` for a `command_prefix` from `[agents.NAME]`;
+or `built-in default`. `prompt` and `instructions`, and any other value that would make a row
+wider than 100 columns, read `(below)` in VALUE and follow the table under their own heading,
+indented and in full.
 
 `config path` prints one line per config file in effect, global first, with a note when a file is
 not loaded:
@@ -485,14 +493,15 @@ The global line reads `(not created; prat config init)` when that file does not 
 `--config PATH` file shows as `local   PATH (--config)` beside the global line, since it merges
 over it. An untrusted `.pratfile` in your home directory or above it reads `(untrusted, not
 loaded; a .pratfile in your home directory applies to every folder under it; use the global config
-instead: PATH)` instead, and one that is owned by another user
-or sits in a folder other users can write reads `(untrusted, not loaded; it is owned by NAME; pass
-it with --config)` or `(untrusted, not loaded; its directory can be written by other users; pass it
-with --config)`. There is no `local` line when no
-`.pratfile` is found. `--json` returns `files`, one
+instead: PATH)` instead. One that is owned by another user, or sits in a folder that another user
+owns or that other users can write, reads `(untrusted, not loaded; it is owned by NAME; pass it
+with --config)`, `(untrusted, not loaded; its directory is owned by NAME; pass it with --config)`
+or `(untrusted, not loaded; its directory can be written by other users; pass it with --config)`.
+There is no `local` line when no `.pratfile` is found. `--json` returns `files`, one
 `{"scope", "path", "exists", "loaded", "trusted"}` record per line, with `trusted` null for the
 global and `--config` files. `config init` targets the global file unless `--local` or
-`--config PATH` is supplied. `config validate` checks the merged configuration and lists the loaded files.
+`--config PATH` is supplied. `config validate` checks the merged configuration and lists the
+loaded files.
 
 Runs, `list` and `help` check each loaded file for TOML syntax, unknown keys, field types, names
 and `version` before merging, and fail on the first error. `prat doctor` and `prat config validate`
@@ -533,20 +542,15 @@ user's home. Paths preserve directory-symlink traversal through `..`; no shell o
 expansion occurs. A higher-priority list replaces the entire inherited list. `add_dirs = []`
 clears inherited directories and is neutral even for an agent without directory support.
 
-Defaults apply to every profile. An unsupported profile must clear `add_dirs` explicitly or it
-fails when it runs. The inventory
-shows resolved paths. Configuration listing and validation do not check directory existence;
-only the selected run checks directories, before reading the prompt or opening an editor.
-Gemini and Qwen reject paths containing commas or ending in whitespace because their native
-parsers split commas and trim values. A nonempty public list conflicts with the corresponding
-native directory flags in `native_args`; empty lists leave native flags usable.
-
-Selected directory paths are canonicalized through the filesystem before native argv is built.
-This preserves symlink/`..` targets even when a native parser would otherwise collapse `..`
-lexically. Config inspection retains the joined source spelling and does not inspect targets.
-
-The Gemini/Qwen delimiter restrictions apply to both configured spellings and selected canonical
-targets. Configuration validation rejects an unrepresentable spelling without inspecting its target.
+An agent that does not support this setting fails when a `[defaults]` value reaches it (see
+[Create a profile](#create-a-profile)); share it through a base profile instead
+([Extend a profile](#extend-a-profile)). `prat help NAME` and `prat list profiles --json` show the
+resolved paths. Configuration listing and validation do not check directory existence; only the
+selected run checks directories, before reading the prompt or opening an editor. Gemini and Qwen
+reject paths containing commas or ending in whitespace because their native parsers split commas
+and trim values. A nonempty public list conflicts with the corresponding native directory flags in
+`native_args`; empty lists leave native flags usable. See
+[extra directories](running.md#include-extra-directories) for how a run checks and passes them.
 
 ## Appended instructions
 
@@ -560,16 +564,19 @@ Use either `instructions = "Cite file paths"` or `instructions_file = "rules.md"
 or `[defaults]`, for Claude, Codex, Qwen or Droid. Both fields in the same table are an error.
 They are one override group across CLI, profile, local defaults and global defaults: a higher
 layer's text replaces an inherited file, and a higher layer's file replaces inherited text.
-Only the winning field retains source provenance. Blank text is invalid, not a clearing value.
+`prat help NAME` names the source of the winning field only. Blank text is invalid, not a
+clearing value.
 
 A file path is based on its defining config's directory even when inherited. Configuration
 listing and validation check types, inline text, capabilities and native conflicts without
 opening instruction files. Only a selected run reads its winning file, before prompt acquisition.
-Backend-specific defaults affect every profile: an unsupported profile fails when it runs.
-Put instructions on supported profiles when sharing a config across other backends.
+An agent that does not support this setting fails when a `[defaults]` value reaches it (see
+[Create a profile](#create-a-profile)); share it through a base profile instead
+([Extend a profile](#extend-a-profile)).
 
 Codex replaces its native configured `developer_instructions` value for the invocation, while
-retaining its built-in guidance. See [content bounds and native mappings](running.md#append-instructions).
+retaining its built-in guidance. See
+[content bounds and native mappings](running.md#append-instructions).
 
 ## Tool availability
 
@@ -613,18 +620,14 @@ attachments = ["images/screenshot.png", "images/detail.png"]
 
 `attachments` is an ordered array of nonempty path strings. Paths resolve relative to the defining
 configuration file, independently for global defaults, local defaults and profiles. CLI
-`--attachment` paths use the invocation directory, even with `--cwd`. A higher-priority array replaces the whole
-inherited list; `attachments = []` clears it and is neutral on every backend. Defaults affect every
-profile, so unsupported profiles must clear backend-specific attachments or they fail when run.
-Hermes accepts at most one attachment.
+`--attachment` paths use the invocation directory, even with `--cwd`. A higher-priority array
+replaces the whole inherited list; `attachments = []` clears it and is neutral on every backend.
+An agent that does not support this setting fails when a `[defaults]` value reaches it (see
+[Create a profile](#create-a-profile)); share it through a base profile instead
+([Extend a profile](#extend-a-profile)). Hermes accepts at most one attachment.
 
-Loading, listing and validating configuration do not open attachment files. Only the selected
-invocation validates its winning files before prompt acquisition; missing files in unused profiles
-or overridden arrays are not read. Selected paths become canonical filesystem targets to preserve
-symlink/`..` traversal. Each must be regular and readable. Prat checks a single byte without text
-conversion and passes the path to the native agent. Files can change after validation; there is no
-snapshot. Native image/document formats, model support and size limits remain native-authoritative.
-See [running with attachments](running.md#native-attachments) for restrictions and task input.
+See [running with attachments](running.md#native-attachments) for how the selected files are
+checked.
 
 ## Configure schema output
 
@@ -639,8 +642,9 @@ Schemas are supported for Claude, Codex and Qwen (v0.24.0+).
 overrides it relative to the invocation directory. Prat preserves symlink/`..` traversal and reads
 only the winning selected file, before prompt acquisition. `prat help NAME` shows source paths;
 `prat config validate` checks structure and capabilities without opening schema files.
-Schema defaults inherited by an unsupported profile fail that profile when it runs. Use
-agent-specific profiles for backend-specific defaults.
+An agent that does not support this setting fails when a `[defaults]` value reaches it (see
+[Create a profile](#create-a-profile)); share it through a base profile instead
+([Extend a profile](#extend-a-profile)).
 See [schema output](running.md#request-schema-output) for input limits and native validation.
 
 

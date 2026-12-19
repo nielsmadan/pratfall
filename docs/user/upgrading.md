@@ -32,11 +32,12 @@ ended the agent, including one Prat stopped on a timeout or interruption. The me
 
 `prat doctor` now checks the config as `prat config validate` does and reports the problems it
 finds instead of refusing to run. It prints a `Config` section, an `Agents` section and a last line
-`no problems found`, `1 problem found` or `N problems found`, and exits 2 for a config problem and 127 when no
-agent is installed, where it used to exit 0. A script that runs `prat doctor && …` now stops on a
-broken setup. Its JSON renames each agent's `available` to `installed`, adds `files`, `problems`
-and `notes` in the `config validate --json` shape, and adds `status`, `exit_code` and `error` when
-there is a problem. Read `.agents[].installed` instead of `.agents[].available`.
+`no problems found`, `1 problem found` or `N problems found`, and exits 2 for a config problem and
+127 when no agent is installed, where it used to exit 0. A script that runs `prat doctor && …`
+now stops on a broken setup. Its JSON renames each agent's `available` to `installed`, adds
+`files`, `problems` and `notes` in the `config validate --json` shape, and adds `status`,
+`exit_code` and `error` when there is a problem. Read `.agents[].installed` instead of
+`.agents[].available`.
 
 A `.pratfile` owned by another user is no longer loaded, even in a trusted directory, and `prat
 trust` now refuses a directory that another user owns or that other users can write to. On a
