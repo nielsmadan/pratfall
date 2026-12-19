@@ -15,16 +15,17 @@ checks that variable; without it, work can outlive the process group Prat owns. 
 still checks `kilo`, not `env`. No shell is involved and the parent environment is unchanged.
 
 Public model, effort and attachments map to `--model provider/model`, `--variant VALUE`, and
-repeated `--file=PATH`. Accepted native flags are `--auto`, `--thinking`, `--print-logs`, `--agent`,
-`--title` and `--log-level`; the latter three take one value. No approval flag is injected.
-Remote attachment, resume, sharing, cwd, prompt and output selectors are reserved or rejected.
+repeated `--file=PATH`. Prat knows `--auto`, `--thinking` and `--print-logs` (no value) and
+`--agent`, `--title` and `--log-level` (one value); other native flags pass as one token. No
+approval flag is injected. Remote attachment, resume, cwd, prompt and output selectors are
+reserved; sharing passes.
 
 The [schema](https://github.com/Kilo-Org/kilocode/blob/main/packages/schema/src/v1/session.ts)
 and run emitter match the [OpenCode streaming contract](opencode.md): completed text parts,
 step-finish reasons, native errors, per-step token counts and native USD cost. Only root-session
 parts are emitted. Kilo and OpenCode share the bounded
 [protocol consumer](../../src/pratfall/adapters/opencode_stream.py); its protocol diagnostics
-name Kilo for a Kilo run. They retain separate builders and native argument allowlists.
+name Kilo for a Kilo run. They retain separate builders and native flag lists.
 Native nonzero exits and error records fail even after an answer; a stop step is required for
 success. Usage snapshots replace the same step's earlier snapshot. Model metadata is not currently
 normalized, and no session ID is reported by this shared consumer.
