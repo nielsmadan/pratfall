@@ -2,8 +2,8 @@
 
 Releases use [curtains](https://github.com/nielsmadan/curtaincall) 2.4 or later; install it first
 with `brew install nielsmadan/tap/curtaincall`. `just release` runs it with the
-[release policy](../scripts/release.json): it prepares an annotated tag, atomically pushes `main`
-and that tag, then prints workflow and release links and finishes. Publication runs
+[release policy](../scripts/release.json): it prepares a signed annotated tag, atomically pushes
+`main` and that tag, then prints workflow and release links and finishes. Publication runs
 asynchronously; local success confirms the Git push. The
 [workflow](../.github/workflows/release.yml) attaches the wheel and sdist and updates
 `nielsmadan/homebrew-tap`. Pratfall is not published to PyPI.
@@ -24,6 +24,9 @@ uses Git for remote inspection and publication of the branch and tag, with Git p
 repository. It never fetches: the fetched `origin/main` must be an ancestor of `HEAD`, so fetch or
 pull first. Every historical `vMAJOR.MINOR.PATCH` tag, not just the latest, must exist both locally
 and on origin and peel to the same commit.
+
+The policy sets `sign`, so curtains signs the release commit and tag, and the checkout needs a
+working Git signing key (`user.signingkey`, plus `gpg.format = ssh` for an SSH key).
 
 The workflow needs `HOMEBREW_TAP_TOKEN` as a repository Actions secret: a fine-grained PAT
 restricted to write access on `nielsmadan/homebrew-tap`. The workflow can create an absent
@@ -50,11 +53,13 @@ still match the reviewed state.
 Curtains runs the configured stages in [release.json](../scripts/release.json): they update
 `pyproject.toml` and run `uv lock`, and curtains adds the release's entry to the top of
 `CHANGELOG.md`. Only those three files may change. It creates a `chore: release VERSION` commit,
-tags it with the annotated `vVERSION` tag and pushes `main` and the tag atomically. Failures preserve local state
+tags it with the signed annotated `vVERSION` tag and pushes `main` and the tag atomically.
+Failures preserve local state
 for inspection; never replace a published tag. Check the linked workflow for publication success or failure. A failed
 workflow leaves the remote tag in place for a retry after fixing its cause.
 
-Every publication is a regular GitHub release carrying the wheel, sdist and Homebrew formula.
+Every publication is a regular GitHub release carrying the wheel and sdist; the formula goes to the
+tap.
 
 The changelog entry lists the release's breaking changes, `feat` commits and `fix`/`perf` commits;
 earlier entries are never rewritten. Release, tagging, publication, tap changes and global command
@@ -80,8 +85,11 @@ are the version's `CHANGELOG.md` entry as tagged (`curtains ci notes`) plus a co
 
 ## Check installed packages locally
 
-Run these checks after changes to parsing, configuration, adapters, normalization, or process
-cleanup. The [harness](../scripts/qa_installed.py) uses fake native commands, a restricted PATH and
+Run `just check-dist` after changes to parsing, configuration, adapters, normalization, or process
+cleanup. It is the recipe CI and the release workflow run (see
+[above](#verify-artifacts-before-publication)), and it writes its report to
+`.cache/release/qa-installed.json`. The [harness](../scripts/qa_installed.py) uses fake native
+commands, a restricted PATH and
 disposable XDG configuration. Workflow scenarios run against both wheel and sdist installations,
 covering template listings, composed prompt previews, extraction with native failure metadata and
 raw traces, and a fake editor on a controlling terminal. Editor scenarios verify terminal
@@ -106,55 +114,9 @@ catch drift early; installed QA compares the real `prat list agents --json` outp
 expectations also include passthrough flags, so they are not catalog mirrors. Extend their parity
 checks against adapter `build()` output rather than adding another manually synchronized table.
 
-The offline procedure requires an available Python 3.13 interpreter, the synced development
-environment, and cached Hatchling 1.32.0 plus its dependencies. From the repository root:
-
-```sh
-mkdir -p .cache
-qa_root=$(mktemp -d .cache/prat-qa.XXXXXX)
-mkdir -p "$qa_root/artifacts" "$qa_root/consumer"
-uv venv --offline --no-python-downloads --python 3.13 "$qa_root/build-env"
-uv pip install --offline --no-python-downloads \
-  --python "$qa_root/build-env/bin/python" "hatchling==1.32.0"
-uv build --offline --no-python-downloads --no-build-isolation \
-  --python "$qa_root/build-env/bin/python" --sdist --out-dir "$qa_root/artifacts"
-sdist=$(find "$qa_root/artifacts" -name '*.tar.gz' -type f)
-uv build --offline --no-python-downloads --no-build-isolation \
-  --python "$qa_root/build-env/bin/python" --wheel "$sdist" --out-dir "$qa_root/artifacts"
-wheel=$(find "$qa_root/artifacts" -name '*.whl' -type f)
-uv venv --offline --no-python-downloads --python 3.13 "$qa_root/env-wheel"
-uv pip install --offline --no-python-downloads --no-deps \
-  --python "$qa_root/env-wheel/bin/python" "$wheel"
-uv venv --offline --no-python-downloads --python 3.13 "$qa_root/env-sdist"
-uv pip install --offline --no-python-downloads \
-  --python "$qa_root/env-sdist/bin/python" "hatchling==1.32.0"
-uv pip install --offline --no-python-downloads --no-build-isolation --no-deps \
-  --python "$qa_root/env-sdist/bin/python" "$sdist"
-uv run --offline --no-python-downloads --frozen --no-sync python scripts/qa_installed.py \
-  --prat "$qa_root/env-wheel/bin/prat" \
-  --sdist-prat "$qa_root/env-sdist/bin/prat" \
-  --wheel "$wheel" \
-  --sdist "$sdist" \
-  --expected-version "$(sed -n 's/^version = "\([^"]*\)"/\1/p' pyproject.toml)" \
-  --base-revision "$(git rev-parse HEAD)" \
-  --work-dir "$qa_root/run" \
-  --output "$qa_root/results.json"
-```
-
-A missing interpreter or cache entry is a failed prerequisite. Populate caches separately with
-network access, then restart the offline procedure in a new directory:
-
-```sh
-uv sync --frozen
-prep_root=$(mktemp -d .cache/prat-qa-prep.XXXXXX)
-uv venv --python 3.13 "$prep_root"
-uv pip install --python "$prep_root/bin/python" "hatchling==1.32.0"
-```
-
-Keep the offline flags on the verification commands. Read their complete exit status and result
-JSON. Matching source/archive/install runtime manifests and artifact hashes identify what was
-tested. Keep results with release artifacts; remove disposable environments after checking cleanup.
-See [test isolation and evidence](execution.md#test-isolation-and-evidence) for coverage boundaries.
+Read the recipe's complete exit status and the report JSON. Matching source/archive/install
+runtime manifests and artifact hashes identify what was tested. See
+[test isolation and evidence](execution.md#test-isolation-and-evidence) for coverage boundaries.
 
 An offline sdist installation can reuse uv's cached wheel. To check the source build itself,
 preinstall the backend dependencies and add
