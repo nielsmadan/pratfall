@@ -56,11 +56,13 @@ prat simple "review this change"
 prat simple --effort high "investigate this failure"
 ```
 
-Each profile requires an `agent`, given as a [full name or alias](agents.md). Optional fields are
-`model`, `provider`, `effort`, `fast`, `timeout`, `max_prompt`, `native_args`, `add_dirs`, `attachments`, `instructions`,
-`instructions_file`, `prompt`, `schema`, `session_id`,
-`notify`, `notify_method`, `notify_after`, `command_prefix`, `env`, and the agent's supported
-budget fields (`max_budget_usd`, `max_turns`).
+Each profile requires an `agent`, given as a [full name or alias](agents.md), unless it `extends`
+another profile. Optional fields are `extends`, `model`, `provider`, `effort`, `fast`, `timeout`,
+`max_prompt`, `native_args`, `add_dirs`, `attachments`, `instructions`, `instructions_file`,
+`prompt`, `schema`, `session_id`, `notify`, `notify_method`, `notify_after`, `command_prefix`,
+`env`, and the agent's supported budget fields (`max_budget_usd`, `max_turns`). Profile names start
+with a letter or digit, followed by letters, digits, underscores or hyphens, and cannot be the name
+of a workflow.
 Use `[defaults]` for shared settings. `timeout` is in seconds and defaults to 3600; `timeout =
 "none"` or `timeout = 0` turns the deadline off, and like any value it overrides lower layers, so
 `--timeout 600` on the command line restores one.
@@ -209,6 +211,10 @@ Like git's `safe.directory`, Prat also checks who owns the file and who can writ
 prat: /tmp/.pratfile: local config is not trusted, and its directory can be written by other users; review it, then pass it with --config /tmp/.pratfile
 ```
 
+Trusting a directory also covers folders under it that other users can write. A `.pratfile` that
+another user creates or replaces in such a folder is owned by them, so the owner check still
+refuses it; trust the narrowest directory that holds your repositories.
+
 Shell completion skips an untrusted `.pratfile` and still offers names from the global config.
 
 List and revoke trusted directories with:
@@ -224,7 +230,7 @@ with ` (missing)`; with an empty store it prints nothing. `--revoke [DIR]` remov
 `(missing)` entry can be removed by the path `--list` printed. Revoking a directory that was never
 trusted reports `DIR was not trusted` and succeeds. A directory that is trusted only through a
 trusted parent cannot be revoked on its own: Prat exits 2, names the parent and leaves the store
-unchanged. `--list`, `--revoke` and a bare `DIR` cannot be combined.
+unchanged. `--list` cannot be combined with `--revoke` or a `DIR` (exit 2).
 
 With `--json`, `prat trust` prints the directory's `path` and `"trusted": true`, `--revoke` prints
 `path` and `"trusted": false`, and `--list` prints `directories`, an array of `path` and
@@ -261,10 +267,12 @@ Settings resolve from highest to lowest priority:
 | `[defaults]` | Merge field by field; local values win, with the instruction pair grouped below. |
 | `[profiles.NAME]` | A local profile replaces the entire global profile with that name. |
 | `[templates.NAME]` | A local template replaces the entire global template with that name. |
+| `[workflows.NAME]` | A local workflow replaces the entire global workflow with that name. |
 | `[agents.NAME].command` | A local command array replaces the global array for that agent. |
 | `[agents.NAME].command_prefix` | A local prefix replaces the global prefix for that agent, independently of `command`. |
 | `schema` | The higher-priority source path replaces the lower-priority path. |
 | `instructions`, `instructions_file` | One override group: either higher-priority form clears the lower-priority form. |
+| `env` | Keys merge by name; a higher-priority value replaces the lower one for that name only. |
 | `native_args`, `add_dirs`, `attachments`, `command_prefix` | The higher-priority array replaces the lower-priority array, even when empty. Arguments after `--` are the exception: they are appended to the resolved `native_args`. |
 
 Profiles from every file remain available. A profile inherits only through an explicit
@@ -342,9 +350,9 @@ Rules:
 
 Errors name the file and the field:
 
-```
-.pratfile: profiles.weekly.extends: unknown profile 'claude-basee'.
-.pratfile: profiles.b.extends: inheritance cycle: a -> b -> a.
+```text
+prat: /home/u/repo/.pratfile: profiles.weekly.extends: unknown profile 'claude-basee'; did you mean 'claude-base'?
+prat: /home/u/repo/.pratfile: profiles.b.extends: inheritance cycle: a -> b -> a
 ```
 
 A profile cannot extend itself, and naming an agent (`extends = "claude"`) reports an unknown
@@ -352,7 +360,8 @@ profile because agent names cannot be profile names — inherit the agent from a
 
 ## Configure commands and wrappers
 
-Use `[agents.NAME].command` to set an executable and any fixed arguments:
+Use `[agents.NAME].command` to set an executable and any fixed arguments. `NAME` is the agent's
+full name (`claude`, not `cc`):
 
 ```toml
 [agents.codex]
@@ -386,8 +395,10 @@ element containing `/` resolves from the defining config file's directory, and l
 literal. `--dry-run` shows the prefixed argv, and `prat doctor --versions` probes through the
 prefix while availability still checks the agent's own executable.
 
-If the selected local path is a symlink to the global file, Prat loads it once and reports only the
-selected path. Relative commands still resolve from that path's directory.
+A `.pratfile` that is a link to the global config file loads once, as the global config: `config
+path` and `config validate` show only the global file, and relative paths resolve from the global
+file's directory. A `--config PATH` that links to the global file also loads once; `config validate`
+names PATH and its relative paths resolve from PATH's directory.
 
 ## Set environment variables
 
@@ -404,7 +415,8 @@ Names use letters, digits and underscores and do not start with a digit. Each va
 profile runs, with no shell, so other `$` text stays literal. A `${NAME}` that is unset fails that
 run, exit 2, naming the file and key. Keys merge by name: the profile and its `extends` chain
 override `[defaults]`, and local values override global ones, one name at a time. There is no
-command-line flag.
+command-line flag. There is no escape: `$$` is not special in `env`, so a value cannot contain a
+literal `${NAME}`; use a wrapper in `command_prefix` for such a value.
 
 The agent inherits prat's environment with these values added. `--dry-run` lists the names
 (`env: CLAUDE_CODE_MAX_OUTPUT_TOKENS, MY_TOKEN, DEBUG`) and never the values; `prat help NAME`,
@@ -420,7 +432,7 @@ environment, so one key per profile works, for example
 ```sh
 prat list
 prat list profiles
-prat help weekly
+prat help digest
 prat config validate
 prat --config custom.toml list
 prat --config custom.toml config validate
@@ -440,16 +452,16 @@ below 20 columns; piped output is never cut.
 `prat help NAME` shows a profile's resolved settings with the origin of each value:
 
 ```text
-weekly: profile for claude, global (/home/u/.config/pratfall/config.toml)
+digest: profile for claude, global (/home/u/.config/pratfall/config.toml)
 extends: base
 parameters: topic
 
 SETTING     VALUE          ORIGIN
 model       claude-opus-5  profiles.base
-effort      high           profiles.weekly
+effort      high           profiles.digest
 timeout     3600           built-in default
 max_prompt  4 MiB          built-in default
-prompt      (below)        profiles.weekly
+prompt      (below)        profiles.digest
 
 prompt:
   Summarise ${topic}
@@ -482,8 +494,9 @@ with --config)`. There is no `local` line when no
 global and `--config` files. `config init` targets the global file unless `--local` or
 `--config PATH` is supplied. `config validate` checks the merged configuration and lists the loaded files.
 
-Every command checks each loaded file for TOML syntax, unknown keys, field types, names and
-`version` before merging, and fails on the first error. A problem that belongs to one profile or
+Runs, `list` and `help` check each loaded file for TOML syntax, unknown keys, field types, names
+and `version` before merging, and fail on the first error. `prat doctor` and `prat config validate`
+report every file that fails to load (see below). A problem that belongs to one profile or
 workflow is reported only when that profile or workflow is used: a setting its agent does not
 support (including one from `[defaults]` or a parent), an `extends` that names no profile or forms
 a cycle, a native argument prat reserves, or an invalid workflow step. A run of it, or `prat help

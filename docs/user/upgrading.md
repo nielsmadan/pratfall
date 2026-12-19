@@ -44,6 +44,10 @@ shared machine, a run that relied on such a file now fails with the owner's name
 and pass it with `--config PATH`, or copy it to a folder you own. A directory trusted before this
 release stays in the trust store.
 
+A `.pratfile` that links to the global config file now loads as the global config, so relative
+paths in it resolve from the global file's directory instead of the repository. Pass the link with
+`--config PATH` to keep resolving them from the repository.
+
 ## Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`
