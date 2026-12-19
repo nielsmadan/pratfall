@@ -11,8 +11,8 @@ discovery, version probes, and blocked live examples from documentation-only evi
 Initial interface evidence was recorded on 2026-09-09 through source inspection and
 installed help, with live observations identified in the individual sections. Accounting
 and fast-mode additions were recorded on 2026-09-10 through primary-source review and
-fake-native tests. The twelve later adapters use the static 2026-09-11 baselines below. Grok Build
-was added from official documentation and source inspection on 2026-09-14.
+fake-native tests. Nine of the original twelve 2026-09-11 adapters keep those static baselines
+below. Grok Build was added from official documentation and source inspection on 2026-09-14.
 [Pi](pi.md) uses the v0.85.1 source baseline verified on 2026-09-18.
 These dates describe the original evidence, not fresh compatibility checks. Native releases
 can change the interfaces. Recheck the relevant agent page before updating its contract.
@@ -79,7 +79,7 @@ reserved until someone checks.
 | [Kiro](kiro.md) | `kiro-cli chat --no-interactive --wrap never -- PROMPT` | `--model` | `--effort low\|medium\|high\|xhigh\|max` | None verified | [CLI reference](https://kiro.dev/docs/reference/cli-commands/), [headless](https://kiro.dev/docs/cli/headless/), and statically inspected 2.21.2 package |
 | [Cursor](cursor.md) | `agent --print --output-format json agent -- PROMPT` | `--model` | Unsupported | None verified | [Parameters](https://cursor.com/docs/cli/reference/parameters), [output format](https://cursor.com/docs/cli/reference/output-format), and published 2026.09.08 package source |
 | [OpenClaw](openclaw.md) | `openclaw agent exec --json --message-file -` | `--model provider/model` | `--thinking` | Native timeout in seconds | [Agent exec](https://docs.openclaw.ai/cli/agent) and [result projection](https://github.com/openclaw/openclaw/blob/main/src/commands/agent-exec-result.ts) |
-| [Hermes](hermes.md) | `hermes chat --oneshot --quiet --query-file -` | `--model`, `--provider` | `--reasoning none\|minimal\|low\|medium\|high\|xhigh\|max\|ultra` | `--max-turns` | [CLI docs](https://hermes-agent.nousresearch.com/docs/reference/cli-commands), [source](https://github.com/NousResearch/hermes-agent/blob/main/cli.py) |
+| [Hermes](hermes.md) | `hermes chat --oneshot --quiet --query-file -` | `--model` | `--reasoning none\|minimal\|low\|medium\|high\|xhigh\|max\|ultra` | `--max-turns` | [CLI docs](https://hermes-agent.nousresearch.com/docs/reference/cli-commands), [source](https://github.com/NousResearch/hermes-agent/blob/main/cli.py) |
 | [OpenCode](opencode.md) | `opencode run --format json` with stdin prompt; 2.x adds `--standalone`, chosen by a per-run version probe | `--model provider/model` | 1.x `--variant`; 2.x `--model provider/model#EFFORT` (provider-specific string) | None verified | Installed 1.18.29 help, [2.0.32 source](opencode.md#opencode-2-verified-2026-10-18), [run emitter](https://github.com/anomalyco/opencode/blob/dev/packages/opencode/src/cli/cmd/run.ts), and [session processor](https://github.com/anomalyco/opencode/blob/dev/packages/opencode/src/session/processor.ts) |
 | [Warp](warp.md) | `oz agent run --output-format ndjson --prompt=PROMPT` | `--model` | Unsupported | None verified | [Legacy Oz source](warp.md) |
 | [Qwen Code](qwen.md) | `qwen --output-format stream-json` with stdin | `--model` | Unsupported | `--max-session-turns` | [0.23.3 source](qwen.md) |
@@ -122,8 +122,5 @@ source revision `37949780c144e37df692e3d669051a21fec24f20`. Grok was not install
 
 ## Catalog refresh (2026-10-13)
 
-OpenHands and iFlow were removed because their CLIs are no longer maintained. The `kimi` selector
-now targets maintained Kimi Code 2.1.1 instead of retired `kimi-cli`. Goose and Kilo were added.
-Reasonix 2.37.0 retains the core one-shot contract; Crush effort and Droid returned session IDs
-are now mapped. See the [verification queue](live-verification.md) for maintenance evidence,
+See the [verification queue](live-verification.md) for maintenance evidence,
 installation prerequisites, deferred candidates and outstanding user-run examples.
