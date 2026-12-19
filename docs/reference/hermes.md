@@ -8,7 +8,9 @@
 ## Native contract
 
 Do not use `hermes -z` as the default. [oneshot.py](https://github.com/NousResearch/hermes-agent/blob/main/hermes_cli/oneshot.py)
-unconditionally enables `HERMES_YOLO_MODE` and `HERMES_ACCEPT_HOOKS`. The 2026-10-13 source
+unconditionally enables `HERMES_YOLO_MODE` and `HERMES_ACCEPT_HOOKS`. Prat's `chat --oneshot` is
+chat's separate boolean that answers a `--query-file` query and exits; it does not route through
+oneshot.py. The 2026-10-13 source
 now returns 2 for failed, partial, or explicitly incomplete results; the earlier claim that a
 nonempty failed result can exit zero is stale. The quiet chat path preserves the separate explicit `--yolo` control,
 prints final response text on stdout and diagnostics/session id on stderr, checks `result.failed`
