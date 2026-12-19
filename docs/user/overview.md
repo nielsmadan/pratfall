@@ -1,7 +1,7 @@
 # User guides
 
-The [README](../../README.md) introduces agents, shared flags, prompt composition, and profiles.
-Choose a guide for the details:
+The [README](../../README.md) introduces agents, shared flags, prompt composition, profiles and
+workflows. Choose a guide for the details:
 
 | I want to… | Guide |
 | --- | --- |
