@@ -469,7 +469,8 @@ timed out`. An agent that could not be started has no duration:
 `prat: cannot start executable '/usr/local/bin/codexwrap': No such file or directory`. The closing line is
 printed on a pipe too. With `--json` it is printed only after a launch line, on a terminal or with
 `--progress`: a run that printed a launch line always ends with a closing line, success or
-failure. A piped `--json` run prints none and keeps `duration_ms`.
+failure, unless its stderr was truncated (see above). A piped `--json` run prints none and keeps
+`duration_ms`.
 
 The reported failure on that line is limited to 4,096 characters plus a truncation marker.
 
