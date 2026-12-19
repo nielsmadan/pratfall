@@ -3333,7 +3333,7 @@ def _exercise_q01_q02(context: _ExerciseContext) -> dict[str, object]:
         "commands:\n  list                      List profiles, workflows, templates and agents.",
         "prat [RUN_OPTIONS] SELECTOR [PROMPT | VALUE...] [-- NATIVE_ARGS]",
         "--progress                Print bounded live activity updates on stderr.",
-        "--dry-run                 Resolve and print the invocation without launching it.",
+        "--dry-run                 Preview the resolved invocation without launching the agent.",
     ):
         assert expected in help_text
     return {

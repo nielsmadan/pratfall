@@ -142,6 +142,9 @@ def test_top_level_help_exposes_run_contract(capsys: pytest.CaptureFixture[str])
         "  --timeout SECONDS         Set the wall-clock deadline in seconds, or none "
         "(0 also turns it off).\n"
     ) in output
+    assert (
+        "  --dry-run                 Preview the resolved invocation without launching the agent.\n"
+    ) in output
     for flag in (
         "--prompt TEXT",
         "-f, --file PATH",

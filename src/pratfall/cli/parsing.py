@@ -242,7 +242,7 @@ _RUN_OPTIONS: tuple[_RunOption, ...] = (
         "Show or suppress the completion notification for this run.",
     ),
     _RunOption(
-        "--dry-run", ("--dry-run",), "Resolve and print the invocation without launching it."
+        "--dry-run", ("--dry-run",), "Preview the resolved invocation without launching the agent."
     ),
 )
 
