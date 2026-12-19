@@ -227,11 +227,8 @@ git diff | prat cc --context - "Review these changes"
 git diff | prat cc --context - --context notes.md -t review
 ```
 
-The agent's prompt limit includes the rendered task, all context content, labels and separators.
-Prat reserves label space before reading context files, fails before reading a file that is larger
-than the remaining budget, reads stdin only up to the remaining budget plus one overflow byte, and
-stops on overflow before opening later files. `--dry-run` uses the
-same composition and validation.
+The agent's prompt limit covers the task, every context block and its label; Prat stops before
+reading past it. `--dry-run` uses the same composition and validation.
 
 ## Edit the prompt
 
@@ -699,19 +696,18 @@ exclusions after the allowlist. Quote patterns to protect them from your shell.
 
 ## Select a native agent
 
-Claude Code, Copilot, Vibe and OpenCode select a native agent or persona with their own `--agent`
-flag. Pass it after `--`, or keep it in a profile's `native_args`:
+Some agents select a native agent or persona with their own `--agent` flag;
+[native agent selection](agents.md#native-agent-selection) lists them and their caveats. Pass it
+after `--`, or keep it in a profile's `native_args`:
 
 ```sh
 prat cc "review this change" -- --agent=reviewer
-prat vibe "plan this change" -- --agent plan
 ```
 
 The Prat selector still chooses the backend or a Prat profile. Prat does not discover names,
 create agent definitions, or check that a name exists; the native CLI resolves it. Selecting a
-persona can change native instructions, models, tools and permissions. In particular, Vibe's
-`auto-approve` agent can automatically approve tool calls. OpenCode falls back to its default
-agent for an unknown or subagent-only name.
+persona can change native instructions, models, tools and permissions, including whether tool
+calls are approved automatically.
 
 ## Name the session
 
@@ -764,13 +760,11 @@ Attachments supplement a task supplied through normal prompt input, a template o
 They do not supply a task themselves, prepend text or consume stdin. Redirected stdin still follows
 the usual prompt composition rules. `--attachment -` names a local file called `-`.
 
-The selected files must be local, regular and readable. Prat resolves symlinks through the filesystem,
-opens each nonblocking, checks its descriptor type, and reads at most one byte to check readability.
-Binary data is not decoded and Prat imposes no attachment payload-size cap. Native agents read the
-original canonical paths later: files may change between validation and use. Native format,
-image-capable model and payload limits remain authoritative; a recognized filename extension does
-not establish valid content. `--dry-run` performs these same local checks without launching an agent;
-only OpenCode's version probe runs.
+The files must be local, regular and readable; Prat does not decode or snapshot them, so native
+agents read them later as they are then. Prat imposes no attachment size cap: native format,
+image-capable model and payload limits apply, and a recognized filename extension does not establish
+valid content. `--dry-run` performs the same local checks without launching an agent; only
+OpenCode's version probe runs.
 
 Native equivalents after `--` are accepted when the public attachment array is absent or empty.
 An active public list rejects equivalent native options, including Codex `-i` and OpenCode/Kilo `-f`.
@@ -811,13 +805,11 @@ schema conflicts with the corresponding native flag: Claude `--json-schema` or C
 `--output-schema`. Native-only passthrough remains accepted for these two without activating
 Prat's schema decoder. Qwen's native `--json-schema` remains reserved.
 
-Claude passes inline JSON, so the operating system's argv-size limit may be lower than the file
-limit. Codex uses `--output-schema FILE`; Qwen uses `--json-schema @FILE`. Both file transports
-read a private snapshot of the validated original bytes, removed after execution and decoding.
-Dry runs show the original schema source and replace the temporary transport path with a label.
-
-Codex selects the last completed `agent_message` and requires `turn.completed`. Interim prose may
-precede the JSON answer; previous turns are never joined for schema parsing. Qwen selects the
-terminal success's `structured_result`, ignoring interim text and tool-call payloads. A later
-failed or malformed final answer remains a failure, with the latest safe structured partial
-retained where available.
+Each agent's native transport and the part of its output that counts as the answer are listed
+under [schema output](agents.md#schema-output). An inline transport is subject to the operating
+system's argv-size limit, which may be lower than the file limit; a file transport reads a private
+snapshot of the validated original bytes, removed after execution and decoding. Dry runs show the
+original schema source and replace the temporary transport path with a label. Interim text before
+the answer is ignored, and previous turns are never joined for schema parsing. A later failed or
+malformed final answer remains a failure, with the latest safe structured partial retained where
+available.
