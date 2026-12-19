@@ -2,8 +2,8 @@
 
 Use `--json` to write one versioned result object to stdout. Diagnostics stay on stderr;
 `--progress` adds bounded live activity there without changing the JSON fields.
-Read fields by name: their order can differ on config or argument errors. Those errors use the
-same fields when `--json` is unambiguous.
+Read fields by name: their order can differ on errors found while reading the config or the
+command line.
 
 - [Conventions](#conventions)
 - [Run results](#run-results)
@@ -262,8 +262,10 @@ Each step's `invocation` is the object `prat PROFILE --dry-run --json` prints fo
 the same keys, `prompt` included. Output that does not exist yet appears as `<output of STEP>` and
 `<item of STEP>` markers, as in the [text preview](workflows.md#preview-a-workflow).
 
-A flag value that fails to parse, such as `--timeout abc`, is rejected before the selector is
-known to be a workflow, so that error uses the plain run shape.
+Two errors are reported before Prat treats the selector as a workflow and use the plain
+[run shape](#run-results): a flag value that fails to parse, such as `--timeout abc`, and a config
+problem in the workflow itself, such as a `bind` or `each` source that is not an ancestor or a step
+naming an unknown selector. Read `error` and `exit_code`; `workflow` and `steps` are absent.
 
 A `workflows` record has `name`, `parallel`, `parameters`, the defining file's absolute `source`, and `steps`,
 each with `name`, `profile`, `after`, `input`, `bind`, `each`, `split`, `as`, `max_parallel`,
