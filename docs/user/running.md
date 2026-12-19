@@ -90,7 +90,7 @@ Prat reads stdin and
 prompt files only up to the limit: when stdin overflows, it stops reading one byte past the limit
 and reports `prompt is more than 4194304 bytes; …`. A size reported for a file covers the parts
 composed when the check fired.
-Reasonix, Vibe, and Grok trim surrounding whitespace natively. Crush 0.98.1 adds two trailing
+Reasonix, Vibe, Grok and Pi trim surrounding whitespace natively. Crush 0.98.1 adds two trailing
 newlines to the original input. Prat supplies the same prompt bytes before these native changes.
 
 ## Apply a template
@@ -118,7 +118,7 @@ A template is a prompt for any agent or profile, chosen per run with `-t`. For a
 Use `-t NAME`, `--template NAME`, or `--template=NAME` before or after the selector; given more
 than once, the last one wins. Everything after `--` still belongs to the native agent. Unknown
 template names fail before stdin is read. `prat list templates` lists names in sorted order with their parameters and FROM
-(`global` or `local`); `--json` adds the prompt text.
+(`global` or `local`); `--json` gives each template's prompt, parameters and source file.
 
 `$input` and `${input}` substitute the base prompt: the explicit source, or redirected stdin when
 there is none. `$$` produces one literal dollar sign. Other valid `$name` or `${name}` placeholders are
@@ -215,11 +215,12 @@ Give it once, and not together with `-` or `--file -` as the prompt, which alrea
 With `--context -`, stdin is never the prompt, so the task comes from text, `--prompt`, `--file`,
 a template or `--edit`. A file named `-` is `--context ./-`.
 
-Each file adds `# Context: <JSON-quoted supplied path>\n\n<file bytes>\n\n` before the task, and
-stdin adds `# Context: stdin\n\n<stdin bytes>\n\n`; a quoted path cannot collide with the unquoted
-`stdin` label. Labels use JSON escaping, including escapes for non-ASCII characters and newlines.
-They are presentation labels, not a security boundary. Context is added after template expansion
-and remains outside substitution. A context block does not supply a missing task.
+Each file adds `# Context: <JSON-quoted supplied path>\n\n<file bytes>\n\n` before the task, with
+`~` expanded in the path, and stdin adds `# Context: stdin\n\n<stdin bytes>\n\n`; a quoted path
+cannot collide with the unquoted `stdin` label. Labels use JSON escaping, including escapes for
+non-ASCII characters and newlines. They are presentation labels, not a security boundary.
+Context is added after template expansion and remains outside substitution. A context block does
+not supply a missing task.
 
 ```sh
 git diff | prat cc --context - "Review these changes"
@@ -466,7 +467,8 @@ agent reported with a zero exit, ends the same way, for example
 names the limit instead of repeating the time: `prat: Claude Code exceeded the 600 second timeout`,
 or, when the agent reports the timeout itself, its text: `prat: Gemini reported a timeout; Request
 timed out`. An agent that could not be started has no duration:
-`prat: cannot start executable '/usr/local/bin/codexwrap': No such file or directory`. The closing line is
+`prat: cannot start executable '/usr/local/bin/codexwrap': No such file or directory` (a wrapper
+whose `#!` interpreter is missing). The closing line is
 printed on a pipe too. With `--json` it is printed only after a launch line, on a terminal or with
 `--progress`: a run that printed a launch line always ends with a closing line, success or
 failure, unless its stderr was truncated (see above). A piped `--json` run prints none and keeps
@@ -496,7 +498,7 @@ For stdin-based agents such as Goose, the preview ends with the exact text sent 
 On a terminal, the `prat:` label of an error line is red and of a warning line yellow; the rest of
 the line, and every other line, stays plain. Setting `NO_COLOR` to a non-empty value or
 `TERM=dumb` turns colour off. Setting `CLICOLOR_FORCE` to any value other than `0` turns it on when
-stderr is a file or a pipe.
+stderr is a file or a pipe. `NO_COLOR` and `TERM=dumb` take precedence over `CLICOLOR_FORCE`.
 
 ## Get a completion notification
 
@@ -665,7 +667,8 @@ Only the selected winning file is read; see [override rules](profiles.md#appende
 All four adapters pass the prepared content in native argv, so other local processes can read
 it through the process list (`ps`), including the contents of `--instructions-file`.
 Operating-system argument-size limits can be lower than Prat's input limit.
-The append flags in existing Claude/Qwen `native_args` remain available when neither public
+Native instruction flags (Claude, Qwen and Droid `--append-system-prompt`, Codex
+`-c developer_instructions`) are accepted after `--` or in `native_args` when neither public
 instruction form is active; combining them with public instructions is an error.
 
 ## Limit tools with native arguments
