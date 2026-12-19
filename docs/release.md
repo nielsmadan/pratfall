@@ -45,18 +45,18 @@ just release 0.2.0
 `--dry-run` performs read-only Git and remote inspection. It skips the tool check and every policy
 command, including the checks, and prints the proposed version and the changelog entry the release
 would add. A real release runs the [configured checks](../scripts/release.json)
-(`just check-static`, `just coverage` and `just build`), skipping any the pre-push hook already passed
-on the same tree in the last four hours (the hook runs them through `curtains run`), before
-interactive confirmation or explicit `--yes`, then verifies HEAD, checkout and remote state
-still match the reviewed state.
+(`just check-static`, `just coverage` and `just build`), skipping any the pre-push hook already
+passed on the same tree in the last four hours (the hook runs them through `curtains run`), before
+interactive confirmation or explicit `--yes`, then verifies HEAD, checkout and remote state still
+match the reviewed state.
 
 Curtains runs the configured stages in [release.json](../scripts/release.json): they update
 `pyproject.toml` and run `uv lock`, and curtains adds the release's entry to the top of
 `CHANGELOG.md`. Only those three files may change. It creates a `chore: release VERSION` commit,
-tags it with the signed annotated `vVERSION` tag and pushes `main` and the tag atomically.
-Failures preserve local state
-for inspection; never replace a published tag. Check the linked workflow for publication success or failure. A failed
-workflow leaves the remote tag in place for a retry after fixing its cause.
+tags it with the signed annotated `vVERSION` tag and pushes `main` and the tag atomically. Failures
+preserve local state for inspection; never replace a published tag. Check the linked workflow for
+publication success or failure. A failed workflow leaves the remote tag in place for a retry after
+fixing its cause.
 
 Every publication is a regular GitHub release carrying the wheel and sdist; the formula goes to the
 tap.
@@ -71,9 +71,9 @@ The workflow's verification job runs without write credentials. The
 [Curtaincall action](https://github.com/nielsmadan/curtaincall/blob/main/docs/release.md#ci-commands)
 puts `curtains` on `PATH`, and `curtains ci validate-tag` requires an annotated tag whose commit is
 contained in fetched `origin/main`; tag pushes must also match the push-event commit. It
-checks out the resolved commit into `release-source`, validates the semantic tag against that source's
-project version, and enforces Ruff, formatting, import-cycle, strict mypy and branch-coverage checks
-through `just check-static` and `just coverage`.
+checks out the resolved commit into `release-source`, validates the semantic tag against that
+source's project version, and enforces Ruff, formatting, import-cycle, strict mypy and
+branch-coverage checks through `just check-static` and `just coverage`.
 
 `just check-dist` builds the sdist and then the wheel from that sdist, installs both in isolated
 environments, and runs [offline installed-package scenarios](../scripts/qa_installed.py). Every
@@ -99,20 +99,21 @@ the hidden completion callback offers agents, aliases, the management commands a
 profiles without launching an agent. F01 runs a parallel fan-out and merge workflow through the
 installed command, and F02 runs `each` steps over lines with `as` and over a JSON array with
 `max_parallel = 2`, checking item results and the joined merge input.
-W04–W07 also run both installations through all four public control families: exact native argv and composed prompts across eight agents, CLI/config path origins under a different
-`--cwd`, layer precedence and empty-array clearing, binary attachments, and Claude/Codex/Qwen
-schema text/JSON output. Schema checks retain raw trace and
-accounting on native failure, observe private snapshot bytes and permissions during execution, and
-check removal after the entrypoint exits. Rejection checks keep stdin open and supply an editor trap
-to prove failure before input acquisition for unsupported controls, native collisions and invalid
-selected resources. Editor commands and temporary paths stay inside the QA work directory. The
-harness spends no inference credits. Python assertions must be enabled; `-O` and `PYTHONOPTIMIZE`
-are rejected.
+W04–W07 also run both installations through all four public control families: exact native argv and
+composed prompts across eight agents, CLI/config path origins under a different `--cwd`, layer
+precedence and empty-array clearing, binary attachments, and Claude/Codex/Qwen schema text/JSON
+output. Schema checks retain raw trace and accounting on native failure, observe private snapshot
+bytes and permissions during execution, and check removal after the entrypoint exits. Rejection
+checks keep stdin open and supply an editor trap to prove failure before input acquisition for
+unsupported controls, native collisions and invalid selected resources. Editor commands and
+temporary paths stay inside the QA work directory. The harness spends no inference credits. Python
+assertions must be enabled; `-O` and `PYTHONOPTIMIZE` are rejected.
 
 The harness keeps independent expected catalog values. Source parity tests under `just check`
-catch drift early; installed QA compares the real `prat list agents --json` output. Transport and argv
-expectations also include passthrough flags, so they are not catalog mirrors. Extend their parity
-checks against adapter `build()` output rather than adding another manually synchronized table.
+catch drift early; installed QA compares the real `prat list agents --json` output. Transport and
+argv expectations also include passthrough flags, so they are not catalog mirrors. Extend their
+parity checks against adapter `build()` output rather than adding another manually synchronized
+table.
 
 Read the recipe's complete exit status and the report JSON. Matching source/archive/install
 runtime manifests and artifact hashes identify what was tested. See
@@ -133,11 +134,10 @@ gh workflow run release.yml --ref main -f tag=v0.9.0
 ```
 
 In GitHub's Actions tab, the equivalent is **Release → Run workflow**, branch **main**, and tag
-**v0.9.0**. The retry uses the workflow, the pinned `curtains` version and publication helpers from the
-triggering `main` commit,
-while tests, builds, installed-package QA, version and release notes use the
-original tagged source. Manual retries from other branches are rejected. Never move or recreate
-the tag to repair publication.
+**v0.9.0**. The retry uses the workflow, the pinned `curtains` version and publication helpers from
+the triggering `main` commit, while tests, builds, installed-package QA, version and release notes
+use the original tagged source. Manual retries from other branches are rejected. Never move or
+recreate the tag to repair publication.
 
 Use a normal rerun only when the workflow itself needs no changes: GitHub reruns retain the original
 [event ref and commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
@@ -161,9 +161,9 @@ from `main`, which the built-in Actions token cannot have. See GitHub's
 
 The formula uses Homebrew `python@3.13` and checksummed pure-Python wheels for Hatchling and its
 runtime requirements. It installs those resources first, then Pratfall with build isolation
-disabled, and generates the bash, zsh and fish completion files by running `prat completion bash`, `prat
-completion zsh` and `prat completion fish`. That command reads no configuration, so it works inside Homebrew's build
-environment.
+disabled, and generates the bash, zsh and fish completion files by running `prat completion bash`,
+`prat completion zsh` and `prat completion fish`. That command reads no configuration, so it works
+inside Homebrew's build environment.
 
 [`installed_version`](../scripts/render_formula.py) parses the trusted tap formula version:
 an older tag cannot replace a newer formula; a same-version repair or normal upgrade can proceed.

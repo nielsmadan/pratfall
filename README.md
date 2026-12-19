@@ -173,7 +173,8 @@ See [templates](docs/user/running.md#apply-a-template),
 [prompt parameters](docs/user/running.md#fill-prompt-parameters),
 [context files](docs/user/running.md#include-context-files),
 [editor prompts](docs/user/running.md#edit-the-prompt),
-[code extraction](docs/user/running.md#extract-code) and [schema output](docs/user/running.md#request-schema-output).
+[code extraction](docs/user/running.md#extract-code) and
+[schema output](docs/user/running.md#request-schema-output).
 
 ## Profiles
 

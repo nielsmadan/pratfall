@@ -33,20 +33,22 @@ agents or check credentials. Once your agent is ready, run a prompt:
 prat cx "summarize this checkout"
 ```
 
-Here, `cx` is the alias for Codex. Run `prat list agents` to see which agents are installed and their aliases.
+Here, `cx` is the alias for Codex. Run `prat list agents` to see which agents are installed and
+their aliases.
 
 ## Enable shell completion
 
 `prat` completes subcommands, agent names and aliases, profiles, workflows, template names after
 `-t`, `--param` names for the selected profile, template or workflow, effort levels for the
 selected agent, provider names after `--provider`, the flags that agent supports, and file or
-directory paths for options that take one. In zsh and fish, each name shows a short description. Profiles, workflows and templates come from the global config and the
-nearest trusted `.pratfile` in the current directory or a parent, or from a `--config` typed
-earlier on the line.
+directory paths for options that take one. In zsh and fish, each name shows a short description.
+Profiles, workflows and templates come from the global config and the nearest trusted `.pratfile` in
+the current directory or a parent, or from a `--config` typed earlier on the line.
 
 The Homebrew formula installs the completion files. Zsh loads them when Homebrew's
 `share/zsh/site-functions` is on `FPATH` before `compinit` runs; bash needs the `bash-completion@2`
-package; Homebrew's fish loads them on its own. See Homebrew's [shell completion guide](https://docs.brew.sh/Shell-Completion).
+package; Homebrew's fish loads them on its own. See Homebrew's
+[shell completion guide](https://docs.brew.sh/Shell-Completion).
 
 With any other install, add one line to your shell rc file. In `~/.zshrc`, put it after
 `compinit`:
