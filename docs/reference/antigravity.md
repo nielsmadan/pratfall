@@ -12,22 +12,22 @@ The headless docs' single-JSON example has `status: SUCCESS`, `response: STRING`
 cache-read and total tokens. Failures have `status: ERROR`, an `error` string and nonzero exit.
 The documented five-minute `--print-timeout` examples use print mode through `-p`. They do not
 establish timeout behavior for stdin stream mode. Antigravity 1.1.28 also changed print-timeout to
-return partial output with a warning and successful exit, so Prat does not infer timeout from
+return partial output with a warning and successful exit, so Pratfall does not infer timeout from
 native stderr or forward that print-only option.
 
 The native changelog introduces stdin stream mode in 1.1.15. The locally recorded 1.1.11 predates
 that interface and is not live evidence for it. The documented mode consumes prompts until stdin
-closes and returns one result per prompt. Prat writes one `user` event, closes stdin, requires an
-`init` followed by exactly one terminal `result`, and enforces its configured outer deadline. Only the
-terminal response is returned; step text, tools, and subagent metadata are omitted. Its cumulative
-single-turn usage maps input, cache-read, output, and thinking counts directly. `SUCCESS`
+closes and returns one result per prompt. Pratfall writes one `user` event, closes stdin, requires
+an `init` followed by exactly one terminal `result`, and enforces its configured outer deadline.
+Only the terminal response is returned; step text, tools, and subagent metadata are omitted. Its
+cumulative single-turn usage maps input, cache-read, output, and thinking counts directly. `SUCCESS`
 completes; failure states remain provider failures and `WAITING` or `RUNNING` cannot serve as
 terminal evidence. Native stdin-stream timeout semantics remain unverified.
 
 ## Session id (verified 2026-09-20)
 
 `agy --help` documents `--conversation` as "Resume a previous conversation by ID" and
-`--continue` as "Continue the most recent conversation". Both are resume semantics, so Prat
+`--continue` as "Continue the most recent conversation". Both are resume semantics, so Pratfall
 does not grant the `session_id` capability. The `init` event carries `conversation_id`, which
 is not yet read into `native_session_id`.
 

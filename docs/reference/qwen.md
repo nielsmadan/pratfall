@@ -7,11 +7,11 @@
 
 The pinned [headless guide](https://github.com/QwenLM/qwen-code/blob/v0.23.3/docs/users/features/headless.md)
 and [option declarations](https://github.com/QwenLM/qwen-code/blob/v0.23.3/packages/cli/src/config/top-level-options.ts)
-establish `qwen --output-format stream-json` with plain text stdin. Prat maps model to `--model`
+establish `qwen --output-format stream-json` with plain text stdin. Pratfall maps model to `--model`
 and max_turns to `--max-session-turns`; effort, fast and spend budgets are unsupported.
-Prat knows the value count of `--debug`/`-d` (zero values), `--approval-mode`, `--system-prompt`,
-`--append-system-prompt` and `--include-directories`/`--add-dir` (one value each).
-Prompt/input/output, native model and turn controls, cwd, continuation/session and ACP/serve
+Pratfall knows the value count of `--debug`/`-d` (zero values), `--approval-mode`,
+`--system-prompt`, `--append-system-prompt` and `--include-directories`/`--add-dir` (one value
+each). Prompt/input/output, native model and turn controls, cwd, continuation/session and ACP/serve
 selectors are reserved or rejected; config, fallback-model and the wall-time and tool-call limits
 pass as native arguments.
 The version diagnostic uses `--version`. Existing native permissions apply; unresolved interactive
@@ -57,7 +57,7 @@ report few models; this performance case remains deferred. The runner checks dea
 The [v0.24.0 option declarations](https://github.com/QwenLM/qwen-code/blob/v0.24.0/packages/cli/src/config/top-level-options.ts)
 define `--include-directories` with alias `--add-dir`; the same declaration exists in v0.23.3.
 The [parser](https://github.com/QwenLM/qwen-code/blob/v0.24.0/packages/cli/src/config/config.ts)
-splits comma-separated values and trims each segment. Prat repeats `--include-directories PATH`
+splits comma-separated values and trims each segment. Pratfall repeats `--include-directories PATH`
 and rejects commas or surrounding whitespace in resolved paths. Both native aliases conflict
 with a nonempty public directory list.
 
@@ -69,7 +69,7 @@ no authenticated native run was performed for this control.
 The [v0.24.0 option declarations](https://github.com/QwenLM/qwen-code/blob/v0.24.0/packages/cli/src/config/top-level-options.ts)
 describe `--append-system-prompt`: “Append instructions to the main session system prompt for this
 run. Can be combined with --system-prompt.” The same append option was supported in the v0.23.3
-baseline. Prat passes `--append-system-prompt=TEXT`, retaining leading dashes as value data.
+baseline. Pratfall passes `--append-system-prompt=TEXT`, retaining leading dashes as value data.
 Native-only append text remains supported; either active public instruction form conflicts with it.
 
 Verification used primary documentation/source inspection and fake executable argv tests;
@@ -80,7 +80,7 @@ no authenticated native run was performed for this control.
 The [v0.24.0 option declarations](https://github.com/QwenLM/qwen-code/blob/v0.24.0/packages/cli/src/config/top-level-options.ts)
 and [CLI configuration](https://github.com/QwenLM/qwen-code/blob/v0.24.0/packages/cli/src/config/config.ts)
 establish `--core-tools` and `--exclude-tools` arrays. Coercion splits commas and trims values.
-Prat has no tool setting of its own; both flags pass as native arguments after `--` or in
+Pratfall has no tool setting of its own; both flags pass as native arguments after `--` or in
 `native_args`.
 
 The configuration source says: “they have whitelist semantics (only listed tools are registered),
@@ -102,24 +102,25 @@ was performed.
 Schema mode requires v0.24.0+, without an implicit version probe. Ordinary v0.23.3 output remains
 supported. The [v0.24 structured-output guide](https://github.com/QwenLM/qwen-code/blob/v0.24.0/docs/users/features/structured-output.md)
 states: “The schema root must accept object-typed values.” It rejects root `$ref`, accepting a
-reference wrapped in `allOf`. Prat rejects root `$ref` and obvious nonobject boolean, type, const,
-enum and anyOf/oneOf/allOf combinations. Other keywords and uncertain compositions remain native
-Ajv's responsibility; Prat does not resolve references or validate answers against the schema.
+reference wrapped in `allOf`. Pratfall rejects root `$ref` and obvious nonobject boolean, type,
+const, enum and anyOf/oneOf/allOf combinations. Other keywords and uncertain compositions remain
+native Ajv's responsibility; Pratfall does not resolve references or validate answers against the
+schema.
 
-Prat passes `--json-schema @FILE` using a private snapshot of the original validated bytes. This
+Pratfall passes `--json-schema @FILE` using a private snapshot of the original validated bytes. This
 keeps the 1 MiB public schema limit independent of argv-size limits. Existing native-only
 `--json-schema` remains reserved. Snapshot lifetime covers execution and decoding; previews label
 the temporary path.
 
 The [v0.24 result builder](https://github.com/QwenLM/qwen-code/blob/v0.24.0/packages/cli/src/nonInteractive/io/BaseJsonOutputAdapter.ts)
 checks `const hasStructured = 'structuredResult' in options;`, normalizes undefined to null, and
-emits both JSON-stringified `result` and raw `structured_result`. Prat uses property membership
+emits both JSON-stringified `result` and raw `structured_result`. Pratfall uses property membership
 for terminal-success `structured_result`, preserving null. Intermediate prose, child assistant
 messages and synthetic tool arguments cannot establish success. Native failure results and final
 usage retain their ordinary semantics; schema answers use strict bounded JSON parsing.
 
 The same guide states: “`structured_output` deliberately bypasses the `--core-tools` allowlist”.
-Explicit excludes and native permission denials still apply. Prat adds no tool override or
+Explicit excludes and native permission denials still apply. Pratfall adds no tool override or
 permission approval, even when a denial prevents structured output.
 
 Evidence is pinned primary-source inspection and fake executable/consumer tests; no native

@@ -13,7 +13,7 @@ No accounting fields are established. Missing/malformed envelopes fail; valid te
 optional metadata errors. Whole-document parsing is bounded and rejects duplicate keys, excessive
 numeric width/nesting, nonfinite numbers and invalid Unicode.
 
-Prat knows the value count of `--auto` (low/medium/high) and the tool flags below; it never
+Pratfall knows the value count of `--auto` (low/medium/high) and the tool flags below; it never
 injects `--auto`, and exec defaults to read-only. Other native flags pass as one token, with any
 value joined by `=`. Prompt/file/input/output, model/effort, session/fork, cwd/worktree,
 mission/remote and administrative controls are reserved or rejected; config, settings and
@@ -35,7 +35,7 @@ accepting fixtures; no native binary was executed in this task.
 
 The [exec reference](https://docs.factory.ai/droid-exec/overview) describes
 `--append-system-prompt <text>`: “Append custom text to end of system prompt”. It also lists a
-native file variant. Prat reads the winning file itself and uses `--append-system-prompt=TEXT`
+native file variant. Pratfall reads the winning file itself and uses `--append-system-prompt=TEXT`
 for both public forms, preserving built-in guidance. Native append text and file flags conflict
 with active public instructions.
 
@@ -51,16 +51,16 @@ The [exec reference](https://docs.factory.ai/droid-exec/overview) defines `--res
 --list-tools`). Droid 1.8.0 help documents `--only-tools`, `--add-tools` and `--remove-tools`; the
 older `--restrict-tools` and `--disabled-tools` still work but are no longer listed.
 
-Prat has no tool setting of its own. `--only-tools`, `--add-tools` and `--remove-tools` are known
-one-value native flags, so they pass after `--` or in `native_args` with the value as the next word;
-the older spellings pass in their `=` form. Verification used primary documentation and fake argv
-tests; no authenticated native run was performed.
+Pratfall has no tool setting of its own. `--only-tools`, `--add-tools` and `--remove-tools` are
+known one-value native flags, so they pass after `--` or in `native_args` with the value as the next
+word; the older spellings pass in their `=` form. Verification used primary documentation and fake
+argv tests; no authenticated native run was performed.
 
 ## Session id (verified 2026-09-20)
 
 The [CLI reference](https://docs.factory.ai/droid-cli/cli-reference) documents `-s,
 --session-id <id>` as "Continue an existing session" and `--fork` as "Fork and resume a session
-in a new copy". Both are resume semantics, so Prat does not grant the `session_id` capability
+in a new copy". Both are resume semantics, so Pratfall does not grant the `session_id` capability
 to Droid; a one-shot run has no earlier session to continue. Both stay reserved.
 
 ## Documentation recheck (2026-10-13)

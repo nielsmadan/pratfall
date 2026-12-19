@@ -15,10 +15,10 @@ config, workspace-trust and refusal-fallback flags pass as native arguments. No 
 
 Print requires an already trusted workspace and existing native authentication. The
 [permission reference](https://docs.devin.ai/cli/reference/permissions) describes configurable
-tool approvals, but does not establish every print-mode approval outcome. Prat retains the native
-behavior and makes no stronger claim. It captures bounded native stdout, removing only terminal
-CR/LF; native exit status determines success, including empty successful output. Generated error
-prose has no semantic meaning to the decoder. Usage, reported models and cost remain null.
+tool approvals, but does not establish every print-mode approval outcome. Pratfall retains the
+native behavior and makes no stronger claim. It captures bounded native stdout, removing only
+terminal CR/LF; native exit status determines success, including empty successful output. Generated
+error prose has no semantic meaning to the decoder. Usage, reported models and cost remain null.
 These public contracts were frozen before accepting fixtures; no native CLI was executed.
 
 ## Implementation

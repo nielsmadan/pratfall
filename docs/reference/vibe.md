@@ -10,13 +10,14 @@ establishes `vibe --prompt --output json` with plain stdin. Bare `--prompt` sele
 mode; the native reader trims stdin. Model/effort have no verified CLI mapping and are unsupported;
 use native settings or a trusted command prefix selecting an existing `VIBE_ACTIVE_MODEL`.
 `max_turns` maps to `--max-turns`; `max_budget_usd` maps to `--max-price` in dollars. Native
-limits may interrupt after usage exceeds them, so Prat adds no stronger spending guarantee.
-Prat knows the value count of `--max-tokens`, `--enabled-tools`, `--disabled-tools` and `--agent`:
-one value each. Max tokens counts cumulative prompt plus completion tokens; it is only native
-passthrough. Prompt/output, budgets, model/effort, cwd/worktree/session/resume/continue, harness,
-setup/update and remote controls are reserved; config flags pass as native arguments. `--teleport`
-is explicitly reserved: it may synchronize/push Git state and changes JSON to a remote-history
-object. No remote aliases are declared by the pinned parser. Version probing uses `--version`.
+limits may interrupt after usage exceeds them, so Pratfall adds no stronger spending guarantee.
+Pratfall knows the value count of `--max-tokens`, `--enabled-tools`, `--disabled-tools` and
+`--agent`: one value each. Max tokens counts cumulative prompt plus completion tokens; it is only
+native passthrough. Prompt/output, budgets, model/effort, cwd/worktree/session/resume/continue,
+harness, setup/update and remote controls are reserved; config flags pass as native arguments.
+`--teleport` is explicitly reserved: it may synchronize/push Git state and changes JSON to a
+remote-history object. No remote aliases are declared by the pinned parser. Version probing uses
+`--version`.
 
 The [programmatic formatter](https://github.com/mistralai/mistral-vibe/blob/v2.25.2/vibe/cli/programmatic.py)
 emits the complete public-history array using camelCase aliases. Its text projection searches
@@ -38,7 +39,7 @@ The [2.26.1 README](https://github.com/mistralai/mistral-vibe/blob/v2.26.1/READM
 stdin/JSON invocation and native limits. Current programmatic execution finalizes history on
 interrupted runs, so the baseline's pre-finalization behavior is not a general current guarantee.
 Exit 3 denotes limits/refusal. Usage, cost, and outcome export through `--output-dir` is separate
-from the stdout history consumed by Prat; normalized accounting remains unknown.
+from the stdout history consumed by Pratfall; normalized accounting remains unknown.
 
 The current documented built-ins are `ask`, `plan`, `accept-edits`, and `auto-approve`, plus `lean`
 when installed and custom agents. The older `smart-approve` listing below is baseline evidence,
@@ -54,7 +55,7 @@ not a current inventory. This recheck did not include authenticated execution.
 
 The [v2.25.2 parser](https://github.com/mistralai/mistral-vibe/blob/v2.25.2/vibe/cli/entrypoint.py)
 defines repeatable `--enabled-tools` and `--disabled-tools`. Its vocabulary includes exact names,
-globs and `re:` regular expressions. Prat has no tool setting of its own; both flags pass as
+globs and `re:` regular expressions. Pratfall has no tool setting of its own; both flags pass as
 native arguments after `--` or in `native_args`.
 
 The [tool manager](https://github.com/mistralai/mistral-vibe/blob/v2.25.2/vibe/core/tools/manager.py)
@@ -74,6 +75,6 @@ Native `--agent` passes as a one-value native argument and Vibe resolves the nam
 follow as the next word, as in `prat vibe "plan this change" -- --agent plan`.
 
 Selecting `auto-approve` can automatically approve tools, so the chosen agent changes native
-permission behavior; Prat injects no `--auto-approve`, `--yolo`, or other approval flags. Prat
-discovers no names and writes no definitions.
+permission behavior; Pratfall injects no `--auto-approve`, `--yolo`, or other approval flags.
+Pratfall discovers no names and writes no definitions.
 Verification used pinned parser inspection and fake argv tests, not authenticated execution.

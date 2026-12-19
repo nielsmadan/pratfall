@@ -20,20 +20,20 @@ data.parentToolCallId identify it.
 
 The published 1.0.97 CLI source confirms that its own terminal event is `type: result` with an
 `exitCode` and non-token usage summary. It filters SDK `session.idle`, `session.shutdown`, and
-`assistant.usage`, so those events are not CLI completion evidence. Prat requires the CLI result,
-deduplicates deltas and full messages by message ID, and excludes messages with subagent markers.
-A root `session.error` of type `model_call` is recoverable; other root session errors and native
-terminal policy warnings are failures. Child errors and warnings do not fail the root run. The terminal summary has credits, durations, and code-change counts
-but no tokens, so normalized usage is null. The prompt uses documented `--prompt=VALUE`, remains
-subject to the operating system's argv-size limit, and is visible to other local processes in the
-process list.
-Root completed `assistant.message.data.model` identifies an observed model. Prat keeps distinct IDs
-in order and excludes model fields on deltas, subagent messages, and unrelated request/config data.
-The terminal credits metric is not exposed as `cost_usd`. GitHub's
+`assistant.usage`, so those events are not CLI completion evidence. Pratfall requires the CLI
+result, deduplicates deltas and full messages by message ID, and excludes messages with subagent
+markers. A root `session.error` of type `model_call` is recoverable; other root session errors and
+native terminal policy warnings are failures. Child errors and warnings do not fail the root run.
+The terminal summary has credits, durations, and code-change counts but no tokens, so normalized
+usage is null. The prompt uses documented `--prompt=VALUE`, remains subject to the operating
+system's argv-size limit, and is visible to other local processes in the process list.
+Root completed `assistant.message.data.model` identifies an observed model. Pratfall keeps distinct
+IDs in order and excludes model fields on deltas, subagent messages, and unrelated request/config
+data. The terminal credits metric is not exposed as `cost_usd`. GitHub's
 [session limit guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/set-session-limit)
-publishes a rate (checked 2026-11-11): "each credit equals $0.01 USD". Prat does not convert
+publishes a rate (checked 2026-11-11): "each credit equals $0.01 USD". Pratfall does not convert
 credits, because that rate is GitHub's to change. Copilot's own `--max-ai-credits` is a soft
-limit ("that response completes before the session stops") of at least 30 credits; Prat has no
+limit ("that response completes before the session stops") of at least 30 credits; Pratfall has no
 flag for it and passes it as a native argument.
 
 Copilot's tool and URL allow/deny lists, tool visibility lists, and secret environment-variable
@@ -43,7 +43,7 @@ arguments because the user chose them, as when typing `copilot` directly.
 
 ## Session id (verified 2026-09-19)
 
-The terminal `result` event carries `sessionId`, which Prat already required to be a string.
+The terminal `result` event carries `sessionId`, which Pratfall already required to be a string.
 It is now retained in the `session` slot and reported as `native_session_id`, charged against
 the retained-state budget like the message identifiers.
 
@@ -51,9 +51,9 @@ The [CLI reference](https://docs.github.com/en/copilot/reference/copilot-cli-ref
 documents `--session-id ID` as an exact session or task id: "If the ID matches an existing
 session or task, that session or task is resumed. If nothing matches, a new session is created
 only when the value is a valid UUID." The capability was withdrawn on 2026-11-11: a reused id
-resumes an earlier conversation without any sign in the result, while Prat runs one fresh
-session per run, so Prat no longer forwards `--session-id`. Native `--session-id` stays reserved,
-as do `--resume`, `--continue` and `--connect`. Copilot still reports its `sessionId` as
+resumes an earlier conversation without any sign in the result, while Pratfall runs one fresh
+session per run, so Pratfall no longer forwards `--session-id`. Native `--session-id` stays
+reserved, as do `--resume`, `--continue` and `--connect`. Copilot still reports its `sessionId` as
 `native_session_id`.
 
 ## Sources
@@ -69,7 +69,7 @@ as do `--resume`, `--continue` and `--connect`. Copilot still reports its `sessi
 ## Extra directories (verified 2026-09-18)
 
 The [programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference)
-defines repeated `--add-dir=DIRECTORY` entries in the allowed-paths list. Prat emits that exact
+defines repeated `--add-dir=DIRECTORY` entries in the allowed-paths list. Pratfall emits that exact
 form; it does not add `--allow-all-paths` or tool approvals.
 
 The [current CLI reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference),
@@ -90,7 +90,7 @@ comma-separated lists. `--excluded-tools` removes tools from model visibility. T
 permission approvals (`--allow-tool`) and denials (`--deny-tool`). The pinned 1.0.97 package's
 variadic zero-value contract above establishes bare `--available-tools` as an empty selection.
 
-Prat has no tool setting of its own; these flags pass as native arguments after `--` or in
+Pratfall has no tool setting of its own; these flags pass as native arguments after `--` or in
 `native_args`. Verification used primary documentation/package evidence and fake argv tests, not
 authenticated vendor execution.
 
@@ -99,7 +99,7 @@ authenticated vendor execution.
 The [programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference#using-custom-agents)
 states: “You can delegate work to a specialized agent by using the `--agent` option.” Its example
 selects an existing `code-review` custom agent. Native `--agent` passes as a native argument;
-Prat has no setting of its own for it and adds no permission approval.
+Pratfall has no setting of its own for it and adds no permission approval.
 Verification used primary documentation and fake executable argv tests, not authenticated execution.
 
 ## Native attachments (verified 2026-09-18)
@@ -107,7 +107,7 @@ Verification used primary documentation and fake executable argv tests, not auth
 The published [1.0.97 package](https://www.npmjs.com/package/@github/copilot/v/1.0.97) declares
 `--attachment <path>` with an array accumulator and describes “image or native document” inputs.
 Its `NCn` preparation function checks `isFile()`, calls the native attachable-path helper and
-constructs `{type:"file",path:o,displayName:...}`. Prat emits repeated `--attachment=PATH`,
+constructs `{type:"file",path:o,displayName:...}`. Pratfall emits repeated `--attachment=PATH`,
 preserves order and passes canonical readable regular-file paths. Active public attachments
 conflict with native `--attachment`; native-only use stays accepted. Native document/image types,
 content validity, model support and limits remain authoritative.
@@ -118,7 +118,7 @@ Evidence is static primary package inspection plus fake argv tests, not authenti
 
 The [official 1.0.97 package](https://registry.npmjs.org/@github/copilot/-/copilot-1.0.97.tgz),
 build `0ce88c5486a`, identifies children through a nonempty string in top-level `agentId`,
-`data.agentId`, or `data.parentToolCallId`. Empty strings do not mark a child. Prat applies this
+`data.agentId`, or `data.parentToolCallId`. Empty strings do not mark a child. Pratfall applies this
 filter to assistant messages/deltas and session errors/warnings, so child failures and models
 cannot override a successful root result. Root terminal warning classes remain
 `compaction_static_context_blocked` and `policy_blocked`; root `model_call` errors are recoverable.

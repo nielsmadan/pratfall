@@ -22,7 +22,7 @@ apply. Fixtures were accepted only after this schema review.
 
 [Execute mode](https://ampcode.com/docs/cli/execute-mode) inherits native authentication. The
 [current permission default](https://ampcode.com/news/neo) executes tools without prompts unless
-existing native settings enable permissions. Prat adds no bypass and performs no native setup.
+existing native settings enable permissions. Pratfall adds no bypass and performs no native setup.
 
 ## Fast mode (verified 2026-11-11)
 

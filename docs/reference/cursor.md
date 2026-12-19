@@ -10,7 +10,7 @@
 JSON print mode succeeds with one `type: result`, `subtype: success`, `is_error: false` object and a
 string `result`. The docs state that failures exit nonzero and need not emit well-formed JSON, so
 native exit status takes precedence over decoder failure. Published package source confirms
-Commander's end-of-options handling. Prat supplies global print/model options first, then the
+Commander's end-of-options handling. Pratfall supplies global print/model options first, then the
 explicit `agent` command, native arguments, and `--` before the prompt. The root command does not
 enable positional options, so commander still parses global options after `agent`; command-like text such as `login` and flags such
 as `--force` remain data. No token usage is documented, and the argv prompt inherits OS size limits.
@@ -18,13 +18,13 @@ Whole-document parsing is bounded and rejects duplicate keys, excessive numeric 
 nonfinite numbers and invalid Unicode anywhere in the document.
 
 The 2026-10-13 output-documentation recheck confirms this envelope. Its `result` can aggregate
-assistant commentary before tools and the later answer; Prat returns that native string without
+assistant commentary before tools and the later answer; Pratfall returns that native string without
 attempting to isolate only the final prose. Current package delimiter parsing was not re-audited.
 
 ## Session id (verified 2026-09-19)
 
 The documented single-JSON success object carries `session_id` beside `result` and
-`duration_ms`. Prat reports it as `native_session_id` when it is a string and ignores any other
+`duration_ms`. Pratfall reports it as `native_session_id` when it is a string and ignores any other
 shape, matching how the rest of that envelope is read. Cursor accepts no requested session id.
 
 ## Sources

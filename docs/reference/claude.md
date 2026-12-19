@@ -16,11 +16,11 @@ ultracode. Model-name catalogs should not be frozen in pratfall.
 The Agent SDK's `SDKResultMessage` is a union. Only the `success` arm has `result: string`.
 The `error_max_turns`, `error_during_execution`, `error_max_budget_usd`, and
 `error_max_structured_output_retries` arms instead have `errors: string[]`; both arms carry
-native usage. Prat preserves those diagnostic strings in the normalized provider error and
+native usage. Pratfall preserves those diagnostic strings in the normalized provider error and
 retains usage. The error subtype is a semantic failure even when the native process exits 0.
-Both result arms also expose `modelUsage` and `total_cost_usd`. Prat reports the ordered map keys
-without inspecting unused per-model values, and passes through the finite nonnegative native total
-without combining it with per-model figures.
+Both result arms also expose `modelUsage` and `total_cost_usd`. Pratfall reports the ordered map
+keys without inspecting unused per-model values, and passes through the finite nonnegative native
+total without combining it with per-model figures.
 Whole-document parsing is bounded and rejects duplicate keys, excessive numeric width/nesting,
 nonfinite numbers and invalid Unicode anywhere in the document.
 
@@ -38,7 +38,7 @@ nonfinite numbers and invalid Unicode anywhere in the document.
 ## Extra directories (verified 2026-09-18)
 
 The [CLI reference](https://code.claude.com/docs/en/cli-reference) documents `--add-dir`
-with `../apps ../lib` and requires existing directories. Prat forwards each resolved path as
+with `../apps ../lib` and requires existing directories. Pratfall forwards each resolved path as
 an individual `--add-dir PATH` occurrence, preserving native file-access permissions.
 
 Verification used primary documentation/source inspection and fake executable argv tests;
@@ -48,7 +48,7 @@ no authenticated native run was performed for this control.
 
 The [CLI reference](https://code.claude.com/docs/en/cli-reference) describes
 `--append-system-prompt`: “Append custom text to the end of the default system prompt”.
-Prat uses `--append-system-prompt=TEXT`, including for validated file contents, retaining native
+Pratfall uses `--append-system-prompt=TEXT`, including for validated file contents, retaining native
 built-in guidance. Existing native append text remains supported alone; an active public form
 conflicts with native append text or file flags.
 
@@ -69,46 +69,46 @@ constructs both `tools` and `disallowed_tools` with comma joins, and passes an e
 empty `tools` list. `--allowedTools` differs: it grants automatic permission and can opt in
 task-tracking tools.
 
-Prat has no tool setting of its own; these flags pass as native arguments after `--` or in
+Pratfall has no tool setting of its own; these flags pass as native arguments after `--` or in
 `native_args`. Evidence is source inspection and fake argv tests, not an authenticated vendor run.
 
 ## Native agent selection (verified 2026-09-18)
 
 The [CLI reference](https://code.claude.com/docs/en/cli-reference) describes `--agent` as:
 “Specify an agent for the current session (overrides the `agent` setting)”. Native `--agent`
-passes as a native argument; Prat has no setting of its own for it. Native `--agents` definitions
-remain a distinct accepted passthrough option. Prat discovers no names and writes
+passes as a native argument; Pratfall has no setting of its own for it. Native `--agents`
+definitions remain a distinct accepted passthrough option. Pratfall discovers no names and writes
 no definitions. Native persona configuration, including permission behavior, remains authoritative.
 Verification used documentation and fake executable argv tests, not authenticated execution.
 
 ## Session id (verified 2026-09-19)
 
 The [CLI reference](https://code.claude.com/docs/en/cli-reference) documents `--session-id` as
-"Use a specific session ID for the conversation (must be a valid UUID)". Prat forwards
+"Use a specific session ID for the conversation (must be a valid UUID)". Pratfall forwards
 `session_id` as `--session-id=ID` and applies no UUID rule of its own, leaving format errors to
 the native CLI. Native-only `--session-id` stays reserved, so an active public value cannot be
 shadowed.
 
-The `--output-format json` result envelope carries `session_id`, which Prat reads into
+The `--output-format json` result envelope carries `session_id`, which Pratfall reads into
 `native_session_id`. A blank, non-string or NUL-bearing value is ignored rather than reported.
 When the envelope never arrives - a native nonzero exit, a timeout, a signal - the requested id
 is reported instead, because that is the only remaining way to locate the native transcript.
 The [CLI reference](https://code.claude.com/docs/en/cli-reference) lists `--name` separately
 from `--session-id`; it is accepted as a native passthrough for labelling a session in the
-resume picker, and is a human label rather than the id. Prat neither sets nor reads it.
+resume picker, and is a human label rather than the id. Pratfall neither sets nor reads it.
 Verification used documentation and fake executable argv tests, not authenticated execution.
 
 ## Schema output (verified 2026-09-18)
 
 The [headless guide](https://code.claude.com/docs/en/headless#get-structured-output) states that
-structured output is in the `structured_output` field. Prat maps `--schema PATH` to inline
+structured output is in the `structured_output` field. Pratfall maps `--schema PATH` to inline
 `--json-schema JSON` alongside its existing `--output-format json`. It validates and reads only
 the selected source before acquiring input. Native-only `--json-schema` remains compatible;
 an active public schema rejects the native duplicate. Because the schema travels inline in argv,
 the operating system's argument-size limit may be reached before the 1 MiB schema file limit.
 
 The [SDK error contract](https://code.claude.com/docs/en/agent-sdk/structured-outputs#error-handling)
-says of success without structured output: “Treat that case as a failure as well.” Prat requires
+says of success without structured output: “Treat that case as a failure as well.” Pratfall requires
 field presence, accepts every JSON value including null, and does not require `result: string`
 in schema mode. It retains native `error_max_structured_output_retries` diagnostics and accounting.
 Ordinary mode keeps its string-result contract. Schema decoding errors clean the owned process
@@ -117,12 +117,13 @@ group after parent exit without overriding native exit, timeout or interruption 
 The same SDK guide establishes draft-07 validation and support for all basic JSON types;
 `format` is an unenforced annotation. No additional Claude root restriction is imposed locally.
 Native versions before 2.1.205 could silently ignore invalid schemas; a missing structured answer
-still fails in Prat. Prat adds no retries, full schema validator or network reference resolution.
-Evidence consists of official documentation and fake-process tests; no inference was executed.
+still fails in Pratfall. Pratfall adds no retries, full schema validator or network reference
+resolution. Evidence consists of official documentation and fake-process tests; no inference was
+executed.
 
 ## OpenRouter provider (recorded 2026-11-21)
 
-With `provider = "openrouter"` Prat sets `ANTHROPIC_BASE_URL=https://openrouter.ai/api`,
+With `provider = "openrouter"` Pratfall sets `ANTHROPIC_BASE_URL=https://openrouter.ai/api`,
 `ANTHROPIC_AUTH_TOKEN` from `OPENROUTER_API_KEY`, and an empty `ANTHROPIC_API_KEY` for the run, as
 OpenRouter's [Claude Code guide](https://openrouter.ai/docs/guides/guides/claude-code-integration)
 (fetched 2026-11-21) describes ("Provide your OpenRouter API key as

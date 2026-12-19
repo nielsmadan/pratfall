@@ -22,14 +22,14 @@ can change the interfaces. Recheck the relevant agent page before updating its c
 Fast mode and version probes were established on 2026-09-10 through primary-source review and
 fake-executable tests, not new live native runs. Codex 0.153.4's
 [configuration schema](https://github.com/openai/codex/blob/rust-v0.153.4/codex-rs/core/config.schema.json)
-accepts `service_tier` strings; Prat maps true to the invocation override
+accepts `service_tier` strings; Pratfall maps true to the invocation override
 `-c service_tier="priority"` and false to `-c service_tier="default"`. Claude's
 [fast-mode guide](https://code.claude.com/docs/en/fast-mode#toggle-fast-mode) documents
 noninteractive `--settings '{"fastMode": true}'`, and its
 [CLI reference](https://code.claude.com/docs/en/cli-reference) says inline
-settings apply to that session; Prat passes the same single-key object with either boolean. Omission
-adds no override. Native account and model restrictions still apply, and settings files are never
-changed.
+settings apply to that session; Pratfall passes the same single-key object with either boolean.
+Omission adds no override. Native account and model restrictions still apply, and settings files are
+never changed.
 Amp fast mode was added on 2026-11-11: true appends Amp's per-invocation `--fast`, and false adds
 nothing because execute mode starts in Standard mode; see the [Amp reference](amp.md#fast-mode-verified-2026-11-11).
 
@@ -37,13 +37,13 @@ On 2026-11-11 every supported agent's parser except Pi's was checked to accept `
 [native behavior](../user/agents.md#native-behavior).
 
 Catalog entries use `--version` except Amp, whose diagnostic is the `version` subcommand. The
-configured prefix is kept literal. Prat treats the stripped stdout, or stderr when stdout is empty,
-as opaque strict UTF-8 and does not infer authentication. A nonzero exit, empty selected output,
-invalid selected encoding, timeout, or output overflow becomes a per-agent `version_error`. The
-default doctor path checks the config and locates executables without executing them.
+configured prefix is kept literal. Pratfall treats the stripped stdout, or stderr when stdout is
+empty, as opaque strict UTF-8 and does not infer authentication. A nonzero exit, empty selected
+output, invalid selected encoding, timeout, or output overflow becomes a per-agent `version_error`.
+The default doctor path checks the config and locates executables without executing them.
 
 Native accounting mappings were established on 2026-09-10 through the linked primary sources and
-fake-executable decoder tests, not new live native runs. Prat exposes only observed model
+fake-executable decoder tests, not new live native runs. Pratfall exposes only observed model
 identifiers and native USD cost fields described below. Missing data remains null; requested models,
 published prices, and non-USD credits are not used as substitutes.
 
@@ -63,7 +63,7 @@ new session — Claude "Use a specific session ID for the conversation", Grok "U
 UUID for a new session". It is withheld where the flag resumes one instead — Copilot "If the ID
 matches an existing session or task, that session or task is resumed", Droid "Continue an
 existing session", Antigravity "Resume a previous conversation by ID", Kimi "Resumes a session" —
-since Prat runs one shot per invocation. `amp --thread`, `cortex`/`crush --session`,
+since Pratfall runs one shot per invocation. `amp --thread`, `cortex`/`crush --session`,
 `warp --conversation` and the reserved `--session-id` on `qwen` and `pi` are unverified, and stay
 reserved until someone checks.
 
@@ -112,9 +112,9 @@ reconstructed command as sole evidence for exact argv.
 
 The original twelve additional contracts were established by static primary-source and package inspection before
 writing their adapters and independent fake-native fixtures. No native agent, including help or
-version, was executed. Fixtures establish Prat's behavior against these contracts, not compatibility
-with every installed release. Version probes use `--version` except Amp's `version`; normal
-doctor does not execute agents. Accounting is normalized only where the individual
+version, was executed. Fixtures establish Pratfall's behavior against these contracts, not
+compatibility with every installed release. Version probes use `--version` except Amp's `version`;
+normal doctor does not execute agents. Accounting is normalized only where the individual
 agent pages establish a mapping; missing fields remain null.
 
 The Grok contract was established separately on 2026-09-14 from official xAI documentation and

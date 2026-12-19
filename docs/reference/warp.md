@@ -17,19 +17,19 @@ establish `agent run --output-format ndjson --prompt=PROMPT`, empty stdin, and o
 `--model VALUE`. Prompt data remains literal argv and inherits OS argument-size limits.
 
 The [NDJSON emitter](https://github.com/warpdotdev/warp/blob/6f575836c02bd80a4b2de2755e952bec1793d3df/app/src/ai/agent_sdk/driver/output.rs)
-emits `type: agent, text: STRING` for completed agent messages. Prat joins these messages in order
-with newlines; there is no message ID or terminal-result record, so repeated text is preserved.
-Native success and EOF complete the stream, including an empty stream. `agent_reasoning` is
-separate; `tool_error` is recoverable. Known tool, todo, subagent, system and artifact records are
-excluded. Unknown types and malformed agent records are protocol errors, retaining earlier text.
+emits `type: agent, text: STRING` for completed agent messages. Pratfall joins these messages in
+order with newlines; there is no message ID or terminal-result record, so repeated text is
+preserved. Native success and EOF complete the stream, including an empty stream. `agent_reasoning`
+is separate; `tool_error` is recoverable. Known tool, todo, subagent, system and artifact records
+are excluded. Unknown types and malformed agent records are protocol errors, retaining earlier text.
 No synthetic terminal marker or inferred prose error is used.
 
-Prat knows the value count of `--name`/`-n` (one value), `--strict-mcp-startup` (zero), and
+Pratfall knows the value count of `--name`/`-n` (one value), `--strict-mcp-startup` (zero), and
 `--mcp-startup-timeout` (one value). Prompt/file/saved-prompt, output/model, cwd, conversation,
 cloud/environment/runner/executor/harness and session lifetime controls are reserved or rejected;
 config, profile and sharing flags pass as native arguments. Native authentication and permission defaults remain active. There is no
 verified one-shot replacement using the newer `warp` TUI. Recheck these sources at release time;
-Prat does not remove this adapter by date or silently substitute another command.
+Pratfall does not remove this adapter by date or silently substitute another command.
 
 ## Implementation
 

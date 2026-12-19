@@ -8,7 +8,7 @@
 The [CLI reference](https://docs.snowflake.com/en/user-guide/cortex-code/cli-reference), checked
 2026-09-11, establishes executable `cortex`, invocation `exec --file -`, and plain stdin.
 Global `--model`, `--effort minimal|low|medium|high|max`, and `--max-turns` map the corresponding
-Prat options. The 2026-10-13 reference defines the limit as “Maximum number of agentic turns per
+Pratfall options. The 2026-10-13 reference defines the limit as “Maximum number of agentic turns per
 conversation round”. Optional `--connection`/`-c` takes one
 value selecting an existing Snowflake connection. Global options precede `exec`. No fast or
 spending controls are verified. Prompt/print/file/output, model/effort/turns, workdir,
@@ -20,9 +20,9 @@ diagnostic is `--version`.
 
 Exec disables plan mode and rejects interactive asks. Existing Snowflake account, connection and
 [native authentication and policies](https://docs.snowflake.com/en/user-guide/cortex-code/security)
-are prerequisites. Native startup can update its own installation/settings; Prat performs no setup
-or configuration changes. JSONL framing/schema is unverified, so output is bounded complete native
-stdout with terminal CR/LF removed, including any banners/progress. Native status determines
+are prerequisites. Native startup can update its own installation/settings; Pratfall performs no
+setup or configuration changes. JSONL framing/schema is unverified, so output is bounded complete
+native stdout with terminal CR/LF removed, including any banners/progress. Native status determines
 success; empty output can succeed, prose failures are not guessed, and no accounting is inferred.
 These contracts were frozen before fixtures, without native execution.
 
