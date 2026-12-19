@@ -206,7 +206,7 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   steps, which the parent passes in `PRAT_STEP_SPEC_BYTES` and the child removes from its
   environment before reading. The parent raises its own soft `RLIMIT_NOFILE` for the run (on
   macOS up to `kern.maxfilesperproc`, read through `ctypes`; every command imports the supervisor,
-  so prat needs a Python built with `_ctypes`, as standard builds are) and
+  so Pratfall needs a Python built with `_ctypes`, as standard builds are) and
   passes the soft limit it started with in `PRAT_STEP_OPEN_FILES`; the child removes it and
   restores that limit first, so the agent inherits it. The child moves the spec off fd 0, points
   fd 0 and `sys.stdin` at nothing, runs the ordinary run path with the step's input as its base
@@ -318,8 +318,8 @@ Consequently, native nonzero exit takes precedence over ordinary protocol errors
 Its `native_exit` message includes captured stderr followed by a recognized provider error,
 with identical diagnostics included once,
 bounded to 4,096 diagnostic characters plus a truncation marker. The native status remains the
-exit code unless it is one of Prat's reserved codes (2, 124, 126, 127, 128 and above), which exit
-1; malformed protocol details do not replace the native failure.
+exit code unless it is one of Pratfall's reserved codes (2, 124, 126, 127, 128 and above), which
+exit 1; malformed protocol details do not replace the native failure.
 
 Populate nullable usage, `reported_models`, and `cost_usd` only from verified native mappings.
 [`model_map`, `model` and `cost`](../src/pratfall/adapters/accounting.py) validate nonempty UTF-8
@@ -461,7 +461,7 @@ camelCase or `--no-` spelling of a reserved long flag is rejected too, and Go-fl
 `-name` as `--name`. `--help`, `-h` and `--version` are reserved everywhere. Response files and
 `--` are rejected. Trusted executable wrappers cover reserved options.
 
-A native control becomes a public prat flag or config key only when at least two agents support
+A native control becomes a public Pratfall flag or config key only when at least two agents support
 it and its value means the same thing on each, or when it is a single setting that profiles pin and
 runs routinely override, as `--model` is. Everything else is a native argument;
 [ADR 0007](decisions/0007-add-a-public-flag-only-for-a-shared-value.md) records the rule and the
@@ -519,7 +519,7 @@ Fixture success establishes wrapper behavior against the documented protocol, no
 vendor compatibility.
 
 Lifecycle fixtures hold a descendant advisory lock and synchronize readiness before flooding or
-signaling. Lock release must be observed after Prat completes and before emergency cleanup.
+signaling. Lock release must be observed after Pratfall completes and before emergency cleanup.
 Input-signal checks wait for handler readiness through a harness-only bootstrap; progress checks
 observe stderr while the native fake still waits for release. Fixed startup sleeps and observations
 made after emergency cleanup cannot establish these properties.

@@ -1,4 +1,4 @@
-# 0006 — Run workflows as one prat process per step
+# 0006 — Run workflows as one `prat` process per step
 
 **Status:** accepted
 

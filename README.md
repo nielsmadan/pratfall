@@ -124,7 +124,7 @@ completion notification fires and how to configure it.
 ## Composing prompts
 
 A prompt comes from text, a file, or redirected stdin. To pipe input in alongside text or
-`--file`, add `--context -`: Prat puts stdin first as a context block, then the explicit prompt.
+`--file`, add `--context -`: Pratfall puts stdin first as a context block, then the explicit prompt.
 That is what makes pipelines work:
 
 ```sh
@@ -194,7 +194,7 @@ prat simple --effort high "investigate this failure"
 
 ¹ Uses `$XDG_CONFIG_HOME/pratfall/config.toml` when `XDG_CONFIG_HOME` is set to an absolute path.
 
-A `.pratfile` can replace agent commands, so Prat refuses to load one until you review it and
+A `.pratfile` can replace agent commands, so Pratfall refuses to load one until you review it and
 trust its directory with `prat trust [DIR]`. Trust covers that directory and everything under
 it, and later edits to the file keep it trusted. `prat trust --list` shows trusted directories
 and `prat trust --revoke [DIR]` removes one. A file passed with `--config` is trusted because you
@@ -219,7 +219,7 @@ A child profile that `extends` a profile with a `prompt` and sets a different `a
 prompt, so one saved task runs on several agents.
 
 A profile's `env` table sets environment variables for the agent, such as `env = { DEBUG = "1",
-TOKEN = "${MY_TOKEN}" }`; `${NAME}` expands from prat's environment, and previews and listings
+TOKEN = "${MY_TOKEN}" }`; `${NAME}` expands from Pratfall's environment, and previews and listings
 show names only. `provider = "openrouter"` (or `--provider openrouter`) runs Claude Code, Codex,
 OpenCode, Kilo, Pi, OpenClaw, Goose or Hermes on an OpenRouter model such as
 `openai/gpt-6.2-sol`; Claude Code and Codex read the key from `OPENROUTER_API_KEY`. See

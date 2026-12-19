@@ -6,9 +6,9 @@
 
 **Amended:** 2026-11-21 (S-52, 1.4.0): superseded in part. A profile's `provider` or `env` can
 pass a credential to the agent: with `provider = "openrouter"`, Claude Code gets
-`OPENROUTER_API_KEY` from prat's environment or the profile's `env` as its `ANTHROPIC_AUTH_TOKEN`
-for that run. Pratfall never stores it, and previews show only variable names. Without `provider`
-or `env`, authentication is still inherited.
+`OPENROUTER_API_KEY` from Pratfall's environment or the profile's `env` as its
+`ANTHROPIC_AUTH_TOKEN` for that run. Pratfall never stores it, and previews show only variable
+names. Without `provider` or `env`, authentication is still inherited.
 
 ## Context
 
