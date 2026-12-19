@@ -12,18 +12,22 @@ prat cx "review this change"
 - [Include context files](#include-context-files)
 - [Edit the prompt](#edit-the-prompt)
 - [Extract code](#extract-code)
-- [Request schema output](#request-schema-output)
 - [Set options and limits](#set-options-and-limits)
 - [Pass native arguments](#pass-native-arguments)
 - [Preview a run](#preview-a-run)
 - [Watch progress and diagnostics](#watch-progress-and-diagnostics)
+  - [Colour](#colour)
 - [Get a completion notification](#get-a-completion-notification)
 - [Handle timeouts and failures](#handle-timeouts-and-failures)
+- [Exit codes](#exit-codes)
 - [Output limits](#output-limits)
 - [Include extra directories](#include-extra-directories)
 - [Append instructions](#append-instructions)
+- [Limit tools with native arguments](#limit-tools-with-native-arguments)
 - [Select a native agent](#select-a-native-agent)
 - [Name the session](#name-the-session)
+- [Native attachments](#native-attachments)
+- [Request schema output](#request-schema-output)
 
 ## Supply a prompt
 
@@ -467,20 +471,10 @@ failure. A piped `--json` run prints none and keeps `duration_ms`.
 
 The reported failure on that line is limited to 4,096 characters plus a truncation marker.
 
-### Colour
-
-On a terminal, the `prat:` label of an error line is red and of a warning line yellow; the rest of
-the line, and every other line, stays plain. Setting `NO_COLOR` to a non-empty value or
-`TERM=dumb` turns colour off. Setting `CLICOLOR_FORCE` to any value other than `0` turns it on when
-stderr is a file or a pipe.
-
 With `--json`, `error.message` includes captured stderr followed by the adapter's recognized
 provider error, with identical diagnostics included once. The combined diagnostic is limited to
 4,096 characters plus a truncation marker. These diagnostics can contain native payload text;
 inspect them before sharing.
-
-Prat exits with the native status, except that 2, 124, 126, 127 and 128 and above exit 1, so those
-codes keep their Prat meaning; `--json` reports the original in `native_exit_code`.
 
 For a failed Goose startup, for example, a missing credential reported as plain text on stdout
 appears in the error message. Use `--trace` to inspect other unrecognized stdout diagnostics, and
@@ -493,6 +487,13 @@ prat goose 'Reply with exactly PRAT_OK.' --dry-run
 
 For stdin-based agents such as Goose, the preview ends with the exact text sent on stdin
 (`prompt:`); pipe it to the displayed command to reproduce the run directly.
+
+### Colour
+
+On a terminal, the `prat:` label of an error line is red and of a warning line yellow; the rest of
+the line, and every other line, stays plain. Setting `NO_COLOR` to a non-empty value or
+`TERM=dumb` turns colour off. Setting `CLICOLOR_FORCE` to any value other than `0` turns it on when
+stderr is a file or a pipe.
 
 ## Get a completion notification
 
@@ -552,6 +553,9 @@ SIGINT, SIGTERM and SIGHUP during a run stop the agent's process group and exit 
 `128 + signal` and status `interrupted`, so closing the terminal stops the agent too. A signal that
 was already ignored when `prat` started stays ignored, so `nohup prat …` survives a hangup.
 
+A run that exceeds `--timeout` is stopped and exits 124. Every exit code Prat uses, with or without
+`--json`, is listed under [exit codes](#exit-codes).
+
 A failed or timed-out run can leave edits in the working directory. Prat does not retry, roll back
 edits, or fall back to another agent or model. A manual rerun starts a fresh invocation.
 
@@ -560,6 +564,28 @@ process-group cleanup while preserving final output and accounting. JSON reports
 unless a timeout, interruption, or runner error takes precedence. Unexpected failures report
 `internal_error`; after a result has reached stdout, the failure is reported only on stderr. See
 [JSON errors and partial results](json.md#errors-and-partial-results) for the full contract.
+
+## Exit codes
+
+Prat exits with one of these codes, with or without `--json`:
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The run succeeded, or a help page or management command finished without a problem. |
+| 1 | The agent exited with status 1 or with a status that collides with a Prat code (see below); or the run failed in another way: the agent reported an error in its output, its output broke the agent's protocol or an [output limit](#output-limits), the agent could not be started for another reason, or I/O or Prat itself failed. |
+| 2 | The command line, input, configuration or native arguments were rejected, or the `--edit` editor failed; the run stopped before its agent launched. |
+| 124 | The run exceeded `--timeout`, or the agent reported a timeout of its own. |
+| 126 | The agent's executable was found but cannot be executed. |
+| 127 | The agent's executable was not found, or `prat doctor` found no installed agent. |
+| 128 + N | Prat received signal N and stopped the run (129 for SIGHUP, 130 for SIGINT, 143 for SIGTERM), or the agent died from signal N on its own, such as 137 for SIGKILL. |
+| Any other | The agent exited with that status. |
+
+Prat exits with the native status, except that 2, 124, 126, 127 and 128 and above exit 1, so those
+codes keep their Prat meaning; `--json` reports the original in `native_exit_code`. An agent that
+exits 3 makes Prat exit 3, and one that exits 2 makes it exit 1. With `--json`, `error.code` tells
+apart the failures that share an exit code; [JSON errors](json.md#errors-and-partial-results)
+lists each code with its exit code. A [workflow](workflows.md#failure-and-interruption) exits with
+the code of its first failed step, or `128 + signal` when it is interrupted.
 
 ## Output limits
 
