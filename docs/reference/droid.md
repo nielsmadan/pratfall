@@ -72,8 +72,8 @@ a non-blank string `session_id` as `native_session_id`, ignoring blank, non-stri
 values.
 Accepting a requested session ID and reporting a returned one are separate capabilities.
 
-The installed binary reports version 0.228.0. Its `exec --help` failed before displaying help
-because this audit session could not read `~/.factory/settings.json`; `nono why --self` confirmed
-`path_not_granted` for that exact file. No authenticated example completed. This is a local sandbox
-blocker, not evidence of a broken native protocol. The exec guide documents `FACTORY_API_KEY` for
-headless authentication; Prat continues to inherit native authentication.
+The installed binary reports version 0.228.0. The local sandbox blocked `exec --help` before
+inference, not authentication or the adapter, so no authenticated example completed. The exec
+guide documents `FACTORY_API_KEY` for headless authentication. Pratfall sets no Droid credential
+and inherits native authentication; a profile's
+[`env`](../user/profiles.md#set-environment-variables) can supply that key.
