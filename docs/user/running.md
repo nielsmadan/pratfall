@@ -310,9 +310,11 @@ taken as the value of the one before it. A lone `-` is still a value, as in `--f
 `prat SELECTOR --help` (or `-h`) describes the selector, then prints the usage line and the run
 options that selector takes: the run options its agent supports for an agent, alias or profile
 (the same options shell completion offers after it), and only the workflow options for a
-workflow. An agent is described by the settings it supports; a profile by
-its agent, FROM (as in [`prat list`](profiles.md#inspect-and-validate)) with the file path,
-`extends`, parameters and a SETTING, VALUE, ORIGIN table of its resolved settings; a workflow by
+workflow. An agent is described by the settings it supports and a SETTING, VALUE, ORIGIN table of
+its resolved defaults; a profile by its agent, FROM (as in
+[`prat list`](profiles.md#inspect-and-validate)) with the file path, `extends`, parameters and
+that table of its resolved settings. `prompt`, `instructions` and any value too long for the table
+show `(below)` and are printed in full after it. A workflow is described by
 its FROM, parameters, `parallel: false` when set, and a STEP, PROFILE, AFTER, OPTIONS table. It exits 0 without
 reading a prompt or launching anything. Other arguments are ignored, except `--config` for the
 lookup; `--help` after `--` stays a native argument, and `--prompt=--help` is a prompt.
