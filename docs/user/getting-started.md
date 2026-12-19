@@ -39,8 +39,8 @@ Here, `cx` is the alias for Codex. Run `prat list agents` to see which agents ar
 
 `prat` completes subcommands, agent names and aliases, profiles, workflows, template names after
 `-t`, `--param` names for the selected profile, template or workflow, effort levels for the
-selected agent, the flags that agent supports, and file or directory paths for options that take
-one. In zsh and fish, each name shows a short description. Profiles, workflows and templates come from the global config and the
+selected agent, provider names after `--provider`, the flags that agent supports, and file or
+directory paths for options that take one. In zsh and fish, each name shows a short description. Profiles, workflows and templates come from the global config and the
 nearest trusted `.pratfile` in the current directory or a parent, or from a `--config` typed
 earlier on the line.
 
@@ -70,12 +70,13 @@ prat completion fish > ~/.config/fish/completions/prat.fish
 
 Run it again after upgrading Prat.
 
-Without an argument, `prat completion` picks the shell from `$SHELL` and falls back to bash. Only
-bash, fish and zsh are supported, and the command rejects `--json`.
+Without an argument, `prat completion` picks the shell from `$SHELL`, or bash when `$SHELL` is
+unset; any other shell is refused. Only bash, fish and zsh are supported, and the command rejects
+`--json`.
 
 Completion never launches an agent, and it fails silently: an invalid config leaves only the
 built-in names, so run `prat config validate` when your profiles stop appearing. Values in the
-`--flag=value` form are not completed, and `completion` is reserved as a profile name.
+`--flag=value` form are not completed.
 
 ## Run from a checkout
 
@@ -106,7 +107,7 @@ This runs each installed agent's configured command with its version arguments: 
 `--version` for other agents. Each probe has empty stdin, a three-second deadline, and a 64 KiB
 limit per output stream. Configured wrappers run too, so their normal side effects apply.
 
-Probe failures appear in the report; they do not fail the inventory command. An interruption
+A failed probe appears in the VERSION column but is not counted as a problem. An interruption
 stops the remaining probes, and the report ends with `check interrupted`. Version checks do not
 verify authentication.
 
@@ -115,3 +116,4 @@ verify authentication.
 - [Choose an agent](agents.md) and check its supported settings.
 - [Run prompts](running.md) from text, files, or pipes.
 - [Create profiles](profiles.md) to reuse settings across runs and projects.
+- Start from the [configuration examples](../../examples/README.md).
