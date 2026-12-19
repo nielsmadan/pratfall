@@ -563,8 +563,8 @@ unless a timeout, interruption, or runner error takes precedence. Unexpected fai
 
 ## Output limits
 
-Streaming output from Codex, Copilot, Antigravity, OpenCode, Kilo, Warp, Qwen, Amp, and Kimi Code is
-decoded as it arrives. Other JSON and text adapters retain complete stdout.
+Streaming output from Codex, Copilot, Antigravity, OpenCode, Kilo, Warp, Qwen, Amp, Kimi Code and
+Pi is decoded as it arrives. Other JSON and text adapters retain complete stdout.
 
 | Output | Limit |
 | --- | --- |
