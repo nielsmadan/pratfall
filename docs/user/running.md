@@ -491,8 +491,8 @@ prat goose 'Reply with exactly PRAT_OK.' --trace --json
 prat goose 'Reply with exactly PRAT_OK.' --dry-run
 ```
 
-For stdin-based agents such as Goose, the preview shows the input byte count; pipe the original
-prompt to the displayed command when reproducing the run directly.
+For stdin-based agents such as Goose, the preview ends with the exact text sent on stdin
+(`prompt:`); pipe it to the displayed command to reproduce the run directly.
 
 ## Get a completion notification
 
