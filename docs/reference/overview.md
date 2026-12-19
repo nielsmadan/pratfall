@@ -33,6 +33,9 @@ changed.
 Amp fast mode was added on 2026-11-11: true appends Amp's per-invocation `--fast`, and false adds
 nothing because execute mode starts in Standard mode; see the [Amp reference](amp.md#fast-mode-verified-2026-11-11).
 
+On 2026-11-11 every supported agent's parser except Pi's was checked to accept `--flag=value`; see
+[native behavior](../user/agents.md#native-behavior).
+
 Catalog entries use `--version` except Amp, whose diagnostic is the `version` subcommand. The
 configured prefix is kept literal. Prat treats the stripped stdout, or stderr when stdout is empty,
 as opaque strict UTF-8 and does not infer authentication. A nonzero exit, empty selected output,
@@ -51,6 +54,18 @@ native argument. The selected persona retains its native permission behavior; Vi
 auto-approve persona. [OpenCode](opencode.md#native-agent-selection-verified-2026-09-18) falls back
 to its default for unknown or subagent-only names. These checks used primary sources and fake
 argv fixtures without authenticated execution.
+
+## Requested session ids
+
+The `session_id` capability is granted per agent against that CLI's documented behavior, because a
+similarly named flag does not always mean the same thing. It is granted where the flag names a
+new session — Claude "Use a specific session ID for the conversation", Grok "Use a specific
+UUID for a new session". It is withheld where the flag resumes one instead — Copilot "If the ID
+matches an existing session or task, that session or task is resumed", Droid "Continue an
+existing session", Antigravity "Resume a previous conversation by ID", Kimi "Resumes a session" —
+since Prat runs one shot per invocation. `amp --thread`, `cortex`/`crush --session`,
+`warp --conversation` and the reserved `--session-id` on `qwen` and `pi` are unverified, and stay
+reserved until someone checks.
 
 ## Interface comparison
 

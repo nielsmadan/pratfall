@@ -48,10 +48,8 @@ it does not maintain a fixed model catalog.
 
 ### Text output
 
-Kiro's invocation-scoped `--model` and `--` delimiter behavior are supported from static inspection
-of the official 2.21.2 package and its Clap 4.5.60 parser. Kiro was not live-tested for this claim.
-Its text mode can include banners or progress on stdout. Hermes is also text-only in the selected
-quiet one-shot path.
+Kiro's text mode can include banners or progress on stdout. Hermes is also text-only in the
+selected quiet one-shot path.
 
 ### Schema output
 
@@ -150,15 +148,16 @@ place; Codex's value replaces an existing native configured `developer_instructi
 Prat reads file content itself and forwards validated text through the same mapping. Native
 argument-size limits still apply. See [instruction inputs](running.md#append-instructions).
 
-### Antigravity timeouts
-
-Antigravity's documented `--print-timeout` examples apply to print mode. Its stdin-stream timeout
-contract is not verified, so Pratfall relies on its configured outer `--timeout` and strict terminal
-event checks instead of forwarding the print-only option.
+### Tool limits
 
 Claude, Qwen, Copilot, Droid, Vibe and Pi limit tools through their own
 [native flags](running.md#limit-tools-with-native-arguments). These are native tool filters, not
 an OS sandbox or a permission approval mechanism.
+
+### Antigravity timeouts
+
+Prat's own `--timeout` bounds an Antigravity run; native `--print-timeout` applies to print mode
+only and is reserved.
 
 ## Native behavior
 
@@ -168,7 +167,7 @@ agent's saved settings, as when you type them yourself. The flags listed per age
 the ones Prat knows, with their value counts, so they also accept a value as the next word. Any
 other flag passes as one token, with its value joined by `=`.
 
-Every supported agent's parser accepts `--flag=value` (checked 2026-11-11) except Pi's, whose
+Every supported agent's parser accepts `--flag=value` except Pi's, whose
 built-in flags take their value only as the next word; Prat splits `--flag=value` into two words
 for the Pi flags it knows, and Pi hands any other `--flag=value` to its extensions. Short flags differ:
 Gemini, Qwen, Kilo, Cortex and OpenCode read `-xVALUE` as a group of short flags, so use the long
@@ -200,8 +199,8 @@ extra directories, fast mode and budgets are unsupported. See the
 
 Warp uses local `oz agent run`. Its
 [legacy `oz` interface](https://docs.warp.dev/reference/cli/) remains supported; the current docs
-promise guidance before support changes. The newer `warp` TUI has no verified replacement one-shot invocation here.
-Compatibility needs rechecking at release time; Prat has no date cutoff or automatic fallback.
+promise guidance before support changes. The newer `warp` TUI has no verified one-shot
+invocation, so Prat does not use it.
 
 - **Permissions:** native permissions and authentication remain active.
 - **Native arguments:** `--name`/`-n`, `--strict-mcp-startup` and `--mcp-startup-timeout`.
@@ -397,15 +396,11 @@ Requesting a session and reporting one are separate things, and the sets differ.
 mapped to its own native flag. `prat list agents --json` exposes the boolean `session_id` capability;
 other agents reject the setting.
 
-The capability is granted per agent against that CLI's documented behavior, because a
-similarly named flag does not always mean the same thing. It is granted where the flag names a
-new session — Claude "Use a specific session ID for the conversation", Grok "Use a specific
-UUID for a new session". It is withheld where the flag resumes one instead — Copilot "If the ID
-matches an existing session or task, that session or task is resumed", Droid "Continue an
-existing session", Antigravity "Resume a previous conversation by ID", Kimi "Resumes a session" — since
-Prat runs one shot per invocation. `amp --thread`, `cortex`/`crush --session`, `warp --conversation` and the reserved
-`--session-id` on `qwen` and `pi` are simply unverified, and stay reserved until someone
-checks.
+Copilot, Droid, Antigravity and Kimi have a native flag that resumes an existing session instead,
+and Prat runs one fresh session per run, so it does not map them; `amp --thread`,
+`cortex`/`crush --session`, `warp --conversation` and native `--session-id` on Qwen and Pi are
+reserved. See [requested session ids](../reference/overview.md#requested-session-ids) for the
+native wording behind each decision.
 
 **Reporting.** `--json` reports `native_session_id` for these implemented native fields:
 Claude Code (`session_id`), Codex (`thread.started.thread_id`), Copilot (`sessionId`),
