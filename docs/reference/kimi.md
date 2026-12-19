@@ -12,10 +12,10 @@ token whatever it is. Prompt text is
 one literal argv value with empty stdin; OS argument-size limits apply. Whitespace-only prompts
 fail native validation. Native option validation does not trim ordinary submitted prompt text.
 
-Prat accepts native `--skills-dir` and `--add-dir` with one path per occurrence. Generic effort,
-fast, budget and requested-session controls are unsupported. Legacy `--print`, `--input-format`,
-`--final-message-only`, `--thinking`, `--no-thinking`, `--plan`, and `--debug` are not supported.
-Native agent selection exists but is not mapped by this adapter.
+Prat knows the value count of native `--skills-dir` and `--add-dir`, one path per occurrence.
+Generic effort, fast, budget and requested-session controls are unsupported. Legacy `--print`,
+`--input-format`, `--final-message-only`, `--thinking`, `--no-thinking`, `--plan`, and `--debug` are
+not supported. Native agent selection exists but is not mapped by this adapter.
 
 The [JSONL writer](https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai%2Fkimi-code%402.1.1/apps/kimi-code/src/cli/prompt-render.ts)
 emits assistant records with optional string `content` and optional `tool_calls`, tool records,

@@ -11,12 +11,12 @@ mode; the native reader trims stdin. Model/effort have no verified CLI mapping a
 use native settings or a trusted command prefix selecting an existing `VIBE_ACTIVE_MODEL`.
 `max_turns` maps to `--max-turns`; `max_budget_usd` maps to `--max-price` in dollars. Native
 limits may interrupt after usage exceeds them, so Prat adds no stronger spending guarantee.
-Accepted native flags `--max-tokens`, `--enabled-tools`, `--disabled-tools` and `--agent` each take
-one value. Max tokens counts cumulative prompt plus completion tokens; it is only native passthrough.
-Prompt/output, budgets, model/effort, cwd/worktree/session/resume/continue, harness,
-setup/update and remote controls are reserved; config flags pass as native arguments. `--teleport` is explicitly reserved:
-it may synchronize/push Git state and changes JSON to a remote-history object. No remote aliases
-are declared by the pinned parser. Version probing uses `--version`.
+Prat knows the value count of `--max-tokens`, `--enabled-tools`, `--disabled-tools` and `--agent`:
+one value each. Max tokens counts cumulative prompt plus completion tokens; it is only native
+passthrough. Prompt/output, budgets, model/effort, cwd/worktree/session/resume/continue, harness,
+setup/update and remote controls are reserved; config flags pass as native arguments. `--teleport`
+is explicitly reserved: it may synchronize/push Git state and changes JSON to a remote-history
+object. No remote aliases are declared by the pinned parser. Version probing uses `--version`.
 
 The [programmatic formatter](https://github.com/mistralai/mistral-vibe/blob/v2.25.2/vibe/cli/programmatic.py)
 emits the complete public-history array using camelCase aliases. Its text projection searches

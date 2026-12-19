@@ -24,7 +24,7 @@ separate; `tool_error` is recoverable. Known tool, todo, subagent, system and ar
 excluded. Unknown types and malformed agent records are protocol errors, retaining earlier text.
 No synthetic terminal marker or inferred prose error is used.
 
-Accepted native flags are `--name`/`-n` (one value), `--strict-mcp-startup` (zero), and
+Prat knows the value count of `--name`/`-n` (one value), `--strict-mcp-startup` (zero), and
 `--mcp-startup-timeout` (one value). Prompt/file/saved-prompt, output/model, cwd, conversation,
 cloud/environment/runner/executor/harness and session lifetime controls are reserved or rejected;
 config, profile and sharing flags pass as native arguments. Native authentication and permission defaults remain active. There is no

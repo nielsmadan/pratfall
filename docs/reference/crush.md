@@ -11,7 +11,7 @@ spinner. Prat sends the original UTF-8 bytes; native
 [`MaybePrependStdin`](https://github.com/charmbracelet/crush/blob/v0.93.1/internal/cmd/root.go#L918)
 adds two newline characters before the empty positional prompt, and `run` forwards that combined
 text without trimming. The independent fake records raw stdin separately from this native prompt.
-Accepted native options are `--verbose`/`-v` and `--debug`/`-d`, each with zero values;
+Prat knows the value count of `--verbose`/`-v` and `--debug`/`-d`, each with zero values;
 debug is inherited from the [root command](https://github.com/charmbracelet/crush/blob/v0.93.1/internal/cmd/root.go).
 Prompt/output/model, cwd/data-dir, session/continue, host/channels/server and administrative
 selectors are reserved or rejected; `--small-model`, `--yolo` and config flags pass. Fast and normalized budgets are unsupported. Effort maps to native `--reasoning-effort`;

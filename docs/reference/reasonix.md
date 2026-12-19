@@ -13,7 +13,7 @@ Install `npm install -g reasonix@2.37.0`, then run `reasonix setup` separately.
 The pinned [run parser](https://github.com/esengine/DeepSeek-Reasonix/blob/v2.37.0/internal/frontend/cli/cli.go)
 establishes `reasonix run --output-format json` with plain stdin, which the native reader trims.
 `--model` selects a configured provider name, and `--effort` passes a session effort override
-whose accepted levels depend on that provider. Accepted native options are `--max-steps` and
+whose accepted levels depend on that provider. Prat knows the value count of `--max-steps` and
 `--permission-mode` (one value each), plus `--show-thinking` (zero). Max steps counts native
 rounds and is not normalized to max_turns. Prompt/print/output/events, model/effort, dir,
 resume/continue/copy/takeover, serve and administrative selectors are reserved or rejected;
