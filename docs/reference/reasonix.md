@@ -37,19 +37,19 @@ not a guarantee that the requested task was achieved. Untrusted-folder refusal e
 its JSON envelope says success. Native nonzero status remains authoritative;
 see [run verdicts](https://github.com/esengine/DeepSeek-Reasonix/blob/v2.37.0/internal/frontend/cli/run_verdict.go).
 
-## Removed `--fail-on-unverified` (verified 2026-11-11 against 2.58.0)
-
-The [2.58.0 release notes](https://github.com/esengine/DeepSeek-Reasonix/blob/v2.58.0/release-notes/studio/2.58.0.md)
-say: "Removed `--fail-on-unverified` and `agent.host_verification`; old configs carrying them
-still load (8c785fa4b)." Prat no longer lists the flag as a known native option. Like any other
-unknown flag it still passes through, and Reasonix 2.58.0 or newer reports it.
-
 Input/output and cache_read_input_tokens are native counts. Cache_creation_input_tokens is filled
 from CacheMissTokens, so cache-write usage remains unknown. The estimated bit is telemetry;
 Prat does not calculate replacement counts. Total_cost_usd aliases total_cost in its reported
 currency, so cost_usd stays null. Reported models are unavailable. Whole-document bounds apply;
 excessive nesting/numeric width, nonfinite numbers and invalid Unicode produce normalized errors.
 These contracts were statically checked on 2026-09-11 before accepting fake executable fixtures.
+
+## Removed `--fail-on-unverified` (verified 2026-11-11 against 2.58.0)
+
+The [2.58.0 release notes](https://github.com/esengine/DeepSeek-Reasonix/blob/v2.58.0/release-notes/studio/2.58.0.md)
+say: "Removed `--fail-on-unverified` and `agent.host_verification`; old configs carrying them
+still load (8c785fa4b)." Prat no longer lists the flag as a known native option. Like any other
+unknown flag it still passes through, and Reasonix 2.58.0 or newer reports it.
 
 ## Implementation
 
