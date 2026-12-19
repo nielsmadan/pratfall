@@ -85,9 +85,10 @@ printf 'summarize this checkout\n' | prat gm
 
 `prat SELECTOR --help` (or `prat help SELECTOR`) describes the selector, then lists the run
 options it takes: an agent's supported settings; a profile's resolved settings, each with the
-config table it came from; or a workflow's steps, with only the options a workflow run accepts. `prat help` alone equals `prat --help`, `prat help CMD` equals
-`prat CMD --help`, and `prat version` equals `prat --version`. Any help form takes `--json` for
-the page as one object ([help pages](docs/user/json.md#help-pages)).
+config table it came from; or a workflow's steps, with only the options a workflow run accepts.
+`prat help` alone equals `prat --help`, `prat help CMD` equals `prat CMD --help`, and `prat
+version` equals `prat --version`. Any help form takes `--json` for the page as one object
+([help pages](docs/user/json.md#help-pages)).
 
 | Parameter | Purpose |
 | --- | --- |
@@ -111,7 +112,7 @@ the page as one object ([help pages](docs/user/json.md#help-pages)).
 | `--progress` | Show live activity on stderr. |
 | `--trace` | Copy captured native stdout to stderr. |
 | `--notify` / `--no-notify` | Show or suppress the completion notification for this run. |
-| `--dry-run` | Preview the resolved invocation without launching the agent; OpenCode still runs `opencode --version`. Fails like the launch when the agent's executable is missing (127) or cannot be executed (126). |
+| `--dry-run` | Preview the resolved invocation without launching the agent. |
 
 Budgets are available through `--max-budget-usd` and `--max-turns` where the agent supports
 them. Support for each setting varies by agent, and unsupported settings are
@@ -124,8 +125,8 @@ prat cx "inspect this change" -- --sandbox read-only
 Tool filters restrict what an agent can call; they add no permission approvals and are not an
 OS sandbox. [Running prompts](docs/user/running.md) covers every flag's rules and per-agent
 limits, and [JSON output](docs/user/json.md) documents the result fields.
-See [completion notifications](docs/user/running.md#get-a-completion-notification) for when it
-fires and how to configure it.
+See [completion notifications](docs/user/running.md#get-a-completion-notification) for when a
+completion notification fires and how to configure it.
 
 ## Composing prompts
 
@@ -153,7 +154,8 @@ git diff | prat cc -t review
 prat list templates
 ```
 
-A template is a prompt for any agent or profile, chosen per run with `-t`. A profile with a `prompt` is a saved task, and the way to give a workflow step a prompt.
+A template is a prompt for any agent or profile, chosen per run with `-t`. A profile with a
+`prompt` is a saved task, and the way to give a workflow step a prompt.
 
 A template or profile `prompt` can also take named parameters, filled by position or `--param`:
 
