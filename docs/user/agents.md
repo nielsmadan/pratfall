@@ -161,6 +161,8 @@ only and is reserved.
 
 ## Native behavior
 
+Agents without a section below are described in their [reference page](../reference/overview.md).
+
 Native flags after `--` pass unless Prat controls them; see
 [Pass native arguments](running.md#pass-native-arguments). Native flags you pass may change the
 agent's saved settings, as when you type them yourself. The flags listed per agent below are
