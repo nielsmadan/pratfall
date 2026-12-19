@@ -79,9 +79,10 @@ Code, Warp, Devin, and Grok receive it as a command argument and use the smaller
 in an argument, context files and templates included, is visible to other local processes through
 the process list (`ps`); keep secrets out of prompts sent to these agents.
 `prat help NAME` and `--dry-run` show `max_prompt` and where it was set. An oversized prompt fails
-before launch with its size and the limit: `prompt is 5242880 bytes; the limit is 4194304 (4 MiB);
-raise max_prompt to send more`, or, where the argument limit applies, `prompt is 1100001 bytes; the
-limit for Gemini is 1048576 (1 MiB); Gemini takes the prompt as an argument`. Prat reads stdin and
+before launch with its size, the limit and where the limit was set: `prompt is 5242880 bytes; the
+limit is 4 MiB (built-in default); raise max_prompt to send more`, or, where the argument limit
+applies, `prompt is 1100001 bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)`.
+Prat reads stdin and
 prompt files only up to the limit: when stdin overflows, it stops reading one byte past the limit
 and reports `prompt is more than 4194304 bytes; …`. A size reported for a file covers the parts
 composed when the check fired.

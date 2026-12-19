@@ -370,7 +370,7 @@ def test_oversized_context_file_fails_before_reading_it(
     with pytest.raises(PratError) as caught:
         prompt_input.prepend_contexts(("a", "missing"), b"x" * (DEFAULT_MAX_PROMPT - 50), tmp_path)
     assert str(caught.value) == (
-        f"prompt is {2 * DEFAULT_MAX_PROMPT - 8} bytes; the limit is 4194304 (4 MiB); "
+        f"prompt is {2 * DEFAULT_MAX_PROMPT - 8} bytes; the limit is 4 MiB (built-in default); "
         "raise max_prompt to send more"
     )
     assert reads == []
@@ -442,8 +442,7 @@ def test_oversized_prompt_file_reports_its_size_without_reading_it(
     with pytest.raises(PratError) as caught:
         acquire_prompt(PromptSource("file", "big"), tmp_path, untouchable(), limit=GEMINI)
     assert str(caught.value) == (
-        "prompt is 1100001 bytes; the limit for Gemini is 1048576 (1 MiB); "
-        "Gemini takes the prompt as an argument"
+        "prompt is 1100001 bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)"
     )
     assert reads == []
 
@@ -460,7 +459,7 @@ def test_prompt_file_limit_follows_the_agent(
     if accepted:
         assert len(acquire_prompt(source, tmp_path, None, limit=limit)) == 1100001
     else:
-        with pytest.raises(PratError, match="the limit for Gemini"):
+        with pytest.raises(PratError, match="Gemini takes the prompt as an argument"):
             acquire_prompt(source, tmp_path, None, limit=limit)
 
 
@@ -469,8 +468,8 @@ def test_oversized_stdin_reports_that_it_exceeds_the_limit() -> None:
     with pytest.raises(PratError) as caught:
         acquire_prompt(None, Path(), stream, limit=GEMINI)
     assert str(caught.value) == (
-        "prompt is more than 1048576 bytes; the limit for Gemini is 1048576 (1 MiB); "
-        "Gemini takes the prompt as an argument"
+        "prompt is more than 1048576 bytes; the limit is 1 MiB "
+        "(Gemini takes the prompt as an argument)"
     )
     assert stream.tell() == ARGUMENT_PROMPT_LIMIT + 1
 
@@ -486,8 +485,7 @@ def test_inline_prompt_is_checked_against_the_agent_limit(tmp_path: Path, excess
     with pytest.raises(PratError) as caught:
         acquire_prompt(PromptSource("inline", text), tmp_path, None, limit=GEMINI)
     assert str(caught.value) == (
-        "prompt is 1048577 bytes; the limit for Gemini is 1048576 (1 MiB); "
-        "Gemini takes the prompt as an argument"
+        "prompt is 1048577 bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)"
     )
 
 
@@ -496,6 +494,6 @@ def test_context_limit_follows_the_agent(tmp_path: Path) -> None:
     with pytest.raises(PratError) as caught:
         prompt_input.prepend_contexts(("a",), b"task", tmp_path, limit=GEMINI)
     assert str(caught.value) == (
-        f"prompt is {ARGUMENT_PROMPT_LIMIT + len(CONTEXT_A) + len(b'task')} bytes; the limit for Gemini is 1048576 (1 MiB); "
-        "Gemini takes the prompt as an argument"
+        f"prompt is {ARGUMENT_PROMPT_LIMIT + len(CONTEXT_A) + len(b'task')} bytes; the limit is 1 MiB "
+        "(Gemini takes the prompt as an argument)"
     )

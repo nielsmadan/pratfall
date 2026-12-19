@@ -556,7 +556,12 @@ def test_workflow_option_value_starting_with_a_dash_is_refused(
 
 @pytest.mark.parametrize(
     ("source", "given"),
-    [(["--prompt=x"], "--prompt"), (["-f", "c.toml"], "-f"), (["x"], "a prompt word")],
+    [
+        (["--prompt=x"], "--prompt"),
+        (["-f", "c.toml"], "-f"),
+        (["x"], "a prompt word"),
+        (["one", "two"], "a prompt word"),
+    ],
 )
 def test_base_input_for_workflow_without_input_is_rejected(
     source: list[str], given: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -575,6 +580,46 @@ def test_base_input_for_workflow_without_input_is_rejected(
         "message": f"workflow 'closed' takes no input; got {given}",
     }
     assert result["steps"] == []
+
+
+@pytest.mark.parametrize(
+    ("steps", "usage"),
+    [
+        ('{name="a", profile="first", input="none"}', "prat [RUN_OPTIONS] closed"),
+        ('{name="a", profile="first"}', "prat [RUN_OPTIONS] closed [PROMPT | VALUE...]"),
+        (
+            '{name="a", profile="topic", input="none"}',
+            "prat [RUN_OPTIONS] closed [PROMPT | VALUE...]",
+        ),
+    ],
+)
+def test_workflow_help_shows_input_in_usage_only_when_the_workflow_takes_some(
+    steps: str, usage: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"first": "A", "topic": "about $topic"},
+        f"[workflows.closed]\nsteps = [{steps}]\n",
+    )
+    assert main(["help", "closed", "--config", str(config)]) == 0
+    assert f"\nusage: {usage}\n" in capsys.readouterr().out
+    assert main(["help", "closed", "--json", "--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["usage"] == usage
+
+
+def test_extra_prompt_words_for_a_workflow_name_the_workflow(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path, {"first": "A: $input"}, '[workflows.pw]\nsteps = [{name="a", profile="first"}]\n'
+    )
+    assert main(["pw", "hello", "world", "--json", "--config", str(config)]) == 2
+    assert json_result(capsys)["error"] == {
+        "code": "invalid_arguments",
+        "message": (
+            "workflow 'pw' takes one prompt but got 2 words; quote it: prat pw 'hello world'"
+        ),
+    }
 
 
 def test_unknown_step_selector_is_reported_before_launch(
@@ -1460,8 +1505,8 @@ def test_a_workflow_reads_and_passes_input_up_to_its_largest_max_prompt(
         assert result["error"] == {
             "code": "invalid_arguments",
             "message": (
-                "prompt is 5000000 bytes; the limit is 4194304 (4 MiB); "
-                "raise max_prompt to send more"
+                "prompt is 5000000 bytes; the limit is 4 MiB (largest step max_prompt in "
+                "workflow 'solo'); raise max_prompt to send more"
             ),
         }
 
@@ -1516,7 +1561,7 @@ def test_each_step_checks_its_own_agents_prompt_limit(
         "code": "invalid_arguments",
         "message": (
             f"step 'b': prompt is {len('first: ') + len(text)} bytes; "
-            "the limit for Gemini is 1048576 (1 MiB); Gemini takes the prompt as an argument"
+            "the limit is 1 MiB (Gemini takes the prompt as an argument)"
         ),
     }
     assert not log.exists()
@@ -3063,7 +3108,7 @@ def test_a_first_step_prompt_over_its_agents_limit_cannot_start(
         "",
         (
             "prat: workflow 'big' cannot start: step 'g': prompt is 2000000 bytes; the limit "
-            "for Gemini is 1048576 (1 MiB); Gemini takes the prompt as an argument\n"
+            "is 1 MiB (Gemini takes the prompt as an argument)\n"
         ),
     )
 
@@ -3205,7 +3250,7 @@ def test_a_marked_step_whose_template_alone_is_over_its_limit_cannot_start(
     assert main(["w", "--config", str(config), *extra]) == 2
     assert capsys.readouterr().err == (
         "prat: workflow 'w' cannot start: step 'b': prompt is more than 16 bytes; the limit is "
-        "16 (16 bytes); raise max_prompt to send more\n"
+        "16 bytes (profiles.long (local)); raise max_prompt to send more\n"
     )
     assert marker.exists() is False
 
@@ -3225,6 +3270,6 @@ def test_a_root_step_prompt_over_its_own_limit_cannot_start(
     assert main(["w", "--prompt", text, "--config", str(config), *extra]) == 2
     assert capsys.readouterr().err == (
         "prat: workflow 'w' cannot start: step 'a': prompt is 100 bytes; the limit is 16 "
-        "(16 bytes); raise max_prompt to send more\n"
+        "bytes (profiles.tiny (local)); raise max_prompt to send more\n"
     )
     assert marker.exists() is False

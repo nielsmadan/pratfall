@@ -81,6 +81,10 @@ def workflow_prompts(config: Config, workflow: Workflow) -> dict[str, str | None
     return {step.selector: step_prompt(config, step) for step in workflow.steps}
 
 
+def consumes_input(workflow: Workflow) -> bool:
+    return any(not step.after and step.input == "upstream" for step in workflow.steps)
+
+
 def workflow_parameter_names(config: Config, workflow: Workflow) -> tuple[str, ...]:
     return workflow_parameters(workflow, workflow_prompts(config, workflow))
 

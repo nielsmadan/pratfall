@@ -248,6 +248,7 @@ _HELP_WIDTH = 100
 _RUN_COLUMN = 2 + max(len(option.label) for option in _RUN_OPTIONS) + 2
 _RUN_USAGE = "prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...] [-- NATIVE_ARGS]"
 _WORKFLOW_USAGE = "prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...]"
+_NO_INPUT_USAGE = "prat [RUN_OPTIONS] {selector}"
 
 
 def run_options_text(
@@ -266,7 +267,9 @@ def run_options_text(
     return "\n".join(lines)
 
 
-def selector_usage(selector: str, *, workflow: bool) -> str:
+def selector_usage(selector: str, *, workflow: bool, takes_input: bool = True) -> str:
+    if not takes_input:
+        return _NO_INPUT_USAGE.format(selector=selector)
     return (_WORKFLOW_USAGE if workflow else _RUN_USAGE).format(selector=selector)
 
 
@@ -276,8 +279,9 @@ def selector_help(
     *,
     workflow: bool,
     supports: Callable[[str], bool] = lambda _setting: True,
+    takes_input: bool = True,
 ) -> str:
-    usage = selector_usage(selector, workflow=workflow)
+    usage = selector_usage(selector, workflow=workflow, takes_input=takes_input)
     options = run_options_text(workflow=workflow, supports=supports)
     return f"{header}\n\nusage: {usage}\n\nrun options:\n{options}\n"
 

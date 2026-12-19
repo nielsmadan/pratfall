@@ -27,7 +27,7 @@ from pratfall.models import (
 )
 from pratfall.prompt_input import size_text
 from pratfall.prompt_templates import template_parameters
-from pratfall.workflow_plan import workflow_parameter_names
+from pratfall.workflow_plan import consumes_input, workflow_parameter_names
 
 View = tuple[dict[str, object], list[str]]
 _Section = tuple[list[dict[str, object]], list[str]]
@@ -437,7 +437,12 @@ def _selected_agent(config: Config, selector: str) -> AgentSpec:
 def help_text(config: Config, selector: str) -> str:
     if selector in config.workflows:
         reject_blocked(config, selector)
-        return selector_help(workflow_page(config, selector), selector, workflow=True)
+        return selector_help(
+            workflow_page(config, selector),
+            selector,
+            workflow=True,
+            takes_input=_workflow_takes_input(config, selector),
+        )
     page = (
         profile_page(config, selector)
         if selector in config.profiles
@@ -452,6 +457,11 @@ def help_text(config: Config, selector: str) -> str:
     )
 
 
+def _workflow_takes_input(config: Config, name: str) -> bool:
+    workflow = config.workflows[name]
+    return consumes_input(workflow) or bool(workflow_parameter_names(config, workflow))
+
+
 def help_page(config: Config, selector: str, which: Which) -> dict[str, object]:
     if selector in config.workflows:
         reject_blocked(config, selector)
@@ -461,7 +471,9 @@ def help_page(config: Config, selector: str, which: Which) -> dict[str, object]:
             "entry": _workflow_record(config, selector),
             "settings": None,
             "run_options": run_option_records(workflow=True),
-            "usage": selector_usage(selector, workflow=True),
+            "usage": selector_usage(
+                selector, workflow=True, takes_input=_workflow_takes_input(config, selector)
+            ),
         }
     agent = _selected_agent(config, selector)
     profile = selector in config.profiles

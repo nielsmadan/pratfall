@@ -43,6 +43,7 @@ from pratfall.prompt_input import InputInterrupted, PromptLimit, PromptSource, a
 from pratfall.prompt_templates import bind_input
 from pratfall.workflow_plan import (
     cannot_start_result,
+    consumes_input,
     early_result,
     public_payload,
     step_parameters,
@@ -130,6 +131,9 @@ def _prepare(
     prompts = workflow_prompts(config, workflow)
     names = workflow_parameters(workflow, prompts)
     label = f"workflow '{name}'"
+    consumes = consumes_input(workflow)
+    if not consumes and not names and parsed.words:
+        raise PratError(f"{label} takes no input; got a prompt word", code=INVALID_ARGUMENTS)
     bound = bind_input(
         names,
         label,
@@ -138,7 +142,6 @@ def _prepare(
         parsed.prompt_source,
         selector=name,
     )
-    consumes = any(not step.after and step.input == "upstream" for step in workflow.steps)
     if not consumes and bound.source is not None:
         given = bound.source.flag or "a prompt word"
         raise PratError(f"{label} takes no input; got {given}", code=INVALID_ARGUMENTS)
@@ -159,7 +162,12 @@ def _prepare(
         default=DEFAULT_MAX_PROMPT,
     )
     _run_cwd(parsed.cwd, invocation_cwd)
-    base = _base_input(bound.source, invocation_cwd, limit) if consumes else None
+    origin = f"largest step max_prompt in {label}"
+    base = (
+        _base_input(bound.source, invocation_cwd, PromptLimit(limit, origin=origin))
+        if consumes
+        else None
+    )
     return PreparedWorkflow(
         name=name,
         workflow=workflow,
@@ -226,10 +234,10 @@ def _resolved_value[T](value: T | None, key: str) -> T:
     return value
 
 
-def _base_input(source: PromptSource | None, invocation_cwd: Path, limit: int) -> str | None:
-    prompt = acquire_prompt(
-        source, invocation_cwd, sys.stdin, allow_absent=True, limit=PromptLimit(limit)
-    )
+def _base_input(
+    source: PromptSource | None, invocation_cwd: Path, limit: PromptLimit
+) -> str | None:
+    prompt = acquire_prompt(source, invocation_cwd, sys.stdin, allow_absent=True, limit=limit)
     return prompt.decode("utf-8") or None
 
 

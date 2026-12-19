@@ -610,8 +610,8 @@ of `native document`, and Pi reports `text` instead of `text file`, in `prat lis
 
 The default prompt limit for agents that read the prompt from stdin falls from 8 MiB to 4 MiB, and
 template definitions lose their separate 1 MiB limit. A larger prompt now fails with `prompt is N
-bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more`. Set `max_prompt = "8m"` in
-`[defaults]` or a profile to keep the old limit. `prat help AGENT` shows `max_prompt` in a settings
+bytes; the limit is 4 MiB (built-in default); raise max_prompt to send more`. Set
+`max_prompt = "8m"` in `[defaults]` or a profile to keep the old limit. `prat help AGENT` shows `max_prompt` in a settings
 table instead of `prompt_limit` in its first line, which now names `argument_prompt_limit=1 MiB`
 for agents that take the prompt as an argument.
 

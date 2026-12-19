@@ -2849,13 +2849,13 @@ def _exercise_e03(context: _EnhancementContext) -> _ScenarioObservation:
         ),
         "oversize": (
             ["cx", "--file", str(oversized), "--json"],
-            "prompt is 4194305 bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more",
+            "prompt is 4194305 bytes; the limit is 4 MiB (built-in default); raise max_prompt to send more",
         ),
         "argument_agent_oversize": (
             ["gm", "--file", str(argument_oversized), "--json"],
             (
-                "prompt is 1048577 bytes; the limit for Gemini is 1048576 (1 MiB); "
-                "Gemini takes the prompt as an argument"
+                "prompt is 1048577 bytes; the limit is 1 MiB "
+                "(Gemini takes the prompt as an argument)"
             ),
         ),
         "fifo": (
@@ -3897,7 +3897,7 @@ def _exercise_q17(context: _ExerciseContext) -> dict[str, object]:
         native_exit_code=None,
         error_code="invalid_arguments",
         error_message=(
-            "prompt is more than 4194304 bytes; the limit is 4194304 (4 MiB); "
+            "prompt is more than 4194304 bytes; the limit is 4 MiB (built-in default); "
             "raise max_prompt to send more"
         ),
     )

@@ -34,17 +34,18 @@ class PromptSource:
 class PromptLimit:
     size: int
     agent: str | None = None
+    origin: str = "built-in default"
 
 
 MAX_PROMPT = PromptLimit(DEFAULT_MAX_PROMPT)
 
 
 def prompt_limit(
-    max_prompt: int, delivery: Literal["stdin", "argument"], agent: str
+    max_prompt: int, delivery: Literal["stdin", "argument"], agent: str, origin: str
 ) -> PromptLimit:
     if delivery == "argument" and max_prompt >= ARGUMENT_PROMPT_LIMIT:
         return PromptLimit(ARGUMENT_PROMPT_LIMIT, agent)
-    return PromptLimit(max_prompt)
+    return PromptLimit(max_prompt, origin=origin)
 
 
 def size_text(size: int) -> str:
@@ -55,12 +56,11 @@ def size_text(size: int) -> str:
 def prompt_too_large(size: int | None, limit: PromptLimit) -> PratError:
     amount = f"more than {limit.size}" if size is None else str(size)
     if limit.agent is None:
-        owner, advice = "", "raise max_prompt to send more"
+        reason, advice = limit.origin, "; raise max_prompt to send more"
     else:
-        owner, advice = f" for {limit.agent}", f"{limit.agent} takes the prompt as an argument"
+        reason, advice = f"{limit.agent} takes the prompt as an argument", ""
     return PratError(
-        f"prompt is {amount} bytes; the limit{owner} is {limit.size} ({size_text(limit.size)}); "
-        f"{advice}",
+        f"prompt is {amount} bytes; the limit is {size_text(limit.size)} ({reason}){advice}",
         code="invalid_arguments",
     )
 

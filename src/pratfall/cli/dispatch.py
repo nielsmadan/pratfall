@@ -1062,22 +1062,22 @@ def _build_run(
         option_origins(config, parsed.selector, parsed.options, option_flags(parsed.options)),
         _agent_environ(environ, env),
     )
+    limit_origin = _origin_text(
+        config, resolved.agent.name, "max_prompt", origins.get("max_prompt")
+    )
+    limit = _prompt_limit(prepared.adapter, prepared.resolved, limit_origin)
     prompt = _run_prompt(
         parsed,
         prepared,
         invocation_cwd,
         environ,
         _agent_environ(environ, env),
-        check_limit=check_limit,
+        limit=limit if check_limit else PromptLimit(sys.maxsize),
     )
     invocation = _with_env(
         prepared.adapter.build(prepared.resolved, prompt), env, origins, resolved.agent, environ
     )
-    preview = PromptPreview(
-        prompt,
-        _prompt_limit(prepared.adapter, prepared.resolved),
-        _origin_text(config, resolved.agent.name, "max_prompt", origins.get("max_prompt")),
-    )
+    preview = PromptPreview(prompt, limit, limit_origin)
     return _BuiltRun(prepared, invocation, preview)
 
 
@@ -1153,14 +1153,9 @@ def _run_prompt(
     environ: Mapping[str, str],
     agent_environ: Mapping[str, str],
     *,
-    check_limit: bool,
+    limit: PromptLimit,
 ) -> bytes:
     template = prepared.template
-    limit = (
-        _prompt_limit(prepared.adapter, prepared.resolved)
-        if check_limit
-        else PromptLimit(sys.maxsize)
-    )
     stdin_context = STDIN_CONTEXT in parsed.contexts
     prompt = acquire_prompt(
         prepared.bound.source,
@@ -1229,11 +1224,11 @@ def _check_provider_key(
     )
 
 
-def _prompt_limit(adapter: Adapter, resolved: ResolvedProfile) -> PromptLimit:
+def _prompt_limit(adapter: Adapter, resolved: ResolvedProfile, origin: str) -> PromptLimit:
     max_prompt = resolved.options.max_prompt
     if max_prompt is None:
         raise PratError("resolved max_prompt is missing", code="invalid_arguments")
-    return prompt_limit(max_prompt, adapter.prompt_delivery, resolved.agent.label)
+    return prompt_limit(max_prompt, adapter.prompt_delivery, resolved.agent.label, origin)
 
 
 def _run_plan(

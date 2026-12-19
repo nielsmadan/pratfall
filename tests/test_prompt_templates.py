@@ -122,8 +122,7 @@ def test_rendered_prompt_is_checked_against_the_agent_limit(excess: int, size: i
     with pytest.raises(PratError) as caught:
         render_template("Task", base, limit=limit)
     assert str(caught.value) == (
-        f"prompt is {size} bytes; the limit for Gemini is 1048576 (1 MiB); "
-        "Gemini takes the prompt as an argument"
+        f"prompt is {size} bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)"
     )
 
 

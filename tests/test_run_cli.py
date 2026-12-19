@@ -1126,7 +1126,7 @@ def test_terminal_without_prompt_is_an_actionable_usage_error(
         (b"\xff", "not valid UTF-8"),
         (
             b"x" * (DEFAULT_MAX_PROMPT + 1),
-            "prompt is 4194305 bytes; the limit is 4194304 (4 MiB); raise max_prompt to send more",
+            "prompt is 4194305 bytes; the limit is 4 MiB (built-in default); raise max_prompt to send more",
         ),
     ],
 )
@@ -3340,7 +3340,7 @@ def test_a_prompt_over_max_prompt_fails_and_a_larger_setting_sends_every_byte(
     config = write_agent(tmp_path, "claude", CLAUDE_STDIN_SIZE)
     assert main(["cc", "-f", "big.txt", "--config", str(config)]) == 2
     assert capsys.readouterr().err == (
-        "prat: prompt is 5000000 bytes; the limit is 4194304 (4 MiB); "
+        "prat: prompt is 5000000 bytes; the limit is 4 MiB (built-in default); "
         "raise max_prompt to send more\n"
     )
     config.write_text(config.read_text() + '\n[defaults]\nmax_prompt = "16m"\n')
@@ -3356,17 +3356,30 @@ def test_a_smaller_max_prompt_applies_to_an_argument_agent_and_stops_stdin(
     (tmp_path / "600k.txt").write_bytes(b"x" * 600_000)
     assert main(["gm", "-f", "600k.txt", "--dry-run", "--config", str(config)]) == 2
     assert capsys.readouterr().err == (
-        "prat: prompt is 600000 bytes; the limit is 524288 (512 KiB); "
+        "prat: prompt is 600000 bytes; the limit is 512 KiB (defaults (local)); "
         "raise max_prompt to send more\n"
     )
     stream = io.BytesIO(b"y" * (1024 * 1024))
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(stream))
     assert main(["cc", "--dry-run", "--config", str(config)]) == 2
     assert capsys.readouterr().err == (
-        "prat: prompt is more than 524288 bytes; the limit is 524288 (512 KiB); "
+        "prat: prompt is more than 524288 bytes; the limit is 512 KiB (defaults (local)); "
         "raise max_prompt to send more\n"
     )
     assert stream.tell() <= 524288 + 65536
+
+
+def test_a_prompt_over_a_profile_max_prompt_names_the_profile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(
+        tmp_path, "claude", CLAUDE_STDIN_SIZE, profile="tiny", settings="max_prompt=16\n"
+    )
+    assert main(["tiny", "x" * 44, "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        "prat: prompt is 44 bytes; the limit is 16 bytes (profiles.tiny (local)); "
+        "raise max_prompt to send more\n"
+    )
 
 
 @pytest.mark.parametrize(
@@ -3404,17 +3417,14 @@ def test_dry_run_shows_max_prompt_and_where_it_was_set(
             "gemini",
             "gm",
             (
-                "prompt is 1100001 bytes; the limit for Gemini is 1048576 (1 MiB); "
-                "Gemini takes the prompt as an argument"
+                "prompt is 1100001 bytes; the limit is 1 MiB "
+                "(Gemini takes the prompt as an argument)"
             ),
         ),
         (
             "kiro",
             "kiro",
-            (
-                "prompt is 1100001 bytes; the limit for Kiro is 1048576 (1 MiB); "
-                "Kiro takes the prompt as an argument"
-            ),
+            ("prompt is 1100001 bytes; the limit is 1 MiB (Kiro takes the prompt as an argument)"),
         ),
     ],
 )
@@ -3457,8 +3467,7 @@ def test_argument_agent_limit_covers_contexts(
     if excess:
         assert code == 2
         assert result["error"]["message"] == (
-            "prompt is 1048577 bytes; the limit for Gemini is 1048576 (1 MiB); "
-            "Gemini takes the prompt as an argument"
+            "prompt is 1048577 bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)"
         )
     else:
         assert code == 0
@@ -4177,7 +4186,7 @@ def test_stdin_context_rejects_over_budget_pipe_without_waiting_for_eof(tmp_path
             assert result["error"] == {
                 "code": "invalid_arguments",
                 "message": (
-                    "prompt is more than 4194304 bytes; the limit is 4194304 (4 MiB); "
+                    "prompt is more than 4194304 bytes; the limit is 4 MiB (built-in default); "
                     "raise max_prompt to send more"
                 ),
             }
@@ -4350,7 +4359,7 @@ def test_edit_after_native_boundary_stays_native(
         (
             b"x" * (DEFAULT_MAX_PROMPT + 1),
             (
-                "prompt is more than 4194304 bytes; the limit is 4194304 (4 MiB); "
+                "prompt is more than 4194304 bytes; the limit is 4 MiB (built-in default); "
                 "raise max_prompt to send more"
             ),
         ),

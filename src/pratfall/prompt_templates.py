@@ -50,6 +50,8 @@ def bind_run_input(
     selector: str,
 ) -> BoundInput:
     names = () if prompt is None else template_parameters(prompt)
+    if not names and not named:
+        return BoundInput(_plain_source(words, explicit, selector, selector), MappingProxyType({}))
     active = None if prompt is None else label
     return bind_input(names, active, words, named, explicit, selector=selector)
 
@@ -67,7 +69,8 @@ def bind_input(
         target = "no template is active" if label is None else f"{label} has no parameters"
         raise _argument_error(f"--param needs a prompt with parameters, but {target}")
     if label is None or not names:
-        return BoundInput(_plain_source(words, explicit, selector), MappingProxyType({}))
+        source = _plain_source(words, explicit, selector, label or selector)
+        return BoundInput(source, MappingProxyType({}))
     return BoundInput(explicit, MappingProxyType(_bind_parameters(names, label, words, named)))
 
 
@@ -130,7 +133,7 @@ def _invalid_placeholder(prompt: str, start: int) -> str:
 
 
 def _plain_source(
-    words: tuple[str, ...], explicit: PromptSource | None, selector: str
+    words: tuple[str, ...], explicit: PromptSource | None, selector: str, subject: str
 ) -> PromptSource | None:
     if not words:
         return explicit
@@ -140,7 +143,7 @@ def _plain_source(
         )
     if len(words) > 1:
         raise _argument_error(
-            f"{selector} takes one prompt but got {len(words)} words; quote it: "
+            f"{subject} takes one prompt but got {len(words)} words; quote it: "
             f"prat {selector} {shlex.quote(' '.join(words))}"
         )
     return PromptSource("stdin") if words[0] == "-" else PromptSource("inline", words[0])

@@ -304,7 +304,7 @@ def test_editor_command_needs_a_named_executable_without_nul(command: str) -> No
         ("path.write_bytes(b' \\n')", "whitespace"),
         ("path.write_bytes(b'\\xff')", "UTF-8"),
         ("path.write_bytes(b'a\\0b')", "NUL"),
-        ("path.write_bytes(b'x' * (4194304 + 1))", "the limit is 4194304"),
+        ("path.write_bytes(b'x' * (4194304 + 1))", "the limit is 4 MiB"),
         ("path.unlink()", "cannot open"),
         ("path.unlink(); path.mkdir()", "regular file"),
         ("sys.exit(7)", "status 7"),
