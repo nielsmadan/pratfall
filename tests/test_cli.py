@@ -1722,21 +1722,26 @@ def test_doctor_version_timeout_is_diagnostic(
 
 
 @pytest.mark.parametrize(
-    ("code", "cell"),
+    ("code", "timeout", "cell"),
     [
-        ("import time;time.sleep(30)", "version probe exceeded the 0.05 second timeout"),
-        ("import os;os.write(1,b'x'*65537)", "version probe stdout exceeded 65536 bytes"),
+        ("import time;time.sleep(30)", 0.05, "version probe exceeded the 0.05 second timeout"),
+        ("import os;os.write(1,b'x'*65537)", 30.0, "version probe stdout exceeded 65536 bytes"),
     ],
 )
 def test_doctor_version_runner_failures_read_as_version_probe_failures(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], code: str, cell: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], code: str, timeout: float, cell: str
 ) -> None:
     config = _version_config(tmp_path, {"codex": [sys.executable, "-c", code]})
     loaded = load_config(config, cwd=tmp_path, env=os.environ)
     checked = _unchecked(loaded)
     assert (
         _doctor(
-            checked, False, versions=True, cwd=tmp_path, which=_absolute_only, version_timeout=0.05
+            checked,
+            False,
+            versions=True,
+            cwd=tmp_path,
+            which=_absolute_only,
+            version_timeout=timeout,
         )
         == 0
     )
