@@ -624,9 +624,8 @@ native flag collisions and invalid directories fail before prompt files, stdin, 
 input is acquired. Directory contents are read by the native agent; paths are not snapshots.
 `prat list`, `prat help` and `prat config validate` do not inspect those directories.
 
-Claude, Codex and Copilot use native `--add-dir`; Gemini and Qwen use `--include-directories`.
-Gemini and Qwen cannot represent commas or trailing whitespace in these paths, so Prat rejects
-those names. See [agent directory semantics](agents.md#extra-directories) for access scope.
+[Extra directories](agents.md#extra-directories) lists each agent's native flag, its access scope
+and the directory names it rejects.
 Native directory flags after `--` are accepted when public `add_dirs` is absent or empty;
 combining them with a nonempty public list is an error, including Qwen's `--add-dir` alias.
 
@@ -641,11 +640,10 @@ prat cc --instructions "Cite file paths in the answer" "review this change"
 prat cx --instructions-file rules.md "review this change"
 ```
 
-Claude, Codex, Qwen and Droid accept appended instructions. Choose exactly one form per invocation
-or config table. The text is native instruction content, separate from the task prompt, templates
-and context files; instructions alone do not supply a task. Prat preserves built-in guidance.
-Codex sets `developer_instructions` for this run, replacing a value from native configuration
-rather than concatenating with it. Native settings files are never changed.
+[Appended instructions](agents.md#appended-instructions) lists the agents that accept them and
+each one's native flag. Choose exactly one form per invocation or config table. The text is native
+instruction content, separate from the task prompt, templates and context files; instructions alone
+do not supply a task. Prat preserves built-in guidance. Native settings files are never changed.
 
 Text and file content must be nonempty UTF-8 without NUL bytes and at most **1 MiB (1,048,576
 bytes)**, independently of the agent's prompt limit. Whitespace-only content is rejected. Prat
@@ -660,12 +658,12 @@ filesystem semantics. Shell syntax and variables in instruction text are literal
 Only the selected winning file is read; see [override rules](profiles.md#appended-instructions).
 `--dry-run` reads and validates it and displays the native argument containing its contents.
 
-All four adapters pass the prepared content in native argv, so other local processes can read
-it through the process list (`ps`), including the contents of `--instructions-file`.
+Every supporting adapter passes the prepared content in native argv, so other local processes can
+read it through the process list (`ps`), including the contents of `--instructions-file`.
 Operating-system argument-size limits can be lower than Prat's input limit.
-Native instruction flags (Claude, Qwen and Droid `--append-system-prompt`, Codex
-`-c developer_instructions`) are accepted after `--` or in `native_args` when neither public
-instruction form is active; combining them with public instructions is an error.
+The native flags in the [appended instructions](agents.md#appended-instructions) table are
+accepted after `--` or in `native_args` when neither public instruction form is active; combining
+them with public instructions is an error.
 
 ## Limit tools with native arguments
 
