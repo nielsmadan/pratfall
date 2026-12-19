@@ -67,7 +67,9 @@ to Droid; a one-shot run has no earlier session to continue. Both stay reserved.
 
 The current [exec reference](https://docs.factory.ai/droid-exec/overview#output-formats-and-artifacts)
 includes `session_id` in its JSON success example and says: “extract session IDs for continuation”.
-The earlier claim that the native protocol reports no session was incorrect. Prat now reports a string `session_id` as `native_session_id`, ignoring malformed optional shapes.
+The earlier claim that the native protocol reports no session was incorrect. Pratfall now reports
+a non-blank string `session_id` as `native_session_id`, ignoring blank, non-string or NUL-bearing
+values.
 Accepting a requested session ID and reporting a returned one are separate capabilities.
 
 The installed binary reports version 0.228.0. Its `exec --help` failed before displaying help
