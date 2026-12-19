@@ -17,13 +17,17 @@ just demo          # replays the saved take into assets/demo.gif, free and repea
 `zsh` inside `$TMPDIR/pratfall-demo/scene/crime-scene`, a fresh clone of `HEAD`, which the
 tape's prompt names. The clone's sparse checkout hides `demo/` and the GIF, so agents cannot
 read the plot or earlier answers, and its git identity is `claude`, so the planted commit names its
-author. An untracked, git-excluded `.pratfile` there raises the timeout to 900 seconds and sets
-every stage's effort to `low`, so the tape shows `--effort` only once. Each `prat` stage's output
-is saved under a key hashed from its arguments.
+author. Every `prat` stage runs with `--progress` and `--config` naming
+`$TMPDIR/pratfall-demo/scene.toml`, outside the clone, which raises the timeout to 900 seconds and
+sets every stage's effort to `low`, so the tape shows `--effort` only once. A file passed with
+`--config` is trusted because it is selected, so nothing is added to your trust store. Each stage's
+output is saved under a key hashed from its arguments, and the recorder times the stage itself from
+the moment its input is ready.
 
-A take is accepted only when every stage exits 0 with output from the agent it names, and the
-clone has a new commit by `claude`. It then replaces `takes/`: each stage's `<key>.out`, its
-recorded duration in `<key>.ms`, and `script.sha256`, a hash of the typed commands. A failed take
+A take is accepted only when every stage exits 0, its `--progress` launch line names the agent
+the stage names, its output is not empty, and the clone has a new commit by `claude`. It then
+replaces `takes/`: each stage's `<key>.out`, its duration in milliseconds in `<key>.ms`, and
+`script.sha256`, a hash of the typed commands. A failed take
 leaves `takes/` untouched; `$TMPDIR/pratfall-demo/record.log` and the stage `.err` files
 in `takes/` there have the details.
 

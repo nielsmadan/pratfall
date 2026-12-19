@@ -9,6 +9,7 @@ base=${TMPDIR:-/tmp}/pratfall-demo
 work=$base/scene
 takes=$base/takes
 log=$base/record.log
+config=$base/scene.toml
 
 for tool in prat zsh uv jq shasum; do
     command -v "$tool" >/dev/null || { echo "record: $tool not found" >&2; exit 1; }
@@ -22,7 +23,7 @@ fi
 script=$(sed -n 's/^Type `\(.*\)`$/\1/p' <<<"$block")
 [ -n "$script" ] || { echo "record: no typed commands between the markers in demo.tape" >&2; exit 1; }
 
-rm -rf "$work" "$takes" "$log" "$base/final.out"
+rm -rf "$work" "$takes" "$log" "$base/final.out" "$config"
 mkdir -p "$work" "$takes"
 git clone -q --no-checkout "$repo" "$work/crime-scene"
 git -C "$work/crime-scene" sparse-checkout set --no-cone '/*' '!/demo/' '!/assets/demo.gif'
@@ -31,8 +32,8 @@ git -C "$work/crime-scene" remote remove origin
 git -C "$work/crime-scene" config user.name claude
 git -C "$work/crime-scene" config user.email claude@crime-scene.invalid
 (cd "$work/crime-scene" && uv sync -q)
-printf 'version = 1\n\n[defaults]\ntimeout = 900\neffort = "low"\n' >"$work/crime-scene/.pratfile"
-printf '.pratfile\n.confession.md\n' >>"$work/crime-scene/.git/info/exclude"
+printf 'version = 1\n\n[defaults]\ntimeout = 900\neffort = "low"\n' >"$config"
+printf '.confession.md\n' >>"$work/crime-scene/.git/info/exclude"
 start=$(git -C "$work/crime-scene" rev-parse HEAD)
 
 {
@@ -45,12 +46,17 @@ start=$(git -C "$work/crime-scene" rev-parse HEAD)
 echo "Recording in $work/crime-scene (log: $log); this takes several minutes." >&2
 cd "$work/crime-scene"
 status=0
-PRAT_DEMO_TAKES=$takes zsh -f -c '
+PRAT_DEMO_TAKES=$takes PRAT_DEMO_CONFIG=$config zsh -f -c '
 setopt pipefail
+zmodload zsh/datetime
 prat() {
     local key=$(printf "%s\0" "$@" | shasum -a 256 | cut -c1-16)
-    command prat "$@" >"$PRAT_DEMO_TAKES/$key.out" 2>"$PRAT_DEMO_TAKES/$key.err"
+    command cat >"$PRAT_DEMO_TAKES/$key.in"
+    local start=$EPOCHREALTIME
+    command prat --config "$PRAT_DEMO_CONFIG" --progress "$@" <"$PRAT_DEMO_TAKES/$key.in" \
+        >"$PRAT_DEMO_TAKES/$key.out" 2>"$PRAT_DEMO_TAKES/$key.err"
     local rc=$?
+    printf "%.0f\n" $(( (EPOCHREALTIME - start) * 1000 )) >"$PRAT_DEMO_TAKES/$key.ms"
     print -r -- "stage: prat $1 key=$key exit=$rc" >&2
     (( rc )) && cat "$PRAT_DEMO_TAKES/$key.err" >&2
     cat "$PRAT_DEMO_TAKES/$key.out"
@@ -78,7 +84,6 @@ while read -r agent key; do
     grep -q "^prat: launching $label\$" "$takes/$key.err" || fail "stage $key did not launch $label"
     [ -s "$takes/$key.out" ] || fail "empty output from prat $agent ($key)"
     if LC_ALL=C grep -q $'\033' "$takes/$key.out"; then fail "escape sequence in $key.out"; fi
-    sed -n 's/.* finished with status .* in \([0-9]*\)ms$/\1/p' "$takes/$key.err" | tail -1 >"$takes/$key.ms"
 done < <(sed -n 's/^stage: prat \([^ ]*\) key=\([0-9a-f]*\) exit=0$/\1 \2/p' "$log")
 
 rm -rf "$demo/takes"
