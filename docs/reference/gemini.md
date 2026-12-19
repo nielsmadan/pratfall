@@ -19,7 +19,8 @@ zero, except that an error whose `type` contains `timeout` is reported as `timeo
 Usage sums `stats.models[*].tokens` once per model: `input` is fresh input, `cached` is cache-read
 input, `candidates` is output, and `thoughts` is reasoning output. Per-role token views repeat these
 counts and are ignored. An empty model map reports nullable usage. The prompt travels in argv, so
-the operating system may reject a large prompt before reaching Pratfall's 1 MiB bound.
+the operating system may reject a large prompt before reaching Pratfall's
+[argument limit](../user/running.md#supply-a-prompt).
 The ordered `stats.models` keys are also reported as observed models. Gemini exposes no verified
 native USD total in this interface.
 Whole-document parsing is bounded and rejects duplicate keys, excessive numeric width/nesting,

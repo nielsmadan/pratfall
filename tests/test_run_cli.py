@@ -21,9 +21,11 @@ import pytest
 
 from adapter_helpers import DURATION, timeless
 from cli_helpers import (
+    ARGUMENT_LIMIT,
     CLAUDE_SUCCESS,
     UnreadInput,
     _lock_is_available,
+    argument_limit_text,
     isolate_notify_env,
     write_agent,
 )
@@ -38,7 +40,6 @@ from pratfall.cli import presentation as presentation_module
 from pratfall.cli.presentation import _presentation_error, colour_enabled
 from pratfall.config import init_config
 from pratfall.limits import (
-    ARGUMENT_PROMPT_LIMIT,
     DEFAULT_MAX_PROMPT,
     STDOUT_BYTES,
     workflow_spec_bytes,
@@ -572,7 +573,7 @@ def cursor_preview(tmp_path: Path, *model: str) -> str:
     command += ["json", *model, "agent", "--", "hi"]
     return (
         f"command: {shlex.join(command)}\ncwd: {Path.cwd()}\ntimeout: 3600s\n"
-        "max_prompt: 1 MiB (Cursor takes the prompt as an argument)\nfast: native\n"
+        f"max_prompt: {argument_limit_text('Cursor')}\nfast: native\n"
         "stdin: 0 bytes\n"
     )
 
@@ -3419,21 +3420,21 @@ def test_a_smaller_max_prompt_applies_to_an_argument_agent_and_stops_stdin(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = tmp_path / "config.toml"
-    config.write_text('version=1\n[defaults]\nmax_prompt = "512k"\n', encoding="utf-8")
-    (tmp_path / "600k.txt").write_bytes(b"x" * 600_000)
-    assert main(["gm", "-f", "600k.txt", "--dry-run", "--config", str(config)]) == 2
+    config.write_text('version=1\n[defaults]\nmax_prompt = "64k"\n', encoding="utf-8")
+    (tmp_path / "100k.txt").write_bytes(b"x" * 100_000)
+    assert main(["gm", "-f", "100k.txt", "--dry-run", "--config", str(config)]) == 2
     assert capsys.readouterr().err == (
-        "prat: prompt is 600000 bytes; the limit is 512 KiB (defaults (local)); "
+        "prat: prompt is 100000 bytes; the limit is 64 KiB (defaults (local)); "
         "raise max_prompt to send more\n"
     )
     stream = io.BytesIO(b"y" * (1024 * 1024))
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(stream))
     assert main(["cc", "--dry-run", "--config", str(config)]) == 2
     assert capsys.readouterr().err == (
-        "prat: prompt is more than 524288 bytes; the limit is 512 KiB (defaults (local)); "
+        "prat: prompt is more than 65536 bytes; the limit is 64 KiB (defaults (local)); "
         "raise max_prompt to send more\n"
     )
-    assert stream.tell() <= 524288 + 65536
+    assert stream.tell() <= 65536 + 65536
 
 
 def test_a_prompt_over_a_profile_max_prompt_names_the_profile(
@@ -3454,8 +3455,8 @@ def test_a_prompt_over_a_profile_max_prompt_names_the_profile(
     [
         ("cc", "max_prompt: 4 MiB (built-in default)", 4194304),
         ("big", "max_prompt: 16 MiB (profiles.big (local))", 16777216),
-        ("small-gm", "max_prompt: 512 KiB (defaults (local))", 524288),
-        ("gm", "max_prompt: 1 MiB (Gemini takes the prompt as an argument)", 1048576),
+        ("small-gm", "max_prompt: 64 KiB (defaults (local))", 65536),
+        ("gm", f"max_prompt: {argument_limit_text('Gemini')}", ARGUMENT_LIMIT),
     ],
 )
 @pytest.mark.usefixtures("installed_agents")
@@ -3463,7 +3464,7 @@ def test_dry_run_shows_max_prompt_and_where_it_was_set(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], selector: str, line: str, size: int
 ) -> None:
     config = tmp_path / "config.toml"
-    defaults = '[defaults]\nmax_prompt = "512k"\n' if selector == "small-gm" else ""
+    defaults = '[defaults]\nmax_prompt = "64k"\n' if selector == "small-gm" else ""
     config.write_text(
         f'version=1\n{defaults}[profiles.big]\nagent="claude"\nmax_prompt="16m"\n'
         '[profiles.small-gm]\nagent="gemini"\n',
@@ -3483,15 +3484,12 @@ def test_dry_run_shows_max_prompt_and_where_it_was_set(
         (
             "gemini",
             "gm",
-            (
-                "prompt is 1100001 bytes; the limit is 1 MiB "
-                "(Gemini takes the prompt as an argument)"
-            ),
+            f"prompt is 1100001 bytes; the limit is {argument_limit_text('Gemini')}",
         ),
         (
             "kiro",
             "kiro",
-            ("prompt is 1100001 bytes; the limit is 1 MiB (Kiro takes the prompt as an argument)"),
+            f"prompt is 1100001 bytes; the limit is {argument_limit_text('Kiro')}",
         ),
     ],
 )
@@ -3524,7 +3522,7 @@ def test_argument_agent_limit_covers_contexts(
     config = write_agent(tmp_path, "gemini", "raise SystemExit('must not launch')")
     header = b'# Context: "notes.md"\n\n'
     (tmp_path / "notes.md").write_bytes(
-        b"x" * (ARGUMENT_PROMPT_LIMIT - len(header) - 2 - len(b"task") + excess)
+        b"x" * (ARGUMENT_LIMIT - len(header) - 2 - len(b"task") + excess)
     )
     arguments = ["gm", "task", "--context", "notes.md", "--config", str(config), "--dry-run"]
     with pytest.MonkeyPatch.context() as patch:
@@ -3534,11 +3532,11 @@ def test_argument_agent_limit_covers_contexts(
     if excess:
         assert code == 2
         assert result["error"]["message"] == (
-            "prompt is 1048577 bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)"
+            f"prompt is {ARGUMENT_LIMIT + 1} bytes; the limit is {argument_limit_text('Gemini')}"
         )
     else:
         assert code == 0
-        assert len(result["argv"][-1].removeprefix("--prompt=")) == ARGUMENT_PROMPT_LIMIT
+        assert len(result["argv"][-1].removeprefix("--prompt=")) == ARGUMENT_LIMIT
 
 
 @pytest.mark.usefixtures("installed_agents")
@@ -3733,7 +3731,7 @@ def test_progress_dry_run_preview_waits_for_full_shared_stream_instead_of_failin
     process: subprocess.Popen[bytes] | None = None
     try:
         with tempfile.TemporaryFile() as prompt:
-            prompt.write(b"Z" * 200_000)
+            prompt.write(b"Z" * 100_000)
             prompt.seek(0)
             process = subprocess.Popen(
                 [
@@ -3767,7 +3765,7 @@ def test_progress_dry_run_preview_waits_for_full_shared_stream_instead_of_failin
         assert process.wait(timeout=10) == 0
         preview = json.loads(output.splitlines()[-1])
         assert preview["dry_run"] is True
-        assert any("Z" * 200_000 in arg for arg in preview["argv"])
+        assert any("Z" * 100_000 in arg for arg in preview["argv"])
     finally:
         if process is not None and process.poll() is None:
             process.kill()

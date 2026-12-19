@@ -5,6 +5,18 @@ from pathlib import Path
 
 import pytest
 
+LINUX = sys.platform == "linux"
+ARGUMENT_LIMIT = 131071 if LINUX else 1048576
+ARGUMENT_LIMIT_SIZE = "131071 bytes" if LINUX else "1 MiB"
+
+
+def argument_limit_text(agent: str) -> str:
+    reason = f"{agent} takes the prompt as an argument"
+    if LINUX:
+        return f"128 KiB ({reason}; Linux limits one argument to 128 KiB)"
+    return f"1 MiB ({reason})"
+
+
 NOTIFY_ENV_KEYS = (
     "TMUX",
     "STY",

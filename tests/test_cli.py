@@ -17,7 +17,7 @@ from types import FrameType
 import pytest
 
 import pratfall.cli as cli_module
-from cli_helpers import CLAUDE_SUCCESS, UnreadInput, write_agent
+from cli_helpers import ARGUMENT_LIMIT_SIZE, CLAUDE_SUCCESS, UnreadInput, write_agent
 from pratfall import __version__
 from pratfall.catalog import AGENTS, BY_NAME, BY_SELECTOR
 from pratfall.cli import dispatch as dispatch_module
@@ -206,8 +206,8 @@ def test_agents_inventory_reports_aliases_and_capabilities(
                 "session_id, max_budget_usd, max_turns"
             ),
         ),
-        ("kiro", "kiro: model, effort, argument_prompt_limit=1 MiB"),
-        ("warp", "warp: model, argument_prompt_limit=1 MiB"),
+        ("kiro", f"kiro: model, effort, argument_prompt_limit={ARGUMENT_LIMIT_SIZE}"),
+        ("warp", f"warp: model, argument_prompt_limit={ARGUMENT_LIMIT_SIZE}"),
         ("qwen", "qwen: model, add_dirs, instructions, schema, max_turns"),
         ("amp", "amp: fast"),
         ("vibe", "vibe: max_budget_usd, max_turns"),

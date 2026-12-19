@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from cli_helpers import ARGUMENT_LIMIT
 from pratfall.catalog import AGENTS
 from pratfall.cli.listing import help_page, help_text, list_view, profile_page, workflow_page
 from pratfall.cli.presentation import display_width, render_table
@@ -369,7 +370,7 @@ def test_agent_records_report_the_configured_command(tmp_path: Path) -> None:
     assert entry["command"] == ["clwrap", "--quiet"]
 
 
-@pytest.mark.parametrize(("selector", "limit"), [("gemini", 1024 * 1024), ("codex", None)])
+@pytest.mark.parametrize(("selector", "limit"), [("gemini", ARGUMENT_LIMIT), ("codex", None)])
 def test_agent_capabilities_carry_the_argument_prompt_limit(
     selector: str, limit: int | None
 ) -> None:

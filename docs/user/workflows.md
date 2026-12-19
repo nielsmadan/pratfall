@@ -129,8 +129,8 @@ removed from the workflow's own parameters, and the bound step is left out of th
 input. A bound output with one trailing newline removed fills the parameter literally. Binding to an
 empty output fails the step with `invalid_arguments`, as does an input plus bound values over the
 largest `max_prompt` among the workflow's steps. Each step then checks its own agent's [prompt limit](running.md#supply-a-prompt) at launch,
-so a step on an agent that takes the prompt as an argument fails above 1 MiB and a step whose
-profile sets a smaller `max_prompt` fails above that.
+so a step on an agent that takes the prompt as an argument fails above its argument limit and a
+step whose profile sets a smaller `max_prompt` fails above that.
 
 ```toml
 { name = "check", profile = "verify", after = ["clean", "pack"], bind = { report = "pack" } }

@@ -463,6 +463,9 @@ def _spawn_failure(
             return _startup_failure(started, problem.code, problem.message)
         message = f"cannot start executable {executable!r}: {error.strerror}"
         return _startup_failure(started, PROCESS_IO_ERROR, message)
+    if error.errno == errno.E2BIG:
+        message = f"the command line for {executable!r} is too long for the system (E2BIG)"
+        return _startup_failure(started, PROCESS_IO_ERROR, message)
     message = f"cannot start executable {executable!r}: {error}"
     return _startup_failure(started, PROCESS_IO_ERROR, message)
 

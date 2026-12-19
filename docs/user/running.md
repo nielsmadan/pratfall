@@ -79,13 +79,18 @@ set in `[defaults]` or a profile (see [profiles](profiles.md#create-a-profile)).
 accidental input such as a binary or a wrong file; the agent enforces its own context window.
 Agents that read the prompt from stdin use `max_prompt` as is. Gemini, Copilot, Cursor, Kiro, Kimi
 Code, Warp, Devin, and Grok receive it as a command argument and use the smaller of `max_prompt` and
-1 MiB (1,048,576 bytes); the operating system's argument-size limit may be lower still. A prompt
-in an argument, context files and templates included, is visible to other local processes through
-the process list (`ps`); keep secrets out of prompts sent to these agents.
+1 MiB (1,048,576 bytes), or 131,071 bytes on Linux, which limits one argument to 128 KiB counting
+its terminating NUL. A command line the system still refuses, such as one whose arguments and
+environment together pass its total limit, fails at launch with `prat: the command line for
+'gemini' is too long for the system (E2BIG)`, exit 1. A prompt in an argument, context files and
+templates included, is visible to other local processes through the process list (`ps`); keep
+secrets out of prompts sent to these agents.
 `prat help NAME` and `--dry-run` show `max_prompt` and where it was set. An oversized prompt fails
 before launch with its size, the limit and where the limit was set: `prompt is 5242880 bytes; the
 limit is 4 MiB (built-in default); raise max_prompt to send more`, or, where the argument limit
-applies, `prompt is 1100001 bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)`.
+applies, `prompt is 1100001 bytes; the limit is 1 MiB (Gemini takes the prompt as an argument)`;
+on Linux, `the limit is 128 KiB (Gemini takes the prompt as an argument; Linux limits one argument
+to 128 KiB)`.
 Pratfall reads stdin and
 prompt files only up to the limit: when stdin overflows, it stops reading one byte past the limit
 and reports `prompt is more than 4194304 bytes; …`. A size reported for a file covers the parts

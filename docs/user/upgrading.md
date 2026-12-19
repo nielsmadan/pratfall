@@ -68,6 +68,14 @@ warning: Cursor saves the model from --model as its default for later sessions` 
 with `--dry-run` and `--json`; stdout and exit codes are unchanged. A script that expects an empty
 stderr from such a run should allow this line. See [Cursor](agents.md#cursor).
 
+On Linux, an agent that takes the prompt as an argument now accepts at most 131,071 bytes, the
+most Linux allows in one argument, instead of 1 MiB; a larger prompt fails before launch with `the
+limit is 128 KiB (Gemini takes the prompt as an argument; Linux limits one argument to 128 KiB)`,
+exit 2, where it used to fail at launch with exit 1. `prat list agents --json` reports that
+`argument_prompt_limit`. A command line the system refuses as too long now reads `the command line
+for 'gemini' is too long for the system (E2BIG)` instead of `cannot start executable 'gemini':
+[Errno 7] Argument list too long: 'gemini'`; the exit code stays 1.
+
 ## Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`

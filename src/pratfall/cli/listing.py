@@ -1,4 +1,5 @@
 import json
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -15,7 +16,6 @@ from pratfall.cli.parsing import (
 )
 from pratfall.cli.presentation import _escape_controls, display_width, each_options, render_table
 from pratfall.config import option_origins, reject_blocked, resolve_profile, supports_setting
-from pratfall.limits import ARGUMENT_PROMPT_LIMIT
 from pratfall.models import (
     NO_TIMEOUT,
     AgentSpec,
@@ -25,7 +25,7 @@ from pratfall.models import (
     ProfileLayer,
     WorkflowStep,
 )
-from pratfall.prompt_input import size_text
+from pratfall.prompt_input import argument_prompt_limit, size_text
 from pratfall.prompt_templates import template_parameters
 from pratfall.workflow_plan import consumes_input, workflow_parameter_names
 
@@ -298,7 +298,8 @@ def _agent_record(config: Config, agent: AgentSpec) -> dict[str, object]:
 
 
 def _argument_prompt_limit(agent: AgentSpec) -> int | None:
-    return ARGUMENT_PROMPT_LIMIT if ADAPTERS[agent.name].prompt_delivery == "argument" else None
+    argument = ADAPTERS[agent.name].prompt_delivery == "argument"
+    return argument_prompt_limit(sys.platform) if argument else None
 
 
 def agent_line(agent: AgentSpec) -> str:

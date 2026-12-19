@@ -5,6 +5,7 @@ import itertools
 import os
 import selectors
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -293,6 +294,19 @@ def test_a_runnable_file_without_a_shebang_reports_the_exec_format_error(
     result = run(Invocation((str(script),), b""), tmp_path, 1)
     assert result.error == ResultError(
         "process_io_error", f"cannot start executable {str(script)!r}: Exec format error"
+    )
+
+
+def test_a_command_line_too_long_for_the_system_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def too_long(argv: tuple[str, ...], **_options: object) -> None:
+        raise OSError(errno.E2BIG, "Argument list too long", argv[0])
+
+    monkeypatch.setattr(subprocess, "Popen", too_long)
+    result = run(Invocation(("gemini", "--prompt=x"), b""), tmp_path, 1)
+    assert result.error == ResultError(
+        "process_io_error", "the command line for 'gemini' is too long for the system (E2BIG)"
     )
 
 

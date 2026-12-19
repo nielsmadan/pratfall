@@ -75,11 +75,11 @@ the [agent references](reference/overview.md).
   space is reserved before any context files are read; each read uses the remaining aggregate
   budget of the agent's prompt limit and final assembly stays within that bound. Each adapter
   declares `prompt_delivery` (`stdin` or `argument`) in the registry; dispatch maps it to the
-  resolved `max_prompt`, or the smaller of that and 1 MiB, once the selector resolves, before any
-  input is read. Regular files are sized with `fstat`
-  before reading, so an oversized file is reported with its size and never read. `--context -`
-  reads stdin as one of those blocks under the same budget; an explicit prompt source never reads
-  or inspects stdin. Preserve filesystem resolution of `..` through directory symlinks: lexical
+  resolved `max_prompt`, or the smaller of that and the argument limit for the platform the CLI
+  passes in, once the selector resolves, before any input is read. Regular files are sized with
+  `fstat` before reading, so an oversized file is reported with its size and never read.
+  `--context -` reads stdin as one of those blocks under the same budget; an explicit prompt source
+  never reads or inspects stdin. Preserve filesystem resolution of `..` through directory symlinks: lexical
   normalization such as `abspath` can select a different file.
 - [prompt_editor.py](../src/pratfall/prompt_editor.py) edits the fully composed draft only when
   requested. It uses a private temporary directory and Markdown file, reopens the saved path for

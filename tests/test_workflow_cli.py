@@ -24,6 +24,7 @@ from cli_helpers import (
     CLAUDE_SUCCESS,
     UnreadInput,
     _lock_is_available,
+    argument_limit_text,
     isolate_notify_env,
     write_agent,
 )
@@ -1591,7 +1592,7 @@ def test_each_step_checks_its_own_agents_prompt_limit(
         "code": "invalid_arguments",
         "message": (
             f"step 'b': prompt is {len('first: ') + len(text)} bytes; "
-            "the limit is 1 MiB (Gemini takes the prompt as an argument)"
+            f"the limit is {argument_limit_text('Gemini')}"
         ),
     }
     assert not log.exists()
@@ -3138,7 +3139,7 @@ def test_a_first_step_prompt_over_its_agents_limit_cannot_start(
         "",
         (
             "prat: workflow 'big' cannot start: step 'g': prompt is 2000000 bytes; the limit "
-            "is 1 MiB (Gemini takes the prompt as an argument)\n"
+            f"is {argument_limit_text('Gemini')}\n"
         ),
     )
 

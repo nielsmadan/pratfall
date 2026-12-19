@@ -12,7 +12,7 @@ from typing import BinaryIO, Literal, TextIO, cast
 from pratfall.codes import interrupted_by
 from pratfall.errors import PratError
 from pratfall.interruption import RUN_SIGNALS, InterruptionState, handler_for, handling
-from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT
+from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT, LINUX_ARGUMENT_BYTES
 
 _SIZE_UNITS = (("GiB", 1024**3), ("MiB", 1024**2), ("KiB", 1024))
 _READ_SIZE = 64 * 1024
@@ -35,17 +35,35 @@ class PromptLimit:
     size: int
     agent: str | None = None
     origin: str = "built-in default"
+    linux: bool = False
 
 
 MAX_PROMPT = PromptLimit(DEFAULT_MAX_PROMPT)
 
 
+def argument_prompt_limit(platform: str) -> int:
+    return LINUX_ARGUMENT_BYTES - 1 if platform == "linux" else ARGUMENT_PROMPT_LIMIT
+
+
 def prompt_limit(
-    max_prompt: int, delivery: Literal["stdin", "argument"], agent: str, origin: str
+    max_prompt: int,
+    delivery: Literal["stdin", "argument"],
+    agent: str,
+    origin: str,
+    platform: str,
 ) -> PromptLimit:
-    if delivery == "argument" and max_prompt >= ARGUMENT_PROMPT_LIMIT:
-        return PromptLimit(ARGUMENT_PROMPT_LIMIT, agent)
+    limit = argument_prompt_limit(platform)
+    if delivery == "argument" and max_prompt >= limit:
+        return PromptLimit(limit, agent, linux=platform == "linux")
     return PromptLimit(max_prompt, origin=origin)
+
+
+def argument_limit_text(limit: PromptLimit) -> str:
+    reason = f"{limit.agent} takes the prompt as an argument"
+    if not limit.linux:
+        return f"{size_text(limit.size)} ({reason})"
+    linux = size_text(LINUX_ARGUMENT_BYTES)
+    return f"{linux} ({reason}; Linux limits one argument to {linux})"
 
 
 def size_text(size: int) -> str:
@@ -56,13 +74,10 @@ def size_text(size: int) -> str:
 def prompt_too_large(size: int | None, limit: PromptLimit) -> PratError:
     amount = f"more than {limit.size}" if size is None else str(size)
     if limit.agent is None:
-        reason, advice = limit.origin, "; raise max_prompt to send more"
+        text = f"{size_text(limit.size)} ({limit.origin}); raise max_prompt to send more"
     else:
-        reason, advice = f"{limit.agent} takes the prompt as an argument", ""
-    return PratError(
-        f"prompt is {amount} bytes; the limit is {size_text(limit.size)} ({reason}){advice}",
-        code="invalid_arguments",
-    )
+        text = argument_limit_text(limit)
+    return PratError(f"prompt is {amount} bytes; the limit is {text}", code="invalid_arguments")
 
 
 class InputInterrupted(Exception):

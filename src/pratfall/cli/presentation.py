@@ -28,7 +28,7 @@ from pratfall.nonblocking import (
     write_nonblocking,
 )
 from pratfall.output import format_duration
-from pratfall.prompt_input import PromptLimit, size_text
+from pratfall.prompt_input import PromptLimit, argument_limit_text, size_text
 
 ACTIVITY_LABELS: Mapping[Activity, str] = MappingProxyType(
     {
@@ -505,8 +505,9 @@ def _silence_broken_stream(name: Literal["stdout", "stderr"]) -> None:
 
 
 def _max_prompt_text(limit: PromptLimit, origin: str) -> str:
-    reason = origin if limit.agent is None else f"{limit.agent} takes the prompt as an argument"
-    return f"{size_text(limit.size)} ({reason})"
+    if limit.agent is None:
+        return f"{size_text(limit.size)} ({origin})"
+    return argument_limit_text(limit)
 
 
 def _timeout_text(timeout: float | None) -> str:
