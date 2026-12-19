@@ -565,6 +565,32 @@ def test_a_pratfile_owned_by_another_user_is_refused_even_when_trusted(
     assert load_config(cwd=tmp_path, env=os.environ, skip_untrusted=True).sources == ()
 
 
+def test_a_pratfile_symlink_owned_by_another_user_is_refused_when_its_target_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = Path("/etc/passwd")
+    assert target.stat().st_uid == 0
+    pratfile = tmp_path / ".pratfile"
+    pratfile.symlink_to(target)
+    owner = appear_as_another_user(monkeypatch)
+    with pytest.raises(PratError) as caught:
+        load_config(cwd=tmp_path, env=os.environ)
+    assert str(caught.value) == (
+        f"{pratfile}: local config is owned by {owner}, not by you or root; review it, then "
+        f"pass it with --config {pratfile}"
+    )
+
+
+def test_your_own_pratfile_symlink_to_your_own_file_loads(tmp_path: Path) -> None:
+    target = tmp_path / "shared.toml"
+    target.write_text('version=1\n[profiles.work]\nagent="codex"\n')
+    pratfile = tmp_path / ".pratfile"
+    pratfile.symlink_to(target)
+    config = load_config(cwd=tmp_path, env=os.environ)
+    assert config.sources[-1] == pratfile
+    assert resolve_profile(config, "work").agent.name == "codex"
+
+
 @pytest.mark.usefixtures("real_trust")
 @pytest.mark.parametrize("mode", [0o777, 0o1777, 0o775])
 def test_an_untrusted_pratfile_in_a_shared_folder_points_to_config_not_trust(

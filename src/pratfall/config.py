@@ -1314,10 +1314,11 @@ def untrustable(path: Path) -> str | None:
 
 def _foreign_owner(path: Path) -> str | None:
     try:
-        uid = path.stat().st_uid
+        uids = (path.lstat().st_uid, path.stat().st_uid)
     except OSError:
         return None
-    return None if uid in {0, os.getuid()} else _user_name(uid)
+    foreign = next((uid for uid in uids if uid not in {0, os.getuid()}), None)
+    return None if foreign is None else _user_name(foreign)
 
 
 def _directory_problem(directory: Path) -> str | None:
