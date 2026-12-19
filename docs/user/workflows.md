@@ -77,10 +77,13 @@ A workflow name follows the profile rules: letters, digits, underscores or hyphe
 a profile name, a built-in agent name or alias, or a management command, including `workflows`.
 A local workflow replaces a global one of the same name. Running it prints one warning on stderr,
 as for profiles, also when a step uses a replaced profile.
-A problem in a workflow fails only a run of that workflow; other workflows and profiles keep
-working. `prat config validate` checks every workflow without launching an agent: step names, `after` and
-`bind` references, unknown selectors, and that a step with no prompt and `input = "none"` can
-never receive input. For an `each` step it also checks that the source is an ancestor and not
+A step table that is malformed (a bad or duplicate step name, an `after` that names no earlier
+step, a missing `profile`, an unknown key, a value out of range, or an `each` option without
+`each`) fails every command, like any malformed config. A problem that depends on other
+definitions fails only a run of that workflow: an unknown or broken step profile, a `bind` or
+`each` source that is not an ancestor, an `as` that is not a parameter of the profile or is also
+bound, and a step with no prompt and `input = "none"`. `prat config validate` reports each of
+those without launching an agent. For an `each` step it also checks that the source is an ancestor and not
 itself an `each` step, that `as` is a prompt parameter of the profile and not in `bind`, and that
 `input = "none"` comes with `as`. `prat list workflows` lists each workflow's step names,
 parameters and FROM (`global`, `local`, or `local, replaces global`), and `prat list workflows
