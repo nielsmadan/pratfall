@@ -5,8 +5,8 @@ This file is the canonical coding-agent guidance for Pratfall.
 ## Project
 
 Pratfall is a Python 3.13 CLI named `prat`. It runs one installed coding-agent command for one
-prompt, selected through a built-in alias or a named global profile. A named workflow chains such
-runs, each step in its own child `prat __step` process
+prompt, selected by agent name or alias, or by a named profile from the global config or a trusted
+`.pratfile`. A named workflow chains such runs, each step in its own child `prat __step` process
 ([ADR 0006](docs/decisions/0006-run-workflows-as-one-prat-process-per-step.md)). `README.md`
 defines the public CLI and configuration contracts.
 
