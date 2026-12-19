@@ -13,8 +13,9 @@ No accounting fields are established. Missing/malformed envelopes fail; valid te
 optional metadata errors. Whole-document parsing is bounded and rejects duplicate keys, excessive
 numeric width/nesting, nonfinite numbers and invalid Unicode.
 
-Only `--auto` (one value: low/medium/high) is accepted as a native option. It is never injected;
-exec defaults to read-only. Prompt/file/input/output, model/effort, session/fork, cwd/worktree,
+Prat knows the value count of `--auto` (low/medium/high) and the tool flags below; it never
+injects `--auto`, and exec defaults to read-only. Other native flags pass as one token, with any
+value joined by `=`. Prompt/file/input/output, model/effort, session/fork, cwd/worktree,
 mission/remote and administrative controls are reserved or rejected; config, settings and
 permission flags pass as native arguments. Version probing uses
 `--version`; this is not a compatibility check. Existing native authentication is required.
@@ -36,7 +37,7 @@ The [exec reference](https://docs.factory.ai/droid-exec/overview) describes
 `--append-system-prompt <text>`: “Append custom text to end of system prompt”. It also lists a
 native file variant. Prat reads the winning file itself and uses `--append-system-prompt=TEXT`
 for both public forms, preserving built-in guidance. Native append text and file flags conflict
-with active public instructions; the native-only allowlist remains unchanged.
+with active public instructions.
 
 Verification used primary documentation/source inspection and fake executable argv tests;
 no authenticated native run was performed for this control.
