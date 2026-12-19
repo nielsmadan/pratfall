@@ -9,11 +9,12 @@ commands, including a trusted wrapper with fixed arguments.
 ## Try the example
 
 Replace the example model IDs and wrapper path with values valid on your machine, then inspect
-the configuration and preview a run:
+the configuration and preview a run. The commands run from a checkout of the repository; elsewhere,
+pass `--config` the path where you saved `config.toml`:
 
 ```sh
 prat --config examples/config.toml config validate
-prat --config examples/config.toml profiles
+prat --config examples/config.toml list profiles
 prat --config examples/config.toml simple "review this change" --dry-run
 ```
 
@@ -25,13 +26,13 @@ and `risks` steps both take the input file and run in parallel, and `brief` rece
 under `## read` and `## risks` headings:
 
 ```sh
-prat --config examples/config.toml workflows
+prat --config examples/config.toml list workflows
 prat --config examples/config.toml assess --file notes.md --dry-run
 ```
 
 `review-files` runs `review` once for each path that `list` prints, with the path filling `$file`.
-Its dry run shows the `each`, `split` and `max_parallel` settings, since the items exist only once
-`list` has run:
+Its dry run shows `each=list as=file max_parallel=2` on the `review` step, since the items exist
+only once `list` has run:
 
 ```sh
 prat --config examples/config.toml review-files --dry-run
