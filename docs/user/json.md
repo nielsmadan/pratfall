@@ -7,6 +7,7 @@ command line.
 
 - [Conventions](#conventions)
 - [Run results](#run-results)
+- [Schema answers](#schema-answers)
 - [Models, usage, and cost](#models-usage-and-cost)
 - [Workflow results](#workflow-results)
 - [Errors and partial results](#errors-and-partial-results)
@@ -117,7 +118,7 @@ Ordinary and validation-error envelopes include `structured_output: null`.
 JSON null is a present answer when `output` is `"null"`; false, zero, empty strings, arrays and
 objects also remain distinct from missing output. Missing or malformed required output fails with
 `protocol_error` (invalid Unicode uses `output_encoding`). Safe partial answers and accounting
-survive errors, native nonzero exits, timeouts and interruption. No internal presence flag is emitted.
+survive errors, native nonzero exits, timeouts and interruption.
 Codex selects only the last completed message and requires successful turn completion. Qwen
 (v0.24+) reads native `structured_result` from the terminal success, even when its value is null;
 intermediate tool arguments and child messages do not supply a final answer.
@@ -382,8 +383,9 @@ A passing result has `"valid": true`, `"problems": []` and no `status`, `exit_co
 
 `prat list --json` returns `{"schema_version": 1, "profiles": [...], "workflows": [...],
 "templates": [...], "agents": [...]}`; `prat list SECTION --json` returns only that section's key.
-Each array holds the records described below, sorted by name, except `agents`, which follows
-catalog order. An agent record has `name`, `label`, `aliases`, `command` (the `[agents.NAME]
+Each array holds the records described below (workflows under
+[workflow results](#workflow-results)), sorted by name, except `agents`, which follows catalog
+order. An agent record has `name`, `label`, `aliases`, `command` (the `[agents.NAME]
 command` when one is configured, else the built-in command), `capabilities` (including `fast`,
 `provider` and `argument_prompt_limit`: the byte cap on a prompt the agent takes as a command
 argument, null for agents that read it from stdin) and the boolean `installed`: whether the
