@@ -55,11 +55,17 @@ For example, `prat cx --model gpt-5.6-luna --json "review this change"` returns 
   "native_exit_code": 0,
   "native_signal": null,
   "duration_ms": 1234,
-  "usage": null,
+  "usage": {
+    "input_tokens": 24901,
+    "cached_input_tokens": 8960,
+    "cache_write_input_tokens": null,
+    "output_tokens": 812,
+    "reasoning_output_tokens": 256
+  },
   "error": null,
   "reported_models": null,
   "cost_usd": null,
-  "native_session_id": null,
+  "native_session_id": "019a7f3e-5b1c-7d2a-9e4f-0c8b6a2d1e53",
   "structured_output": null
 }
 ```
@@ -152,15 +158,16 @@ Amp and Vibe have no generic model override.
 
 ## Workflow results
 
-`prat WORKFLOW --json` returns one object for the whole [workflow](workflows.md):
+`prat WORKFLOW --json` returns one object for the whole [workflow](workflows.md), here one whose
+`critique` step failed:
 
 ```json
 {
   "schema_version": 1,
   "workflow": "write",
-  "status": "success",
-  "exit_code": 0,
-  "output": "Final text",
+  "status": "error",
+  "exit_code": 3,
+  "output": "",
   "duration_ms": 5120,
   "usage": {
     "input_tokens": 1200,
@@ -170,10 +177,12 @@ Amp and Vibe have no generic model override.
     "reasoning_output_tokens": null
   },
   "cost_usd": 0.12,
-  "error": null,
+  "error": {"code": "native_exit", "message": "step 'critique': Codex exited with status 3"},
   "steps": [
     {"step": "draft", "schema_version": 1, "agent": "claude", "status": "success", "...": "..."},
-    {"step": "polish", "status": "skipped"}
+    {"step": "critique", "schema_version": 1, "agent": "codex", "status": "error", "exit_code": 3, "...": "..."},
+    {"step": "polish", "schema_version": 1, "agent": "gemini", "status": "success", "...": "..."},
+    {"step": "merge", "status": "skipped"}
   ]
 }
 ```
@@ -380,7 +389,7 @@ command` when one is configured, else the built-in command), `capabilities` (inc
 argument, null for agents that read it from stdin) and the boolean `installed`: whether the
 configured executable is found on `PATH`, the same lookup `prat doctor` does. An unknown SECTION is `invalid_arguments`.
 `prat completion` prints shell code and rejects `--json` with `invalid_arguments`.
-`prat --version --json` returns `{"schema_version": 1, "version": "1.1.0"}`. A line with neither a
+`prat --version --json` returns `{"schema_version": 1, "version": "X.Y.Z"}`. A line with neither a
 selector nor a management command, such as `prat --json`, returns the standard error object with
 `invalid_arguments`.
 
