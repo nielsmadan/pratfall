@@ -56,6 +56,7 @@ from pratfall.workflow_plan import (
     early_result,
     public_payload,
     step_parameters,
+    step_problem,
     workflow_parameters,
     workflow_prompts,
     workflow_result,
@@ -316,7 +317,9 @@ def _emit_cannot_start(
         _emit_stdout(json.dumps(payload, ensure_ascii=False), latch)
     else:
         for failing, problem in problems:
-            _print_diagnostic(f"workflow '{name}' cannot start: step '{failing.name}': {problem}")
+            _print_diagnostic(
+                f"workflow '{name}' cannot start: {step_problem(failing.name, problem)}"
+            )
     return problems[0][1].exit_code
 
 

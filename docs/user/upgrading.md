@@ -89,6 +89,18 @@ error, as a successful run does; the error and exit code are unchanged. A script
 the error line on stderr should allow this warning. See
 [Merge global and local settings](profiles.md#merge-global-and-local-settings).
 
+An unknown selector now gets a near match among management commands too, and for one swapped pair
+of letters, so `prat doctr` reads `unknown selector 'doctr'; did you mean 'doctor'?` and `prat
+completion zhs` suggests `zsh`. Without a near match the hint reads `run 'prat list' to list
+selectors or 'prat --help' to list commands` instead of `run 'prat list' to list choices`. A
+negative number after `--timeout`, `--max-turns` or `--max-budget-usd` now fails with the range
+error, such as `--timeout '-1': expected a positive number, 0 or none`, instead of `--timeout
+requires a value; '-1' is not a value; write --timeout=-1 if it is`. A second `--` now reads
+`arguments after --: a second -- is not accepted` instead of naming `'--'` as a positional native
+argument. A workflow step with no prompt and no input reads `workflow 'NAME' cannot start: step
+'STEP' has no prompt and received no input`, without a colon after the step, in the stderr line and
+in the JSON `error.message`; `problems[].message` is unchanged. The exit code stays 2.
+
 ## Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`

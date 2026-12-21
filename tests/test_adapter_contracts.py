@@ -361,7 +361,7 @@ def test_fast_mode_native_mapping(agent: str, fast: bool | None, expected: tuple
     [
         ("claude", ("positional",), "positional arguments are not accepted; use a trusted"),
         ("codex", ("resume",), "positional arguments"),
-        ("codex", ("--",), "positional arguments"),
+        ("codex", ("--",), "a second -- is not accepted"),
         ("codex", ("-",), "positional arguments"),
         ("codex", ("-Z", "value"), "if it is the value of -Z, write -Zvalue"),
         ("claude", ("@response",), "response files"),

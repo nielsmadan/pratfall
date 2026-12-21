@@ -1071,7 +1071,8 @@ def test_config_supplied_capability_rejections_stay_invalid_config(
 
 
 def test_unknown_selector_suggests_inventory() -> None:
-    with pytest.raises(PratError, match="run 'prat list' to list choices") as caught:
+    hint = "run 'prat list' to list selectors or 'prat --help' to list commands"
+    with pytest.raises(PratError, match=hint) as caught:
         resolve_profile(load_config(cwd=Path.cwd(), env=os.environ), "unknown")
     assert caught.value.code == "invalid_arguments"
 

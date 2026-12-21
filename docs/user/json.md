@@ -209,7 +209,8 @@ workflow before any step launches, such as a bad parameter, reports `steps: []` 
 launch](workflows.md#failure-and-interruption), for a real run or `--dry-run`, every declared step
 is `skipped` instead, `error` and `exit_code` come from the first failing step, and `problems`
 lists every failing step in order as `{"step", "code", "message"}`. `error.message` names the
-failing step as `step 'NAME': MESSAGE`. A result that
+failing step as `step 'NAME': MESSAGE`, or `step 'NAME' has no prompt and received no input` for a
+step with neither. A result that
 crosses the shared 64 MiB [workflow result budget](workflows.md#failure-and-interruption) is a
 synthesized `stdout_limit_exceeded` failure of that step or instance. When only the joined final
 output exceeds 64 MiB, the workflow fails with `stdout_limit_exceeded`, every step keeps its

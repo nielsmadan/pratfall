@@ -306,7 +306,9 @@ prat cc --timeout 120 --cwd ../project "inspect this failure"
 A flag that takes a value accepts `--flag VALUE` and `--flag=VALUE`. A value that starts with a
 dash needs the `=` form: `--model --dry-run` fails with `--model requires a value; '--dry-run' is
 not a value; write --model=--dry-run if it is` before anything launches, so a flag can never be
-taken as the value of the one before it. A lone `-` is still a value, as in `--file -`.
+taken as the value of the one before it. A lone `-` is still a value, as in `--file -`, and so is a
+negative number after `--timeout`, `--max-turns` or `--max-budget-usd`, which then fails the range
+check: `--timeout '-1': expected a positive number, 0 or none`.
 
 `prat SELECTOR --help` (or `-h`) describes the selector, then prints the usage line and the run
 options that selector takes: the run options its agent supports for an agent, alias or profile

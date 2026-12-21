@@ -111,6 +111,8 @@ _RUN_VALUE_FLAGS: Mapping[str, str] = MappingProxyType(
     }
 )
 
+_NUMBER_FLAGS = frozenset({"--max-budget-usd", "--max-turns", "--timeout"})
+
 _OPTION_FLAGS: Mapping[str, str] = MappingProxyType(
     {
         **{field: flag for flag, field in _RUN_VALUE_FLAGS.items() if flag.startswith("--")},
@@ -851,13 +853,26 @@ def _scan_run(arguments: list[str]) -> _RunScan:
             index += 1
             continue
         value = prat_arguments[index + 1] if index + 1 < len(prat_arguments) else None
-        if value is not None and value.startswith("-") and value != "-":
+        if (
+            value is not None
+            and value.startswith("-")
+            and value != "-"
+            and not (name in _NUMBER_FLAGS and _is_number(value))
+        ):
             tokens.append(_RunToken(argument, name, refused=value))
             index += 1
             continue
         tokens.append(_RunToken(argument, name, value))
         index += 2
     return _RunScan(tuple(tokens), native_arguments)
+
+
+def _is_number(value: str) -> bool:
+    try:
+        float(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _run_token_value(token: _RunToken) -> str:

@@ -3696,7 +3696,10 @@ def _exercise_q12(context: _ExerciseContext) -> dict[str, object]:
             status="error",
             native_exit_code=None,
             error_code="invalid_arguments",
-            error_message=("unknown selector 'unknown'; run 'prat list' to list choices"),
+            error_message=(
+                "unknown selector 'unknown'; run 'prat list' to list selectors "
+                "or 'prat --help' to list commands"
+            ),
         ),
     ]
     assert len(_calls(log)) == calls_before

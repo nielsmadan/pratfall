@@ -1469,6 +1469,10 @@ def test_a_prompt_less_step_without_input_cannot_start(
     )
     assert main(["bare", "--json", "--config", str(config), *extra]) == 2
     result = json_result(capsys)
+    assert result["error"] == {
+        "code": "invalid_arguments",
+        "message": "step 'a' has no prompt and received no input",
+    }
     assert result["problems"] == [
         {
             "step": "a",
@@ -1477,6 +1481,18 @@ def test_a_prompt_less_step_without_input_cannot_start(
         }
     ]
     assert steps_of(result) == [{"step": "a", "status": "skipped"}]
+
+
+def test_a_prompt_less_step_without_input_reads_as_one_sentence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path, {}, '[workflows.pipeline]\nsteps = [{name="scan", profile="claude"}]\n'
+    )
+    assert main(["pipeline", "--dry-run", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == (
+        "prat: workflow 'pipeline' cannot start: step 'scan' has no prompt and received no input\n"
+    )
 
 
 def test_runtime_check_rejects_bind_to_empty_output(

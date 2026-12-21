@@ -182,6 +182,14 @@ class InputLimit(NamedTuple):
     text: str
 
 
+_NO_INPUT = "has no prompt and received no input"
+
+
+def step_problem(step: str, problem: PratError) -> str:
+    separator = " " if str(problem) == _NO_INPUT else ": "
+    return f"step '{step}'{separator}{problem}"
+
+
 def input_problem(
     step: WorkflowStep,
     prompt: str | None,
@@ -192,7 +200,7 @@ def input_problem(
     limit: InputLimit | None,
 ) -> str | None:
     if prompt is None and text is None:
-        return "has no prompt and received no input"
+        return _NO_INPUT
     empty = next((name for name, source in step.bind.items() if not outputs[source].strip()), None)
     if empty is not None:
         return f"binds parameter '{empty}' to the empty output of step '{step.bind[empty]}'"
@@ -468,7 +476,7 @@ def cannot_start_result(
 ) -> dict[str, object]:
     step, first = problems[0]
     payload = early_result(
-        name, "error", first.code, first.exit_code, f"step '{step.name}': {first}"
+        name, "error", first.code, first.exit_code, step_problem(step.name, first)
     )
     records = [
         {"step": failing.name, "code": problem.code, "message": str(problem)}

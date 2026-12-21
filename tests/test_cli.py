@@ -2676,6 +2676,38 @@ def test_unknown_selector_suggests_a_configured_workflow(
     assert capsys.readouterr().err == "prat: unknown selector 'nightyl'; did you mean 'nightly'?\n"
 
 
+@pytest.mark.parametrize(
+    ("selector", "hint"),
+    [
+        ("doctr", "did you mean 'doctor'?"),
+        ("confg", "did you mean 'config'?"),
+        ("zzzz", "run 'prat list' to list selectors or 'prat --help' to list commands"),
+    ],
+)
+def test_a_selector_typo_suggests_a_command_or_both_listings(
+    selector: str, hint: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([selector]) == 2
+    assert capsys.readouterr().err == f"prat: unknown selector {selector!r}; {hint}\n"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["xc", "hi"], "unknown selector 'xc'; did you mean 'cx'?"),
+        (
+            ["completion", "zhs"],
+            "unsupported shell 'zhs'; did you mean 'zsh'? (choose from bash, fish, zsh)",
+        ),
+    ],
+)
+def test_a_swapped_pair_of_letters_gets_a_near_match(
+    arguments: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(arguments) == 2
+    assert capsys.readouterr().err == f"prat: {message}\n"
+
+
 @pytest.mark.parametrize("name", ["openhands", "oh", "iflow", "if"])
 def test_removed_agent_selectors_say_when_they_were_removed(
     name: str, capsys: pytest.CaptureFixture[str]
@@ -3322,7 +3354,7 @@ def test_help_command_help_names_its_json_flag(capsys: pytest.CaptureFixture[str
                 ["bogus", "--help", "--json"],
                 ["--json", "help", "bogus"],
             ],
-            "unknown selector 'bogus'; run 'prat list' to list choices",
+            "unknown selector 'bogus'; run 'prat list' to list selectors or 'prat --help' to list commands",
         ),
         (
             [["help", "config", "bogus", "--json"], ["config", "bogus", "--help", "--json"]],

@@ -14,6 +14,7 @@ from typing import Literal, NamedTuple
 from pratfall.catalog import (
     BY_NAME,
     BY_SELECTOR,
+    MANAGEMENT_COMMANDS,
     get_agent,
     init_hint,
     removed_agent,
@@ -1455,8 +1456,8 @@ def resolve_profile(
             or f"unknown selector {selector!r}"
             + did_you_mean(
                 selector,
-                [*BY_SELECTOR, *config.profiles, *config.workflows],
-                "run 'prat list' to list choices",
+                [*BY_SELECTOR, *MANAGEMENT_COMMANDS, *config.profiles, *config.workflows],
+                "run 'prat list' to list selectors or 'prat --help' to list commands",
             ),
             code="invalid_arguments",
         )

@@ -3416,6 +3416,30 @@ def test_number_errors_name_the_rejected_value(
     assert capsys.readouterr().err == f"prat: {message}\n"
 
 
+@pytest.mark.parametrize(
+    ("flag", "value", "message"),
+    [
+        ("--timeout", "-1", "--timeout '-1': expected a positive number, 0 or none"),
+        ("--max-turns", "-2", "--max-turns '-2': expected a positive integer"),
+        ("--max-budget-usd", "-3", "--max-budget-usd '-3': expected a finite positive number"),
+    ],
+)
+def test_a_separate_negative_number_goes_straight_to_the_range_error(
+    flag: str, value: str, message: str, capsys: pytest.CaptureFixture[str], no_process_spawn: None
+) -> None:
+    assert main(["cc", flag, value, "prompt", "--dry-run"]) == 2
+    assert capsys.readouterr().err == f"prat: {message}\n"
+
+
+def test_a_second_double_dash_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "claude", CLAUDE_SUCCESS)
+    arguments = ["cc", "hi", "--config", str(config), "--dry-run", "--", "--x", "--", "--y"]
+    assert main(arguments) == 2
+    assert capsys.readouterr().err == "prat: arguments after --: a second -- is not accepted\n"
+
+
 @pytest.mark.usefixtures("installed_agents")
 def test_json_token_consumed_as_an_option_value_is_not_an_output_flag(
     capsys: pytest.CaptureFixture[str],
@@ -5178,7 +5202,7 @@ def test_unknown_selector_wins_over_extra_prompt_words(
     assert main(["missing", "one", "two", "--config", str(config), "--json"]) == 2
     assert json.loads(capsys.readouterr().out)["error"] == {
         "code": "invalid_arguments",
-        "message": ("unknown selector 'missing'; run 'prat list' to list choices"),
+        "message": "unknown selector 'missing'; run 'prat list' to list selectors or 'prat --help' to list commands",
     }
 
 

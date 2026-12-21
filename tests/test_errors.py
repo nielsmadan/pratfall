@@ -32,6 +32,8 @@ def test_did_you_mean_names_the_closest_candidate_or_the_fallback(
         ("qwne", ["qwen", "kilo"], "; did you mean 'qwen'?"),
         ("--attach", ["--attachment", "--add-dir"], "; did you mean '--attachment'?"),
         ("iflow", ["kilo", "qwen"], ""),
+        ("xc", ["cx", "cc"], "; did you mean 'cx'?"),
+        ("zhs", ["bash", "fish", "zsh"], "; did you mean 'zsh'?"),
     ],
 )
 def test_did_you_mean_suggests_only_matches_at_three_quarters_similarity(

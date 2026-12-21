@@ -72,7 +72,7 @@ def test_devin_defaults_preserve_native_trust_and_permissions() -> None:
         (("--help",), "controlled by prat"),
         (("auth",), "positional arguments are not accepted"),
         (("setup",), "positional arguments are not accepted"),
-        (("--", "prompt"), "positional arguments are not accepted"),
+        (("--", "prompt"), "a second -- is not accepted"),
         (("@args",), "response files are not accepted"),
         (("--permission-mode",), "missing native option value"),
         (("--permission-mode", "--continue"), "missing native option value"),

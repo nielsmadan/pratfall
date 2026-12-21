@@ -15,7 +15,17 @@ class PratError(Exception):
 
 
 def did_you_mean(value: str, candidates: Iterable[str], otherwise: str = "") -> str:
-    matches = get_close_matches(value, sorted(set(candidates)), n=1, cutoff=0.75)
+    choices = sorted(set(candidates))
+    matches = get_close_matches(value, choices, n=1, cutoff=0.75) or [
+        choice for choice in choices if _transposed(value, choice)
+    ]
     if matches:
         return f"; did you mean '{matches[0]}'?"
     return f"; {otherwise}" if otherwise else ""
+
+
+def _transposed(value: str, candidate: str) -> bool:
+    return len(value) == len(candidate) and any(
+        value[:index] + value[index + 1] + value[index] + value[index + 2 :] == candidate
+        for index in range(len(value) - 1)
+    )
