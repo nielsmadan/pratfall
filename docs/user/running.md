@@ -77,14 +77,11 @@ Relative file paths resolve from the invocation directory, independently of
 The limit is the `max_prompt` setting: 4 MiB (4,194,304 bytes) by default, about a million tokens,
 set in `[defaults]` or a profile (see [profiles](profiles.md#create-a-profile)). It guards against
 accidental input such as a binary or a wrong file; the agent enforces its own context window.
-Agents that read the prompt from stdin use `max_prompt` as is. Gemini, Copilot, Cursor, Kiro, Kimi
-Code, Warp, Devin, and Grok receive it as a command argument and use the smaller of `max_prompt` and
-1 MiB (1,048,576 bytes). Linux limits one argument to 128 KiB counting its terminating NUL, so there
-the cap is 131,071 bytes less the flag that shares the prompt's argument: 131,062 bytes for Gemini,
-Copilot, Kimi Code and Warp (`--prompt=PROMPT`) and Grok (`--single=PROMPT`), and 131,071 bytes for
-Cursor, Kiro and Devin, which pass the prompt alone. A command line the system still refuses, such
-as one whose arguments and environment together pass its total limit, fails at launch with `prat:
-the command line for 'gemini' is too long for the system (E2BIG)`, exit 1. A prompt in an argument,
+Agents that read the prompt from stdin use `max_prompt` as is. [Agents that take the prompt as an
+argument](agents.md#agents-that-take-the-prompt-as-an-argument) use the smaller of `max_prompt` and
+the limit on that argument listed there. A command line the system still refuses, such as one
+whose arguments and environment together pass its total limit, fails at launch with `prat: the
+command line for 'gemini' is too long for the system (E2BIG)`, exit 1. A prompt in an argument,
 context files and templates included, is visible to other local processes through the process list
 (`ps`); keep secrets out of prompts sent to these agents.
 `prat help NAME` and `--dry-run` show `max_prompt` and where it was set. An oversized prompt fails

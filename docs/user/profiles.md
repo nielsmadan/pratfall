@@ -71,8 +71,8 @@ Use `[defaults]` for shared settings. `timeout` is in seconds and defaults to 36
 it a positive byte count or a string with a `k`, `m` or `g` suffix in 1024 units, either case
 (`"512k"`, `"16m"`); `0`, `"none"`, negatives and fractions fail naming the file, key and value.
 Agents that take the prompt as an argument stay capped at their
-[argument limit](running.md#supply-a-prompt). Raise it for a long-context profile, or lower it to
-stop an accidental paste to a small model:
+[argument limit](agents.md#agents-that-take-the-prompt-as-an-argument). Raise it for a long-context
+profile, or lower it to stop an accidental paste to a small model:
 
 ```toml
 [profiles.long-review]

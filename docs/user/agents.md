@@ -154,6 +154,28 @@ Claude, Qwen, Copilot, Droid, Vibe and Pi limit tools through their own
 [native flags](running.md#limit-tools-with-native-arguments). These are native tool filters, not
 an OS sandbox or a permission approval mechanism.
 
+### Agents that take the prompt as an argument
+
+These agents receive the prompt, context files and templates included, as one command argument
+instead of on stdin. Their prompt limit is the smaller of `max_prompt` and the limit on that
+argument: 1 MiB (1,048,576 bytes) on macOS, or on Linux, which limits one argument to 128 KiB
+counting its terminating NUL, 131,071 bytes less the flag that shares the prompt's argument.
+
+| Agent | Prompt argument | Limit on Linux |
+| --- | --- | --- |
+| Gemini | `--prompt=PROMPT` | 131,062 bytes |
+| Copilot | `--prompt=PROMPT` | 131,062 bytes |
+| Kiro | `-- PROMPT` | 131,071 bytes |
+| Cursor | `-- PROMPT` | 131,071 bytes |
+| Kimi Code | `--prompt=PROMPT` | 131,062 bytes |
+| Warp | `--prompt=PROMPT` | 131,062 bytes |
+| Devin | `-- PROMPT` | 131,071 bytes |
+| Grok Build | `--single=PROMPT` | 131,062 bytes |
+
+`prat list agents --json` and `prat help AGENT` report the limit as `argument_prompt_limit`. See
+[supply a prompt](running.md#supply-a-prompt) for the messages an oversized prompt or command line
+gives.
+
 ### Antigravity timeouts
 
 Pratfall's own `--timeout` bounds an Antigravity run; native `--print-timeout` applies to print mode
