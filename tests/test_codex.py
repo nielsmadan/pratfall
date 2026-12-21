@@ -201,7 +201,10 @@ _COMPLETED: dict[str, object] = {"type": "turn.completed", "usage": codex_usage(
         ("", "Codex stream ended without turn.completed"),
         (
             "{\n" + codex_stream(_COMPLETED),
-            "invalid Codex JSONL on line 1: Expecting property name enclosed in double quotes",
+            (
+                "invalid Codex JSONL on line 1: "
+                "expecting property name enclosed in double quotes (column 2)"
+            ),
         ),
         (codex_stream({"type": "future.event"}), "Codex stream ended without turn.completed"),
         (

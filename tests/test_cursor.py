@@ -62,8 +62,14 @@ def test_cursor_decodes_documented_single_json_success() -> None:
 @pytest.mark.parametrize(
     ("payload", "message"),
     [
-        ("", "invalid Cursor JSON: Expecting value"),
-        ("{", "invalid Cursor JSON: Expecting property name enclosed in double quotes"),
+        ("", "invalid Cursor JSON: expecting value (line 1, column 1)"),
+        (
+            "{",
+            (
+                "invalid Cursor JSON: "
+                "expecting property name enclosed in double quotes (line 1, column 2)"
+            ),
+        ),
         ("[]", "Cursor result must be a JSON object"),
         ("{}", "Cursor success result envelope is malformed"),
         (

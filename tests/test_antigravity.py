@@ -190,7 +190,10 @@ def test_antigravity_provider_failure_precedes_event_order_error() -> None:
         ("", "Antigravity stream ended without a result event"),
         (
             "{\n",
-            "invalid Antigravity JSONL on line 1: Expecting property name enclosed in double quotes",
+            (
+                "invalid Antigravity JSONL on line 1: "
+                "expecting property name enclosed in double quotes (column 2)"
+            ),
         ),
         (codex_stream({"event": "future"}), "Antigravity stream ended without a result event"),
         (

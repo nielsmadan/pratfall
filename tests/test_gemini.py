@@ -107,8 +107,14 @@ def test_gemini_does_not_convert_malformed_timeout_error() -> None:
 @pytest.mark.parametrize(
     ("payload", "message"),
     [
-        ("", "invalid Gemini JSON: Expecting value"),
-        ("{", "invalid Gemini JSON: Expecting property name enclosed in double quotes"),
+        ("", "invalid Gemini JSON: expecting value (line 1, column 1)"),
+        (
+            "{",
+            (
+                "invalid Gemini JSON: "
+                "expecting property name enclosed in double quotes (line 1, column 2)"
+            ),
+        ),
         ("[]", "Gemini result must be a JSON object"),
         ("{}", "Gemini result is missing a response or error"),
         ('{"response":3}', "Gemini response must be a string when present"),

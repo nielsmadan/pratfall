@@ -1108,7 +1108,12 @@ _WHOLE_JSON_DECODERS: dict[str, tuple[AdapterModule, str, str]] = {
     ),
 }
 _WHOLE_JSON_DOCUMENT_GUARDS: tuple[tuple[str, Callable[[], str], Code, str], ...] = (
-    ("framing", lambda: "", "protocol_error", "invalid {label} JSON: Expecting value"),
+    (
+        "framing",
+        lambda: "",
+        "protocol_error",
+        "invalid {label} JSON: expecting value (line 1, column 1)",
+    ),
     (
         "nesting",
         lambda: "[" * 100_000 + "]" * 100_000,

@@ -280,7 +280,6 @@ def _decode_success(
     if is_error:
         message = output.strip() or "Claude Code reported an error"
         return DecodedOutput(
-            output=output,
             usage=usage,
             reported_models=reported_models,
             cost_usd=cost_usd,

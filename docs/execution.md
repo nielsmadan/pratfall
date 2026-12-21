@@ -288,8 +288,10 @@ and nesting guards run inside `parse`, while the nonfinite and unpaired-surrogat
 successfully-shaped document, so a provider or protocol failure detected earlier takes precedence.
 Claude, Cursor, Gemini and OpenClaw accepted all of those before 2026-09-14; one shared rule was chosen over four divergent ones, and the tightening is deliberate rather than a
 compatibility guarantee. Rejections name the underlying reason: `parse` reports the
-standard-library decoder message, a duplicate object key, an over-wide numeric literal or excessive
-nesting behind each agent's own message prefix.
+standard-library decoder message, lowercased with its line and column, a duplicate object key, an
+over-wide numeric literal or excessive nesting behind each agent's own message prefix.
+`JsonlConsumer` reports a decoder message the same way with the column only, after the record's
+`on line N`.
 
 Preserve `ConsumerFailure.decoded` when changing consumer error handling: it carries the usable
 partial answer and accounting. Whole-document adapters clear an unencodable answer so the result

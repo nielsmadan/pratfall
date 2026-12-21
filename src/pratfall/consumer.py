@@ -241,7 +241,10 @@ class JsonlConsumer:
                 ResultError("output_encoding", "agent output contains invalid Unicode text")
             ) from error
         except json.JSONDecodeError as error:
-            self.malformed(f"invalid {self._name} JSONL on line {self._line_number}: {error.msg}")
+            self.malformed(
+                f"invalid {self._name} JSONL on line {self._line_number}: "
+                f"{decoder_reason(error)} (column {error.colno})"
+            )
             return None
         except RejectedJson as error:
             self.malformed(f"invalid {self._name} JSONL on line {self._line_number}: {error}")
@@ -319,6 +322,10 @@ def decode_with(factory: ConsumerFactory, stdout: str) -> DecodedOutput:
             except ConsumerFailure as finish_failure:
                 decoded = finish_failure.decoded or DecodedOutput()
         return replace(decoded, error=failure.error)
+
+
+def decoder_reason(error: json.JSONDecodeError) -> str:
+    return error.msg[:1].lower() + error.msg[1:]
 
 
 def retained_utf8(value: str) -> bytes:

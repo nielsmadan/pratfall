@@ -2240,6 +2240,64 @@ def test_a_failed_agent_closing_line_appends_the_failure_it_reported_in_its_outp
     }
 
 
+def test_an_error_result_from_the_agent_is_the_error_message_and_not_the_answer(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    result = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": True,
+        "result": "Credit balance is too low",
+    }
+    config = write_agent(tmp_path, "claude", f"import json\nprint(json.dumps({result!r}))\n")
+    assert main(["cc", "prompt", "--config", str(config)]) == 1
+    captured = capfd.readouterr()
+    assert (captured.out, timeless(captured.err)) == (
+        "",
+        "prat: Claude Code reported an error after T; Credit balance is too low\n",
+    )
+    assert main(["cc", "prompt", "--config", str(config), "--json"]) == 1
+    payload = json.loads(capfd.readouterr().out)
+    assert (payload["output"], payload["error"]) == (
+        "",
+        {"code": "provider_error", "message": "Credit balance is too low"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("agent", "selector", "message"),
+    [
+        (
+            "claude",
+            "cc",
+            (
+                "invalid Claude Code JSON: "
+                "expecting property name enclosed in double quotes (line 1, column 2)"
+            ),
+        ),
+        (
+            "codex",
+            "cx",
+            (
+                "invalid Codex JSONL on line 1: "
+                "expecting property name enclosed in double quotes (column 2)"
+            ),
+        ),
+    ],
+)
+def test_invalid_agent_json_names_the_decoder_reason_and_its_position(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], agent: str, selector: str, message: str
+) -> None:
+    config = write_agent(tmp_path, agent, "print('{not json at all')\n")
+    assert main([selector, "prompt", "--config", str(config)]) == 1
+    assert timeless(capfd.readouterr().err).splitlines()[-1] == f"prat: {message} after T"
+    assert main([selector, "prompt", "--config", str(config), "--json"]) == 1
+    assert json.loads(capfd.readouterr().out)["error"] == {
+        "code": "protocol_error",
+        "message": message,
+    }
+
+
 def test_an_agent_killed_by_a_signal_is_an_error_naming_the_signal(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -4457,7 +4515,7 @@ def test_extract_cli_preserves_metadata_trace_and_exit(
             "reported_models": ["native-model"],
             "cost_usd": 0.02,
             "status": "error" if expected_exit else "success",
-            "output": body,
+            "output": "" if provider_error else body,
             "structured_output": None,
             "exit_code": expected_exit,
             "native_exit_code": native_exit,
@@ -4476,7 +4534,7 @@ def test_extract_cli_preserves_metadata_trace_and_exit(
         assert isinstance(result["duration_ms"], int)
         assert result["duration_ms"] >= 0
     else:
-        assert completed.stdout == body.encode()
+        assert completed.stdout == (b"" if provider_error else body.encode())
 
 
 @pytest.mark.parametrize("json_mode", [False, True])

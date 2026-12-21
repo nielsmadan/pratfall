@@ -101,6 +101,17 @@ argument. A workflow step with no prompt and no input reads `workflow 'NAME' can
 'STEP' has no prompt and received no input`, without a colon after the step, in the stderr line and
 in the JSON `error.message`; `problems[].message` is unchanged. The exit code stays 2.
 
+Agent output that is not valid JSON now gives the decoder's reason in lowercase with its position:
+`invalid Claude Code JSON: expecting property name enclosed in double quotes (line 1, column 2)`,
+or for JSONL `invalid Codex JSONL on line 1: expecting value (column 1)`, where it used to read
+`invalid Claude Code JSON: Expecting property name enclosed in double quotes`. `error.code` is
+unchanged.
+
+When Claude Code marks its result as an error (`is_error: true`), its text is now only the error
+message, in the closing line and in `error.message`: stdout is empty and `output` is `""`, where
+the text used to be printed as the answer as well. A partial answer from a failed run, such as a
+timeout or an interrupted run, still goes to stdout.
+
 ## Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`

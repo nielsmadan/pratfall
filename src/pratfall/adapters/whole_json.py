@@ -1,6 +1,7 @@
 import json
 import math
 
+from pratfall.consumer import decoder_reason
 from pratfall.limits import NUMERIC_BYTES, STDOUT_BYTES
 from pratfall.models import ResultError
 
@@ -21,7 +22,9 @@ def parse(stdout: str, agent: str) -> object:
             object_pairs_hook=_object,
         )
     except json.JSONDecodeError as error:
-        return _invalid(agent, error.msg)
+        return _invalid(
+            agent, f"{decoder_reason(error)} (line {error.lineno}, column {error.colno})"
+        )
     except ValueError as error:
         return _invalid(agent, str(error))
     except RecursionError:

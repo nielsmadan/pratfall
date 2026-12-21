@@ -647,7 +647,7 @@ _UNKNOWN_ONLY = ResultError(
             ResultError(
                 "protocol_error",
                 "invalid OpenCode JSONL on line 1: "
-                "Expecting property name enclosed in double quotes",
+                "expecting property name enclosed in double quotes (column 2)",
             ),
         ),
         (codex_stream({"type": "future"}), _UNKNOWN_ONLY),

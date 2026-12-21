@@ -18,6 +18,8 @@ The `error_max_turns`, `error_during_execution`, `error_max_budget_usd`, and
 `error_max_structured_output_retries` arms instead have `errors: string[]`; both arms carry
 native usage. Pratfall preserves those diagnostic strings in the normalized provider error and
 retains usage. The error subtype is a semantic failure even when the native process exits 0.
+A `success` result with `is_error: true`, such as `Not logged in · Please run /login`, is a
+provider error whose message is the `result` text; Pratfall returns no answer for it.
 Both result arms also expose `modelUsage` and `total_cost_usd`. Pratfall reports the ordered map
 keys without inspecting unused per-model values, and passes through the finite nonnegative native
 total without combining it with per-model figures.

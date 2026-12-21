@@ -153,7 +153,10 @@ _UNKNOWN_ONLY = (
         ("", _UNKNOWN_ONLY),
         (
             "{\n" + codex_stream(copilot_result()),
-            "invalid Copilot JSONL on line 1: Expecting property name enclosed in double quotes",
+            (
+                "invalid Copilot JSONL on line 1: "
+                "expecting property name enclosed in double quotes (column 2)"
+            ),
         ),
         (codex_stream({"type": "future.event"}), _UNKNOWN_ONLY),
         (
