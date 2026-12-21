@@ -1301,14 +1301,14 @@ def _run_selected(
                     f"{parsed.config or '.pratfile'}: local config changed since the workflow "
                     "started"
                 )
-            _validate_selected_native_arguments(config, parsed.selector)
             if step is None:
                 _config_warnings(_run_warnings(config, parsed), diagnostics)
-                if parsed.selector in config.workflows:
-                    diagnostics.close()
-                    prepare = _step_preparer(config, invocation_cwd, environ)
-                    setup = WorkflowSetup(config, invocation_cwd, prepare)
-                    return run_workflow(arguments, parsed, setup, state.stdout)
+            _validate_selected_native_arguments(config, parsed.selector)
+            if step is None and parsed.selector in config.workflows:
+                diagnostics.close()
+                prepare = _step_preparer(config, invocation_cwd, environ)
+                setup = WorkflowSetup(config, invocation_cwd, prepare)
+                return run_workflow(arguments, parsed, setup, state.stdout)
             built = _build_run(parsed, config, invocation_cwd, environ, state)
             prepared, invocation = built.prepared, built.invocation
             _config_warnings(

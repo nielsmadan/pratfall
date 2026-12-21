@@ -504,6 +504,43 @@ def test_run_uses_local_profile_and_global_wrapper_from_invocation_directory(
     assert "native diagnostic\n" in captured.err
 
 
+@pytest.mark.parametrize(
+    ("local_review", "origin", "detail"),
+    [
+        (
+            'agent="gemini"',
+            "global",
+            "profiles.quick-review.effort: Gemini does not support an effort override",
+        ),
+        (
+            'extends="quick-review"',
+            "local",
+            "profiles.review.extends: inheritance cycle: quick-review -> review -> quick-review",
+        ),
+    ],
+)
+def test_run_warns_about_a_replaced_parent_before_its_chain_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    local_review: str,
+    origin: str,
+    detail: str,
+) -> None:
+    global_path = tmp_path / "config-home/pratfall/config.toml"
+    global_path.parent.mkdir(parents=True)
+    global_path.write_text(
+        'version=1\n[profiles.review]\nagent="claude"\neffort="high"\n'
+        '[profiles.quick-review]\nextends="review"\neffort="low"\n',
+        encoding="utf-8",
+    )
+    local_path = tmp_path / ".pratfile"
+    local_path.write_text(f"version=1\n[profiles.review]\n{local_review}\n", encoding="utf-8")
+    source = {"global": global_path, "local": local_path}[origin]
+    warning = f"{local_path}: profile 'review' replaces the profile from {global_path}"
+    assert main(["quick-review", "hi"]) == 2
+    assert capsys.readouterr() == ("", f"prat: warning: {warning}\nprat: {source}: {detail}\n")
+
+
 @pytest.mark.parametrize("flags", [[], ["--progress"]])
 def test_config_warning_failure_returns_json_error_before_reading_input(
     tmp_path: Path,

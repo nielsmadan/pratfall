@@ -2938,6 +2938,28 @@ def test_a_workflow_warns_once_in_the_parent_for_a_replaced_profile_it_uses(
     assert capsys.readouterr() == ("first: hello\n", "")
 
 
+def test_a_workflow_warns_about_a_replaced_parent_before_a_step_chain_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    global_path = tmp_path / "config-home/pratfall/config.toml"
+    global_path.parent.mkdir(parents=True)
+    global_path.write_text(
+        'version=1\n[profiles.review]\nagent="claude"\n'
+        '[profiles.quick-review]\nextends="review"\n'
+        '[workflows.check]\nsteps = [{name="q", profile="quick-review"}]\n',
+        encoding="utf-8",
+    )
+    local_path = tmp_path / ".pratfile"
+    local_path.write_text(
+        'version=1\n[profiles.review]\nextends="quick-review"\n', encoding="utf-8"
+    )
+    warning = f"{local_path}: profile 'review' replaces the profile from {global_path}"
+    cycle = f"{local_path}: profiles.review.extends: inheritance cycle: quick-review -> review"
+    failure = f"workflow 'check' cannot start: step 'q': {cycle} -> quick-review"
+    assert main(["check", "--prompt=hello"]) == 2
+    assert capsys.readouterr() == ("", f"prat: warning: {warning}\nprat: {failure}\n")
+
+
 def run_slow_step_on_a_racing_clock(
     timeout: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> int:

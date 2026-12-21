@@ -83,6 +83,12 @@ code stays 1.
 agent except Kiro, Hermes, Cortex Code, Crush and Devin, which already dropped it, used to keep a
 line break its answer ended with.
 
+A run or workflow whose profile chain fails because a local `.pratfile` replaced a profile in
+it now prints `prat: warning: … profile 'review' replaces the profile from …` on stderr before the
+error, as a successful run does; the error and exit code are unchanged. A script that expects only
+the error line on stderr should allow this warning. See
+[Merge global and local settings](profiles.md#merge-global-and-local-settings).
+
 ## Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`

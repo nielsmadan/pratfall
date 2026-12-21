@@ -1163,15 +1163,20 @@ def replacement_warnings(config: Config, keys: Iterable[str] | None = None) -> t
     )
 
 
+def _extends_names(config: Config, name: str) -> tuple[str, ...]:
+    names: list[str] = []
+    current: str | None = name
+    while current is not None and current not in names:
+        names.append(current)
+        layer = config.profile_layers.get(current)
+        current = None if layer is None else layer.extends
+    return tuple(names)
+
+
 def used_names(config: Config, selector: str, template: str | None = None) -> frozenset[str]:
     workflow = config.workflows.get(selector)
     selectors = (selector,) if workflow is None else tuple(step.selector for step in workflow.steps)
-    layers = (
-        layer.name
-        for name in selectors
-        if (profile := config.profiles.get(name)) is not None
-        for layer in profile.layers
-    )
+    layers = (layer for name in selectors for layer in _extends_names(config, name))
     return frozenset(
         {
             *(f"profiles.{name}" for name in (*selectors, *layers)),
