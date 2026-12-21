@@ -155,4 +155,5 @@ shows `model_provider = "openrouter"` with `name` and `base_url` under
 plain `env_key = "OPENROUTER_API_KEY"` also works for authentication, but Codex won't fetch the
 OpenRouter model catalog in that mode. Non-OpenAI models will show the "Unknown model"
 fallback-metadata warning." Pratfall uses `env_key` because it runs no shell. The guide does not
-mention `wire_api`. Not live-verified; the live check is pending.
+mention `wire_api`. A live run on 2026-12-20 with `openai/gpt-6.2-sol` at effort low passed with
+these overrides: success, the expected answer and native usage.

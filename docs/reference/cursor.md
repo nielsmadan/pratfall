@@ -34,6 +34,13 @@ Required". Pratfall adds no trust bypass. Pass native `--trust` after `--`
 (`prat cursor PROMPT -- --trust`) or in `native_args`; a live run in a fresh directory was refused
 without the flag and ran with it.
 
+## Saved model (observed 2026-12-20)
+
+A headless run with `--model` changed the default model Cursor saves in its `cli-config.json`,
+from `claude-sonnet-5-5` to `auto-smart`, so later sessions open on the model that run chose.
+This is why Pratfall warns on stderr whenever a Cursor run sets a model; see
+[Cursor](../user/agents.md#cursor).
+
 ## Sources
 
 - [Parameters](https://cursor.com/docs/cli/reference/parameters)

@@ -357,8 +357,10 @@ Support uses the 3000.10.21 baseline and documented `-p -- PROMPT` path. The pro
 argument, so operating-system argument-size limits can apply below Pratfall's input limit.
 
 - **Setup and permissions:** print mode requires existing authentication and an already trusted
-  workspace. Pratfall adds no trust bypass. You can pass native `--permission-mode VALUE` after
-  `--`; the outcome of every headless tool approval is not established.
+  workspace. Pratfall adds no trust bypass; pass native `--respect-workspace-trust=false`, in that
+  `=` form, after `--` or in `native_args` to run in an untrusted one. You can pass native
+  `--permission-mode VALUE` after `--`; the outcome of every headless tool approval is not
+  established.
 - **Controls:** model selection is supported; effort, fast and budgets are unsupported.
 
 ### Cortex Code
