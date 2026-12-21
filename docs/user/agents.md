@@ -376,7 +376,7 @@ original prompt bytes; Crush adds two trailing newlines without trimming the inp
 ### Devin
 
 Support uses the 3000.10.21 baseline and documented `-p -- PROMPT` path. The prompt is one literal
-argument, so operating-system argument-size limits can apply below Pratfall's input limit.
+argument, so the [argument limit](#agents-that-take-the-prompt-as-an-argument) applies.
 
 - **Setup and permissions:** print mode requires existing authentication and an already trusted
   workspace. Pratfall adds no trust bypass; pass native `--respect-workspace-trust=false`, in that
