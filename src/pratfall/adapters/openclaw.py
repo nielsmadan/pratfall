@@ -143,7 +143,19 @@ def _decode_envelope(value: dict[str, object]) -> DecodedOutput:
         decoded = replace(decoded, error=_missing_error())
     else:
         decoded = replace(decoded, error=_envelope_mismatch())
+    if _repeats_answer(decoded.error, payload_error, final):
+        decoded = replace(decoded, output="")
     return decoded
+
+
+def _repeats_answer(
+    error: ResultError | None, payload_error: ResultError | None, final: str
+) -> bool:
+    return (
+        error is not None
+        and payload_error is not None
+        and error.message.rstrip("\r\n") == final.rstrip("\r\n")
+    )
 
 
 def _accounting(

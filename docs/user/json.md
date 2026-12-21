@@ -101,7 +101,8 @@ it, such as `"SIGTERM"`, while `status` and `error` report why Pratfall stopped 
 `output` never ends in a carriage return or newline unless `-x` extracts a code block: Pratfall
 removes trailing CR/LF from every agent's answer, including partial answers. For text adapters,
 `output` contains complete native stdout, which may include banners and progress text. When Claude
-Code marks its result as an error (`is_error: true`), its text is `error.message` and `output` is
+Code marks its result as an error (`is_error: true`), or an OpenClaw error payload
+(`isError: true`) has the same text as `final`, that text goes to `error.message` and `output` is
 `""`; a partial answer from a failed run stays in `output`.
 
 With `-x` or `--extract`, only `output` changes to the exact body of the first fenced code block,

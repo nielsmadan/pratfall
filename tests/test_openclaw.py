@@ -1,9 +1,12 @@
 import json
+from pathlib import Path
 
 import pytest
 
-from adapter_helpers import resolved
+from adapter_helpers import resolved, timeless
+from cli_helpers import write_agent
 from pratfall.adapters import openclaw
+from pratfall.cli import main
 from pratfall.errors import PratError
 from pratfall.models import DecodedOutput, Options, ResultError, Usage
 
@@ -145,6 +148,21 @@ def test_openclaw_error_payload_overrides_contradictory_success() -> None:
     assert decoded.output == "safe final"
     assert decoded.usage == Usage(input_tokens=12, output_tokens=4)
     assert decoded.error == ResultError("provider_error", "model failed")
+
+
+def test_openclaw_error_object_that_repeats_final_keeps_the_answer() -> None:
+    decoded = openclaw.decode(
+        json.dumps(
+            openclaw_result(
+                ok=False,
+                status="error",
+                final="provider unavailable",
+                error={"message": "provider unavailable", "kind": "model_error"},
+            )
+        )
+    )
+    assert decoded.output == "provider unavailable"
+    assert decoded.error == ResultError("provider_error", "provider unavailable")
 
 
 def test_openclaw_preserves_final_when_success_error_field_is_malformed() -> None:
@@ -342,3 +360,66 @@ def test_openclaw_rejects_malformed_or_truncated_results(payload: str) -> None:
     decoded = openclaw.decode(payload)
     assert decoded.error is not None
     assert decoded.error.code == "protocol_error"
+
+
+def _error_payload_agent(tmp_path: Path, final: str, native_exit: int = 0) -> Path:
+    result = openclaw_result(
+        ok=False,
+        status="error",
+        final=final,
+        payloads=[{"text": "Rate limit reached", "isError": True}],
+    )
+    return write_agent(
+        tmp_path,
+        "openclaw",
+        f"import json, sys\nprint(json.dumps({result!r}))\nsys.exit({native_exit})\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("native_exit", "closing", "error"),
+    [
+        (
+            0,
+            "prat: OpenClaw reported an error after T; Rate limit reached\n",
+            {"code": "provider_error", "message": "Rate limit reached"},
+        ),
+        (
+            1,
+            "prat: OpenClaw exited with status 1 after T; Rate limit reached\n",
+            {"code": "native_exit", "message": "OpenClaw exited with status 1\nRate limit reached"},
+        ),
+    ],
+)
+def test_openclaw_error_payload_that_repeats_the_final_text_is_only_the_error(
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    native_exit: int,
+    closing: str,
+    error: dict[str, str],
+) -> None:
+    config = _error_payload_agent(tmp_path, "Rate limit reached\n", native_exit)
+    assert main(["claw", "prompt", "--config", str(config)]) == 1
+    captured = capfd.readouterr()
+    assert (captured.out, timeless(captured.err)) == ("", closing)
+    assert main(["claw", "prompt", "--config", str(config), "--json"]) == 1
+    payload = json.loads(capfd.readouterr().out)
+    assert (payload["output"], payload["error"]) == ("", error)
+
+
+def test_openclaw_error_payload_with_other_text_keeps_the_final_answer(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = _error_payload_agent(tmp_path, "partial answer")
+    assert main(["claw", "prompt", "--config", str(config)]) == 1
+    captured = capfd.readouterr()
+    assert (captured.out, timeless(captured.err)) == (
+        "partial answer\n",
+        "prat: OpenClaw reported an error after T; Rate limit reached\n",
+    )
+    assert main(["claw", "prompt", "--config", str(config), "--json"]) == 1
+    payload = json.loads(capfd.readouterr().out)
+    assert (payload["output"], payload["error"]) == (
+        "partial answer",
+        {"code": "provider_error", "message": "Rate limit reached"},
+    )

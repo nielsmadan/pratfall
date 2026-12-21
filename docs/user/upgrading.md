@@ -109,10 +109,11 @@ or for JSONL `invalid Codex JSONL on line 1: expecting value (column 1)`, where 
 in `at` drops it, with `starting`, before the position: `unterminated string (line 1, column 5)`
 instead of `Unterminated string starting at`. `error.code` is unchanged.
 
-When Claude Code marks its result as an error (`is_error: true`), its text is now only the error
-message, in the closing line and in `error.message`: stdout is empty and `output` is `""`, where
-the text used to be printed as the answer as well. A partial answer from a failed run, such as a
-timeout or an interrupted run, still goes to stdout.
+When Claude Code marks its result as an error (`is_error: true`), or an OpenClaw error payload
+(`isError: true`) has the same text as `final`, that text is now only the error message, in the
+closing line and in `error.message`: stdout is empty and `output` is `""`, where the text used to be
+printed as the answer as well. A partial answer from a failed run, such as a timeout or an
+interrupted run, still goes to stdout.
 
 An operating-system error now reads in plain words, without Python's errno text or a second copy of
 the path: an unreadable config reads `PATH: cannot read config: permission denied` instead of `PATH:

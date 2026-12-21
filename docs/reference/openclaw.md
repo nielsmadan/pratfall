@@ -15,7 +15,9 @@ Map native timeout to Pratfall's 124. Temporary native run state normally cleans
 Payload entries are objects with optional `text`, `mediaUrl`, `mediaUrls`, `isError`, `isReasoning`,
 and `isCommentary` fields of their native types; additive fields remain allowed. A native error
 object or payload marked `isError: true` is failure evidence even when `ok` or `status` contradicts
-it.
+it. When a payload is marked `isError: true` and the reported error text equals `final` apart from
+trailing CR/LF, Pratfall reports that text only as the error and returns no answer; a `final` that
+differs stays the partial answer.
 
 The native
 [result projection](https://github.com/openclaw/openclaw/blob/main/src/commands/agent-exec-result.ts)
