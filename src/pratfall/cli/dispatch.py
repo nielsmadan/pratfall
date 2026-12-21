@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
 from pratfall.adapters.cursor import warnings as cursor_warnings
-from pratfall.adapters.providers import KEY_AGENTS, OPENROUTER_KEY, UNVERIFIED_COST_AGENTS
+from pratfall.adapters.providers import ESTIMATED_COST_AGENTS, KEY_AGENTS, OPENROUTER_KEY
 from pratfall.adapters.registry import ADAPTER_VARIANTS, ADAPTERS, Adapter
 from pratfall.catalog import MANAGEMENT_COMMANDS
 from pratfall.cli.doctor import RUN_VERSION_TIMEOUT, ConfigCheck, _doctor, probe_version
@@ -1332,7 +1332,7 @@ def _run_selected(
         result = normalize(plan.resolved, process, decoded)
         if (
             plan.resolved.options.provider is not None
-            and plan.resolved.agent.name in UNVERIFIED_COST_AGENTS
+            and plan.resolved.agent.name in ESTIMATED_COST_AGENTS
         ):
             result = replace(result, cost_usd=None)
         if parsed.extract:

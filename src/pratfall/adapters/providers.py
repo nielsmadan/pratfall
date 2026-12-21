@@ -3,7 +3,7 @@ from pratfall.models import Options
 
 OPENROUTER_KEY = "OPENROUTER_API_KEY"
 KEY_AGENTS = frozenset({"claude", "codex"})
-UNVERIFIED_COST_AGENTS = frozenset({"claude"})
+ESTIMATED_COST_AGENTS = frozenset({"claude"})
 _MODEL_PREFIX = "openrouter/"
 
 
