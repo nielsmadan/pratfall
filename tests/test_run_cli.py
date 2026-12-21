@@ -211,6 +211,44 @@ def test_terminal_stderr_shows_launch_and_finish_lines(
     )
 
 
+TRAILING_BREAK_FIXTURES = {
+    "claude": """import json, sys
+sys.stdin.read()
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "first\\nsecond\\r\\n\\n", "usage": {"input_tokens": 2, "output_tokens": 3}}))
+""",
+    "codex": """import json, sys
+sys.stdin.read()
+print(json.dumps({"type": "thread.started", "thread_id": "fixture"}))
+print(json.dumps({"type": "item.completed", "item": {"id": "answer", "type": "agent_message", "text": "first\\nsecond\\r\\n\\n"}}))
+print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 3, "cached_input_tokens": 1, "output_tokens": 2}}))
+""",
+    "antigravity": """import json, sys
+sys.stdin.read()
+print(json.dumps({"event": "init", "init": {"cwd": "/work"}}))
+print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "first\\nsecond\\r\\n\\n", "usage": {"input_tokens": 3, "output_tokens": 2, "thinking_tokens": 1, "cache_read_tokens": 1, "total_tokens": 5}}}))
+""",
+    "crush": """import sys
+sys.stdin.read()
+sys.stdout.write("first\\nsecond\\r\\n\\n")
+""",
+}
+
+
+@pytest.mark.parametrize("agent", sorted(TRAILING_BREAK_FIXTURES))
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_output_drops_trailing_line_breaks_for_every_agent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], agent: str, json_mode: bool
+) -> None:
+    config = write_agent(tmp_path, agent, TRAILING_BREAK_FIXTURES[agent])
+    flags = ["--json"] if json_mode else []
+    assert main([agent, "hello", "--config", str(config), *flags]) == 0
+    out = capsys.readouterr().out
+    if json_mode:
+        assert json.loads(out)["output"] == "first\nsecond"
+    else:
+        assert out == "first\nsecond\n"
+
+
 @pytest.mark.parametrize("terminal", [False, True])
 def test_a_failed_json_run_ends_with_a_closing_line_whenever_it_printed_a_launch_line(
     tmp_path: Path,

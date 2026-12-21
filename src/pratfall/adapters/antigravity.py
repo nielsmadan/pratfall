@@ -187,7 +187,6 @@ def _decode_result(value: dict[str, object]) -> DecodedOutput:
     output = value.get("response")
     if not isinstance(status, str) or not isinstance(output, str):
         return _protocol("Antigravity result envelope is malformed")
-    output = output.rstrip("\r\n")
     if status not in {
         "SUCCESS",
         "ERROR",

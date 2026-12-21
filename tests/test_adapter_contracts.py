@@ -420,11 +420,9 @@ def test_new_adapters_reject_unvetted_native_arguments(
 
 
 @pytest.mark.parametrize("adapter", [kiro, hermes])
-def test_text_adapters_preserve_stdout_and_remove_terminal_line_endings(
-    adapter: AdapterModule,
-) -> None:
+def test_text_adapters_return_stdout_as_output(adapter: AdapterModule) -> None:
     decoded = adapter.decode("banner\nfinal answer\r\n")
-    assert decoded == DecodedOutput(output="banner\nfinal answer")
+    assert decoded == DecodedOutput(output="banner\nfinal answer\r\n")
 
 
 @pytest.mark.parametrize(

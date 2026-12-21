@@ -82,6 +82,24 @@ def process(
     return ProcessResult(RawCapture(), b"", native, 42, error, timeout, interrupted)
 
 
+@pytest.mark.parametrize(
+    ("ran", "status"),
+    [
+        (process(), "success"),
+        (process(3), "error"),
+        (process(None, timeout=True), "timeout"),
+        (process(None, interrupted=signal.SIGINT), "interrupted"),
+    ],
+)
+def test_output_drops_every_trailing_line_break_and_keeps_the_rest(
+    ran: ProcessResult, status: str
+) -> None:
+    decoded = DecodedOutput(output="\n  first\r\n\nsecond \t\r\n\n\r")
+    result = normalize(RESOLVED, ran, decoded)
+    assert result.status == status
+    assert result.output == "\n  first\r\n\nsecond \t"
+
+
 def test_runner_failure_outranks_native_and_decoder_failures() -> None:
     runner_error = ResultError("stdout_limit_exceeded", "too much")
     decoded = DecodedOutput(

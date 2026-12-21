@@ -49,4 +49,4 @@ def validate(resolved: ResolvedProfile) -> None:
 
 
 def decode(stdout: str) -> DecodedOutput:
-    return DecodedOutput(output=stdout.rstrip("\r\n"))
+    return DecodedOutput(output=stdout)

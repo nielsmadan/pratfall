@@ -143,7 +143,7 @@ def _result(
         reported_models=decoded.reported_models,
         cost_usd=decoded.cost_usd,
         status=status,
-        output=decoded.output,
+        output=decoded.output.rstrip("\r\n"),
         structured_output=decoded.structured_output,
         structured_output_present=decoded.structured_output_present,
         exit_code=exit_code,

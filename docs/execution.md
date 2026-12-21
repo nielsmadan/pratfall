@@ -305,8 +305,8 @@ envelopes carry nullable `structured_output`, while `output` stays a string and 
 ## Completion and accounting
 
 Structured adapters require their own native completion contract and recognize verified semantic
-provider failures even after process exit zero. Text decoders remove only terminal CR/LF; native
-banners and progress can remain in the returned answer.
+provider failures even after process exit zero. Normalization removes only terminal CR/LF from
+every agent's output; text decoders keep native banners and progress in the returned answer.
 
 Do not share terminal rules by schema resemblance: [Qwen](reference/qwen.md) and [Amp](reference/amp.md)
 differ on repeated results. Native success alone can be insufficient, while empty text can be valid;

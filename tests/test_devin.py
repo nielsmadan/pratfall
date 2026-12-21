@@ -142,9 +142,9 @@ def test_devin_independent_native_contract(
 
 
 @pytest.mark.parametrize("output", ["", "Error: generated prose", "banner\nanswer café 雪 \t"])
-def test_devin_text_capture_removes_only_terminal_line_endings(output: str) -> None:
+def test_devin_text_capture_returns_stdout_as_output(output: str) -> None:
     decoded = devin.decode(output + "\r\n\n")
-    assert decoded.output == output and decoded.error is None
+    assert decoded.output == output + "\r\n\n" and decoded.error is None
     assert decoded.usage is None
     assert decoded.reported_models is None
     assert decoded.cost_usd is None

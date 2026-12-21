@@ -98,8 +98,9 @@ When Pratfall stops the agent itself, because Pratfall was interrupted, the run 
 agent exceeded an output limit, and the signal Pratfall sent ends the agent, `native_signal` names
 it, such as `"SIGTERM"`, while `status` and `error` report why Pratfall stopped it.
 
-For text adapters, `output` contains complete native stdout with trailing CR/LF removed, which may
-include banners and progress text.
+`output` never ends in a carriage return or newline unless `-x` extracts a code block: Pratfall
+removes trailing CR/LF from every agent's answer, including partial answers. For text adapters,
+`output` contains complete native stdout, which may include banners and progress text.
 
 With `-x` or `--extract`, only `output` changes to the exact body of the first fenced code block,
 including its original indentation and line endings. An empty block yields `""`; a missing or

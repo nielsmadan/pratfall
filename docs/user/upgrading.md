@@ -77,8 +77,9 @@ exit 2, where it used to fail at launch with exit 1. `prat list agents --json` r
 for 'gemini' is too long for the system (E2BIG)` instead of `cannot start executable 'gemini':
 [Errno 7] Argument list too long: 'gemini'`; the exit code stays 1.
 
-Antigravity's `output` now drops trailing line breaks, as text adapters do, so `PRAT_OK\n` reads
-`PRAT_OK`.
+`output` now drops trailing line breaks for every agent, so `PRAT_OK\n` reads `PRAT_OK`. Every
+agent except Kiro, Hermes, Cortex Code, Crush and Devin, which already dropped it, used to keep a
+line break its answer ended with.
 
 ## Upgrading to 1.4.0
 

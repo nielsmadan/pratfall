@@ -66,13 +66,8 @@ def test_antigravity_decodes_terminal_result_and_ignores_tool_steps() -> None:
     assert decoded.error is None
 
 
-@pytest.mark.parametrize(
-    ("response", "output"),
-    [("PRAT_OK\n", "PRAT_OK"), ("first\nsecond\r\n\n", "first\nsecond")],
-)
-def test_antigravity_drops_trailing_line_breaks_from_the_response(
-    response: str, output: str
-) -> None:
+@pytest.mark.parametrize("response", ["PRAT_OK\n", "first\nsecond\r\n\n"])
+def test_antigravity_returns_the_response_as_output(response: str) -> None:
     decoded = antigravity.decode(
         codex_stream(
             {"event": "init", "init": {}},
@@ -87,7 +82,7 @@ def test_antigravity_drops_trailing_line_breaks_from_the_response(
         )
     )
     assert decoded == DecodedOutput(
-        output=output,
+        output=response,
         usage=Usage(
             input_tokens=10, cached_input_tokens=3, output_tokens=4, reasoning_output_tokens=2
         ),

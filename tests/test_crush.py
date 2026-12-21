@@ -133,9 +133,9 @@ def test_crush_independent_native_contract(
 
 
 @pytest.mark.parametrize("output", ["", "Error: generated prose", "banner\nanswer café 雪 \t"])
-def test_crush_text_capture_removes_only_terminal_line_endings(output: str) -> None:
+def test_crush_text_capture_returns_stdout_as_output(output: str) -> None:
     decoded = crush.decode(output + "\r\n\n")
-    assert decoded.output == output and decoded.error is None
+    assert decoded.output == output + "\r\n\n" and decoded.error is None
     assert decoded.usage is None
     assert decoded.reported_models is None
     assert decoded.cost_usd is None
