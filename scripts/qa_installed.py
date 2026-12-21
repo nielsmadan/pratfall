@@ -188,7 +188,6 @@ _NATIVE_PREFIXES = {
     "devin": ["-p"],
     "grok": ["--no-auto-update", "--output-format", "json"],
 }
-_PROMPT_FLAGS = {"grok": "--single="}
 _NATIVE_OPTIONS = {
     "goose": {"--model": 1, "--max-turns": 1, "--provider": 1},
     "kilo": {
