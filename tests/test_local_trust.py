@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import stat
 from pathlib import Path
 
@@ -170,12 +169,7 @@ def test_unwritable_state_directory_cannot_create_the_store(tmp_path: Path) -> N
             trust(tmp_path / "repo", os.environ)
     finally:
         store.parent.chmod(0o700)
-    assert re.fullmatch(
-        re.escape(f"{store}: cannot create trust store: [Errno 13] Permission denied: ")
-        + re.escape(f"'{store.parent}/.trusted-")
-        + r"[^/']+\.json'",
-        str(caught.value),
-    )
+    assert str(caught.value) == f"{store}: cannot create trust store: permission denied"
 
 
 def test_failed_store_replace_removes_the_temporary_file(
@@ -193,8 +187,6 @@ def test_failed_store_replace_removes_the_temporary_file(
     monkeypatch.setattr("pratfall.local_trust.os.replace", refuse)
     with pytest.raises(PratError) as caught:
         trust(tmp_path / "b", os.environ)
-    assert str(caught.value) == (
-        f"{store}: cannot write trust store: [Errno 28] No space left on device"
-    )
+    assert str(caught.value) == f"{store}: cannot write trust store: no space left on device"
     assert sorted(path.name for path in store.parent.iterdir()) == ["trusted.json"]
     assert store.read_bytes() == before

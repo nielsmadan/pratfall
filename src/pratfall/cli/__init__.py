@@ -32,7 +32,7 @@ from pratfall.cli.presentation import (
     _stdin_is_tty,
 )
 from pratfall.cli.shell_completion import _complete_command
-from pratfall.errors import PratError
+from pratfall.errors import PratError, plain_reason
 from pratfall.limits import DEFAULT_MAX_PROMPT, WORKFLOW_WATCHDOG_INTERVAL, workflow_spec_bytes
 from pratfall.workflow_supervisor import (
     OPEN_FILES_VARIABLE,
@@ -84,7 +84,10 @@ def _step_entry() -> int:
         spec = _detach_stdin()
     except OSError as error:
         return _step_failure(
-            PratError(f"cannot set up workflow step input: {error}", code="invalid_arguments")
+            PratError(
+                f"cannot set up workflow step input: {plain_reason(error)}",
+                code="invalid_arguments",
+            )
         )
     spec_bytes = _spec_bytes(os.environ.pop(SPEC_BYTES_VARIABLE, ""))
     with spec:

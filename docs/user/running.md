@@ -469,7 +469,7 @@ agent reported with a zero exit, ends the same way, for example
 names the limit instead of repeating the time: `prat: Claude Code exceeded the 600 second timeout`,
 or, when the agent reports the timeout itself, its text: `prat: Gemini reported a timeout; Request
 timed out`. An agent that could not be started has no duration:
-`prat: cannot start executable '/usr/local/bin/codexwrap': No such file or directory` (a wrapper
+`prat: cannot start executable '/usr/local/bin/codexwrap': no such file or directory` (a wrapper
 whose `#!` interpreter is missing). The closing line is
 printed on a pipe too. With `--json` it is printed only after a launch line, on a terminal or with
 `--progress`: a run that printed a launch line always ends with a closing line, success or

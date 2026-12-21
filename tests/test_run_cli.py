@@ -1220,7 +1220,7 @@ def test_prompt_source_conflicts_are_normalized_without_opening_input(
 @pytest.mark.parametrize(
     "case",
     [
-        ("codex", ["--cwd=missing"], "--cwd: not a directory: "),
+        ("codex", ["--cwd=missing"], "--cwd: does not exist: "),
         ("codex", ["--", "--model", "x"], "this option is controlled by prat"),
         (
             "openclaw",
@@ -1329,7 +1329,7 @@ def test_unreadable_prompt_file_is_normalized(
         result = json.loads(capsys.readouterr().out)
         assert result["error"]["code"] == "invalid_arguments"
         assert result["error"]["message"] == (
-            f"--file: cannot open prompt file {prompt_file}: Permission denied"
+            f"--file: cannot open prompt file {prompt_file}: permission denied"
         )
     finally:
         prompt_file.chmod(0o600)
@@ -3419,7 +3419,7 @@ def test_missing_and_nonexecutable_agents_map_to_shell_exit_codes(
         (["--timeout=nan", "cx", "prompt"], "expected a positive number, 0 or none"),
         (["--max-turns=1.5", "cc", "prompt"], "positive integer"),
         (["--max-turns=4294967296", "cc", "prompt"], "positive integer"),
-        (["cx", "prompt", "--cwd=/missing-prat-directory"], "not a directory"),
+        (["cx", "prompt", "--cwd=/missing-prat-directory"], "does not exist"),
     ],
 )
 def test_run_argument_errors_use_full_json_contract_when_requested(
@@ -4638,10 +4638,11 @@ def test_edit_validates_initial_draft_before_opening_editor(
     assert json.loads(capsys.readouterr().out)["error"]["message"] == message
 
 
-def test_edit_requires_controlling_terminal(tmp_path: Path) -> None:
+@pytest.mark.parametrize("flag", ["-e", "--edit"])
+def test_edit_requires_controlling_terminal(tmp_path: Path, flag: str) -> None:
     config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
     completed = subprocess.run(
-        [sys.executable, "-m", "pratfall", "cx", "--edit", "--json", "--config", str(config)],
+        [sys.executable, "-m", "pratfall", "cx", flag, "--json", "--config", str(config)],
         input=b"draft",
         capture_output=True,
         cwd=tmp_path,
@@ -4652,8 +4653,10 @@ def test_edit_requires_controlling_terminal(tmp_path: Path) -> None:
     )
     assert completed.returncode == 2
     result = json.loads(completed.stdout)
-    assert result["error"]["code"] == "invalid_arguments"
-    assert "/dev/tty" in result["error"]["message"]
+    assert result["error"] == {
+        "code": "invalid_arguments",
+        "message": f"{flag}: editing needs a terminal; no controlling terminal is available",
+    }
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex", "gemini", "qwen", "copilot"])
@@ -4854,9 +4857,12 @@ def test_extra_directories_fail_before_prompt_files_stdin_or_editor(
         == 2
     )
     message = json.loads(capsys.readouterr().out)["error"]["message"]
-    assert (
-        "extra directories" in message if failure == "unsupported" else "not a directory" in message
-    )
+    expected = {
+        "missing": f"--add-dir: does not exist: {directory}",
+        "file": f"--add-dir: not a directory: {directory}",
+        "unsupported": "extra directories",
+    }[failure]
+    assert expected in message
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex", "gemini", "qwen", "copilot"])
@@ -4893,7 +4899,7 @@ def test_directory_config_management_does_not_stat_auxiliary_paths(
     assert main(["extra", "--config", str(path), "--json"]) == 2
     error = json.loads(capsys.readouterr().out)["error"]
     assert error["code"] == "invalid_config"
-    assert f"{path}: profiles.extra.add_dirs: not a directory" in error["message"]
+    assert f"{path}: profiles.extra.add_dirs: does not exist" in error["message"]
 
 
 @pytest.mark.usefixtures("installed_agents")
@@ -5203,7 +5209,9 @@ def test_parameter_prompt_is_rendered_before_the_editor(
     context.write_text("background")
     drafts: list[bytes] = []
 
-    def fake_editor(draft: bytes, invocation_cwd: Path, environ: object, limit: object) -> bytes:
+    def fake_editor(
+        draft: bytes, invocation_cwd: Path, environ: object, limit: object, flag: str
+    ) -> bytes:
         drafts.append(draft)
         return draft + b"!"
 
@@ -5588,7 +5596,10 @@ def test_step_entry_reports_unusable_stdin_as_json(
     assert cli_module._step_entry() == 2
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "error"
-    assert result["error"]["code"] == "invalid_arguments"
+    assert result["error"] == {
+        "code": "invalid_arguments",
+        "message": "cannot set up workflow step input: bad file descriptor",
+    }
 
 
 @pytest.mark.usefixtures("piped_step_spec")
@@ -5603,7 +5614,7 @@ def test_step_entry_reports_unreadable_spec_stream_as_json(
     assert cli_module._step_entry() == 2
     result = json.loads(capsys.readouterr().out)
     assert result["error"]["code"] == "invalid_arguments"
-    assert result["error"]["message"].startswith("cannot read workflow step spec:")
+    assert result["error"]["message"] == "cannot read workflow step spec: input/output error"
 
 
 def test_step_entry_end_to_end_with_non_ascii(tmp_path: Path) -> None:
@@ -5934,9 +5945,13 @@ def test_openclaw_gets_a_native_timeout_only_while_one_is_set(
     assert argv[argv.index("-") + 1 :] == expected
 
 
+@pytest.mark.parametrize(
+    ("name", "problem"), [("nonexist", "does not exist"), ("file", "not a directory")]
+)
 def test_cwd_error_names_the_flag_like_other_path_options(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, problem: str
 ) -> None:
-    missing = tmp_path / "nonexist"
-    assert main(["cc", "--cwd", str(missing), "--dry-run", "hi"]) == 2
-    assert capsys.readouterr().err == f"prat: --cwd: not a directory: {missing}\n"
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    target = tmp_path / name
+    assert main(["cc", "--cwd", str(target), "--dry-run", "hi"]) == 2
+    assert capsys.readouterr().err == f"prat: --cwd: {problem}: {target}\n"

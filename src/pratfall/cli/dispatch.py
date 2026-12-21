@@ -87,7 +87,7 @@ from pratfall.config import (
     used_names,
 )
 from pratfall.consumer import ByteConsumer, CapturingConsumer
-from pratfall.errors import PratError, did_you_mean
+from pratfall.errors import PratError, did_you_mean, plain_reason
 from pratfall.instructions import read_instructions
 from pratfall.limits import DEFAULT_MAX_PROMPT, workflow_spec_bytes
 from pratfall.models import (
@@ -1027,7 +1027,9 @@ def _prepare_run(
     resolved = _prepare_run_paths(resolved, origins, labels)
     cwd = _run_cwd(parsed.cwd, invocation_cwd)
     template, bound = _bind_run_input(config, parsed)
-    _check_stdin_context(parsed, bound.source, absent=template is not None or parsed.edit)
+    _check_stdin_context(
+        parsed, bound.source, absent=template is not None or parsed.edit is not None
+    )
     adapter = _run_adapter(resolved, cwd, labels, origins, env)
     resolved = _prepare_run_schema(adapter, resolved, origins, resources)
     resolved = _prepare_run_instructions(resolved, origins)
@@ -1167,8 +1169,8 @@ def _run_prompt(
         prepared.bound.source,
         invocation_cwd,
         None if stdin_context else sys.stdin,
-        allow_absent=template is not None or parsed.edit,
-        allow_blank=parsed.edit,
+        allow_absent=template is not None or parsed.edit is not None,
+        allow_blank=parsed.edit is not None,
         limit=limit,
     )
     if template is not None:
@@ -1176,12 +1178,14 @@ def _run_prompt(
             template,
             prompt,
             parameters=prepared.bound.parameters,
-            allow_blank=parsed.edit,
+            allow_blank=parsed.edit is not None,
             limit=limit,
         )
     prompt = prepend_contexts(parsed.contexts, prompt, invocation_cwd, sys.stdin, limit=limit)
     _check_executable(prepared.resolved.command[0], prepared.cwd, agent_environ)
-    return edit_prompt(prompt, invocation_cwd, environ, limit) if parsed.edit else prompt
+    if parsed.edit is None:
+        return prompt
+    return edit_prompt(prompt, invocation_cwd, environ, limit, parsed.edit)
 
 
 def _with_env(
@@ -1392,7 +1396,7 @@ def _read_step_spec(stdin: BinaryIO, limit: int) -> tuple[list[str], _StepRun, i
             chunk = stdin.read(min(65536, limit + 1 - size))
         except (OSError, ValueError) as error:
             raise PratError(
-                f"cannot read workflow step spec: {error}", code="invalid_arguments"
+                f"cannot read workflow step spec: {plain_reason(error)}", code="invalid_arguments"
             ) from error
         if not chunk:
             break

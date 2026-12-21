@@ -100,6 +100,24 @@ def test_schema_strict_input_guards(tmp_path: Path, data: bytes, message: str) -
     assert str(caught.value).startswith(ORIGIN.label)
 
 
+def test_schema_snapshot_failure_names_the_os_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "schema.json"
+    path.write_text("{}")
+
+    def full(**_options: object) -> None:
+        raise OSError(28, "No space left on device", str(tmp_path / "prat-schema-x"))
+
+    monkeypatch.setattr(schema_module, "TemporaryDirectory", full)
+    with pytest.raises(PratError) as caught, prepare_schema(str(path), ORIGIN, "file"):
+        pytest.fail("schema snapshot prepared")
+    assert (
+        str(caught.value)
+        == f"{ORIGIN.label}: cannot prepare schema snapshot: no space left on device"
+    )
+
+
 @pytest.mark.parametrize("kind", ["missing", "directory", "fifo"])
 def test_schema_requires_selected_regular_file(tmp_path: Path, kind: str) -> None:
     path = tmp_path / kind

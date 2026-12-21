@@ -234,6 +234,7 @@ def test_invalid_attachment_fails_before_input(
     elif case == "unreadable":
         path.write_bytes(b"image")
         path.chmod(0)
+        expected = f"cannot read attachment {str(path)!r}: permission denied"
     elif case == "multiple":
         agent = "hermes"
         extras = ["--attachment=second-missing"]
@@ -393,7 +394,9 @@ def test_attachment_editor_task_and_later_native_file_read(
     )
     drafts: list[bytes] = []
 
-    def edit(draft: bytes, _cwd: Path, _environ: Mapping[str, str], _limit: object) -> bytes:
+    def edit(
+        draft: bytes, _cwd: Path, _environ: Mapping[str, str], _limit: object, _flag: str
+    ) -> bytes:
         drafts.append(draft)
         image.write_bytes(b"\xff\x00after")
         return b"edited task"

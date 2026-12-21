@@ -87,9 +87,9 @@ def test_a_malformed_child_result_is_an_internal_error(stdout: bytes, problem: s
             "executable 'launcher' cannot be executed",
         ),
         (
-            OSError(errno.EIO, "io"),
+            OSError(errno.EIO, "Input/output error"),
             "process_io_error",
-            "cannot start workflow step 'launcher': [Errno 5] io",
+            "cannot start workflow step 'launcher': input/output error",
         ),
         *(
             (

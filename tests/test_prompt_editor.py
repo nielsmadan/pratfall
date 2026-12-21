@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import json
 import os
@@ -323,7 +324,32 @@ def test_editor_launch_failure_restores_terminal(tmp_path: Path) -> None:
     with editor_session(tmp_path, "", environment={"VISUAL": "/nonexistent/editor"}) as session:
         report, _, _ = session.finish()
     assert report["code"] == 2
-    assert "cannot edit prompt" in report["error"]
+    assert report["error"] == "cannot edit prompt: /nonexistent/editor: no such file or directory"
+
+
+@pytest.mark.parametrize(
+    ("number", "message"),
+    [
+        (errno.ENXIO, "--edit: editing needs a terminal; no controlling terminal is available"),
+        (errno.ENODEV, "--edit: editing needs a terminal; no controlling terminal is available"),
+        (errno.ENOENT, "--edit: editing needs a terminal; no controlling terminal is available"),
+        (errno.EACCES, "cannot edit prompt: permission denied"),
+    ],
+)
+def test_terminal_open_failure_names_the_missing_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int, message: str
+) -> None:
+    real_open = os.open
+
+    def no_terminal(path: str, flags: int, *rest: int, **options: Any) -> int:
+        if path == "/dev/tty":
+            raise OSError(number, os.strerror(number), path)
+        return real_open(path, flags, *rest, **options)
+
+    monkeypatch.setattr(os, "open", no_terminal)
+    with pytest.raises(PratError) as caught:
+        prompt_editor.edit_prompt(b"draft", tmp_path, {"VISUAL": "vi"}, flag="--edit")
+    assert (str(caught.value), caught.value.code) == (message, "invalid_arguments")
 
 
 @pytest.mark.parametrize("chosen", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])

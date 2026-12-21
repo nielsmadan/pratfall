@@ -11,7 +11,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import ClassVar, Literal, NamedTuple, Protocol, TextIO
 
-from pratfall.errors import PratError
+from pratfall.errors import PratError, plain_reason
 from pratfall.limits import DEFAULT_MAX_PARALLEL, WORKFLOW_EACH_ITEMS
 from pratfall.models import (
     Activity,
@@ -320,7 +320,9 @@ def _config_warnings(config: Config, diagnostics: _Diagnostics) -> None:
     except (AttributeError, OSError, ValueError) as error:
         diagnostics.close()
         _silence_broken_stream("stderr")
-        raise PratError(f"cannot write config warnings: {error}", code="output_io_error") from error
+        raise PratError(
+            f"cannot write config warnings: {plain_reason(error)}", code="output_io_error"
+        ) from error
 
 
 def _guard[T](action: Callable[[], T], recover: Callable[[Exception], T]) -> T:
@@ -367,7 +369,9 @@ def _status_lines(*, progress: bool) -> bool:
 
 
 def _presentation_error(error: Exception) -> ResultError:
-    return ResultError("output_io_error", f"cannot write diagnostics to stderr: {error}")
+    return ResultError(
+        "output_io_error", f"cannot write diagnostics to stderr: {plain_reason(error)}"
+    )
 
 
 @dataclass

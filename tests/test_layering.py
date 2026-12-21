@@ -69,7 +69,7 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
             "prompt_templates",
         }
     ),
-    "runner": frozenset({"codes", "consumer", "interruption", "limits", "models"}),
+    "runner": frozenset({"codes", "consumer", "errors", "interruption", "limits", "models"}),
     "workflow_supervisor": frozenset(
         {
             "codes",

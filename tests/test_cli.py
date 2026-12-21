@@ -316,6 +316,34 @@ def test_config_init_local_creates_a_starter_pratfile_and_names_the_trust_comman
     assert not (tmp_path / "config-home/pratfall/config.toml").exists()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads files without read permission")
+@pytest.mark.parametrize("scope", ["global", "local"])
+def test_unreadable_config_names_the_os_reason_in_plain_words(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], scope: str
+) -> None:
+    path = (
+        init_config(cwd=Path.cwd(), env=os.environ) if scope == "global" else tmp_path / ".pratfile"
+    )
+    path.write_text("version = 1\n", encoding="utf-8")
+    path.chmod(0)
+    try:
+        assert main(["cc", "hi", "--dry-run"]) == 2
+    finally:
+        path.chmod(0o600)
+    assert capsys.readouterr().err == f"prat: {path}: cannot read config: permission denied\n"
+
+
+@pytest.mark.parametrize(
+    ("target", "problem"), [("missing", "does not exist"), ("file", "not a directory")]
+)
+def test_trust_tells_a_missing_path_from_a_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str, problem: str
+) -> None:
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    assert main(["trust", target]) == 2
+    assert capsys.readouterr().err == f"prat: {tmp_path / target}: {problem}\n"
+
+
 @pytest.mark.usefixtures("real_trust")
 def test_config_init_local_in_a_trusted_folder_prints_only_the_created_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch

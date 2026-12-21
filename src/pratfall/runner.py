@@ -22,6 +22,7 @@ from pratfall.codes import (
     interrupted_by,
 )
 from pratfall.consumer import ByteConsumer, ConsumerFailure
+from pratfall.errors import plain_reason
 from pratfall.interruption import (
     RUN_SIGNALS,
     Handler,
@@ -169,8 +170,8 @@ def run(
 
 def _io_failure(error: OSError, *, spawned: bool) -> str:
     if spawned:
-        return f"cannot supervise the agent process: {error}"
-    return f"cannot write agent input to a temporary file: {error}"
+        return f"cannot supervise the agent process: {plain_reason(error)}"
+    return f"cannot write agent input to a temporary file: {plain_reason(error)}"
 
 
 def _collect(
@@ -318,7 +319,7 @@ def _read_ready(
     except BlockingIOError:
         return None
     except OSError as error:
-        return ResultError("output_io_error", f"cannot read agent {name}: {error}")
+        return ResultError("output_io_error", f"cannot read agent {name}: {plain_reason(error)}")
     if not chunk:
         selector.unregister(key.fileobj)
         cast(BinaryIO, key.fileobj).close()
@@ -392,7 +393,7 @@ def _terminate_after_failure(
     except OSError as failure:
         with suppress(OSError):
             os.killpg(process.pid, signal.SIGKILL)
-        return str(failure)
+        return plain_reason(failure)
     return None
 
 
@@ -422,7 +423,7 @@ def cleanup_process_group(process_group: int, limits: RunLimits = DEFAULT_LIMITS
             if _process_group_exists(process_group):
                 return "could not verify owned process-group cleanup before the deadline"
     except OSError as error:
-        return str(error)
+        return plain_reason(error)
     return None
 
 
@@ -454,19 +455,19 @@ def _spawn_failure(
 ) -> ProcessResult:
     executable = invocation.argv[0]
     if error.filename is not None and os.fsdecode(error.filename) == os.fsdecode(cwd):
-        message = f"cannot enter working directory {str(cwd)!r}: {error.strerror}"
+        message = f"cannot enter working directory {str(cwd)!r}: {plain_reason(error)}"
         return _startup_failure(started, PROCESS_IO_ERROR, message)
     if error.errno in {errno.ENOENT, errno.EACCES, errno.ENOEXEC}:
         environ = {**os.environ, **dict(invocation.env)}
         problem = executable_problem(executable, cwd, environ)
         if problem is not None:
             return _startup_failure(started, problem.code, problem.message)
-        message = f"cannot start executable {executable!r}: {error.strerror}"
+        message = f"cannot start executable {executable!r}: {plain_reason(error)}"
         return _startup_failure(started, PROCESS_IO_ERROR, message)
     if error.errno == errno.E2BIG:
         message = f"the command line for {executable!r} is too long for the system (E2BIG)"
         return _startup_failure(started, PROCESS_IO_ERROR, message)
-    message = f"cannot start executable {executable!r}: {error}"
+    message = f"cannot start executable {executable!r}: {plain_reason(error)}"
     return _startup_failure(started, PROCESS_IO_ERROR, message)
 
 
@@ -519,4 +520,4 @@ def _finish_consumer(
 
 
 def _presentation_error(error: OSError) -> ResultError:
-    return ResultError("output_io_error", f"cannot write progress to stderr: {error}")
+    return ResultError("output_io_error", f"cannot write progress to stderr: {plain_reason(error)}")

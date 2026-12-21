@@ -71,7 +71,7 @@ def test_file_read_errors_lead_with_the_flag(tmp_path: Path) -> None:
     with pytest.raises(PratError) as missing:
         acquire_prompt(PromptSource("file", "nope.md", "-f"), tmp_path, None)
     assert str(missing.value) == (
-        f"-f: cannot open prompt file {tmp_path / 'nope.md'}: No such file or directory"
+        f"-f: cannot open prompt file {tmp_path / 'nope.md'}: no such file or directory"
     )
     with pytest.raises(PratError) as directory:
         prompt_input.prepend_contexts((".",), b"task", tmp_path)
@@ -270,7 +270,7 @@ def test_stdin_descriptor_read_error_is_an_input_error(
     with os.fdopen(read_end, "rb") as stdin, pytest.raises(PratError) as caught:
         acquire_prompt(None, tmp_path, stdin)
     assert (str(caught.value), caught.value.code) == (
-        "cannot read standard input: Input/output error",
+        "cannot read standard input: input/output error",
         "invalid_arguments",
     )
 

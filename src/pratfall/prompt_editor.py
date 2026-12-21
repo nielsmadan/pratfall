@@ -1,3 +1,4 @@
+import errno
 import os
 import shlex
 import signal
@@ -11,7 +12,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from pratfall.errors import PratError
+from pratfall.errors import PratError, plain_reason
 from pratfall.interruption import RUN_SIGNALS, InterruptionState, handler_for, handling
 from pratfall.limits import FINAL_DRAIN_GRACE, TERMINATE_GRACE
 from pratfall.prompt_input import MAX_PROMPT, InputInterrupted, PromptLimit, read_edited_prompt
@@ -20,15 +21,20 @@ _EDITOR_LAUNCH = """
 import os, signal, sys
 errors = int(sys.argv[1])
 os.set_inheritable(errors, False)
+name = ''
 try:
     previous = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
     os.tcsetpgrp(0, os.getpgrp())
     signal.signal(signal.SIGTTOU, previous)
+    name = sys.argv[2] + ': '
     os.execvp(sys.argv[2], sys.argv[2:])
 except OSError as error:
-    os.write(errors, str(error).encode('utf-8', errors='replace')[:4096])
+    reason = error.strerror or str(error)
+    detail = name + reason[:1].lower() + reason[1:]
+    os.write(errors, detail.encode('utf-8', errors='replace')[:4096])
     sys.exit(127 if isinstance(error, FileNotFoundError) else 126)
 """
+_NO_TERMINAL = {errno.ENXIO, errno.ENODEV, errno.ENOENT}
 
 
 def edit_prompt(
@@ -36,6 +42,7 @@ def edit_prompt(
     invocation_cwd: Path,
     environ: Mapping[str, str],
     limit: PromptLimit = MAX_PROMPT,
+    flag: str = "-e",
 ) -> bytes:
     state = InterruptionState()
     with handling(handler_for(state), RUN_SIGNALS):
@@ -45,10 +52,12 @@ def edit_prompt(
                 with tempfile.NamedTemporaryFile(dir=directory, suffix=".md", delete=False) as file:
                     file.write(draft)
                     path = Path(file.name)
-                _edit([*command, str(path)], invocation_cwd, state)
+                _edit([*command, str(path)], invocation_cwd, state, flag)
                 return read_edited_prompt(path, state, limit)
         except (OSError, ValueError, termios.error) as error:
-            raise PratError(f"cannot edit prompt: {error}", code="invalid_arguments") from error
+            raise PratError(
+                f"cannot edit prompt: {plain_reason(error)}", code="invalid_arguments"
+            ) from error
         finally:
             if state.received is not None:
                 raise InputInterrupted(state.received)
@@ -74,8 +83,8 @@ def _terminal_ownership_change() -> Iterator[None]:
         signal.signal(signal.SIGTTOU, previous)
 
 
-def _edit(command: list[str], invocation_cwd: Path, state: InterruptionState) -> None:
-    descriptor = os.open("/dev/tty", os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
+def _edit(command: list[str], invocation_cwd: Path, state: InterruptionState, flag: str) -> None:
+    descriptor = _open_terminal(flag)
     try:
         foreground = os.tcgetpgrp(descriptor)
         attributes = termios.tcgetattr(descriptor)
@@ -92,6 +101,18 @@ def _edit(command: list[str], invocation_cwd: Path, state: InterruptionState) ->
                         termios.tcsetattr(descriptor, termios.TCSANOW, attributes)
     finally:
         os.close(descriptor)
+
+
+def _open_terminal(flag: str) -> int:
+    try:
+        return os.open("/dev/tty", os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
+    except OSError as error:
+        if error.errno not in _NO_TERMINAL:
+            raise
+        raise PratError(
+            f"{flag}: editing needs a terminal; no controlling terminal is available",
+            code="invalid_arguments",
+        ) from error
 
 
 class _Terminal(NamedTuple):

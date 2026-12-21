@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import BinaryIO, Literal, TextIO, cast
 
 from pratfall.codes import interrupted_by
-from pratfall.errors import PratError
+from pratfall.errors import PratError, plain_reason
 from pratfall.interruption import RUN_SIGNALS, InterruptionState, handler_for, handling
 from pratfall.limits import ARGUMENT_PROMPT_LIMIT, DEFAULT_MAX_PROMPT, LINUX_ARGUMENT_BYTES
 
@@ -235,7 +235,7 @@ def _read_file(
         descriptor = os.open(path, flags)
     except OSError as error:
         raise PratError(
-            f"{lead}cannot open {label} {path}: {error.strerror or error}",
+            f"{lead}cannot open {label} {path}: {plain_reason(error)}",
             code="invalid_arguments",
         ) from error
     try:
@@ -243,7 +243,7 @@ def _read_file(
             info = os.fstat(descriptor)
         except OSError as error:
             raise PratError(
-                f"{lead}cannot inspect {label} {path}: {error.strerror or error}",
+                f"{lead}cannot inspect {label} {path}: {plain_reason(error)}",
                 code="invalid_arguments",
             ) from error
         if not stat.S_ISREG(info.st_mode):
@@ -290,7 +290,7 @@ def _read_stream(
         value = stream.read(limit + 1)
     except (OSError, ValueError) as error:
         raise PratError(
-            f"cannot read standard input{advice}: {error}", code="invalid_arguments"
+            f"cannot read standard input{advice}: {plain_reason(error)}", code="invalid_arguments"
         ) from error
     _raise_if_interrupted(state)
     if isinstance(value, str):
@@ -316,7 +316,7 @@ def _read_descriptor(
                 readable, _, _ = select.select([descriptor], [], [], 0.05)
             except (OSError, ValueError) as error:
                 raise PratError(
-                    f"cannot read {label}: {error}", code="invalid_arguments"
+                    f"cannot read {label}: {plain_reason(error)}", code="invalid_arguments"
                 ) from error
             if not readable:
                 continue
@@ -328,7 +328,7 @@ def _read_descriptor(
             if error.errno == errno.EINTR:
                 continue
             raise PratError(
-                f"cannot read {label}: {error.strerror or error}", code="invalid_arguments"
+                f"cannot read {label}: {plain_reason(error)}", code="invalid_arguments"
             ) from error
         if not chunk:
             break

@@ -29,3 +29,9 @@ def _transposed(value: str, candidate: str) -> bool:
         value[:index] + value[index + 1] + value[index] + value[index + 2 :] == candidate
         for index in range(len(value) - 1)
     )
+
+
+def plain_reason(error: Exception) -> str:
+    if isinstance(error, OSError) and error.strerror:
+        return error.strerror[:1].lower() + error.strerror[1:]
+    return str(error)

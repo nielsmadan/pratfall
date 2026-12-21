@@ -112,6 +112,18 @@ message, in the closing line and in `error.message`: stdout is empty and `output
 the text used to be printed as the answer as well. A partial answer from a failed run, such as a
 timeout or an interrupted run, still goes to stdout.
 
+An operating-system error now reads in plain words, without Python's errno text or a second copy of
+the path: an unreadable config reads `PATH: cannot read config: permission denied` instead of `PATH:
+cannot read config: [Errno 13] Permission denied: 'PATH'`. Attachments, `--add-dir`, `--schema`, the
+trust store, `prat config init`, the editor and agent start-up read the same way. Messages that
+already gave the bare reason now lowercase it, such as `-f: cannot open prompt file PATH: permission
+denied` and `cannot start executable 'x': no such file or directory`. `-e` or `--edit` without a
+controlling terminal reads `-e: editing needs a terminal; no controlling terminal is available`,
+naming the flag as typed, instead of `cannot edit prompt: [Errno 6] Device not configured:
+'/dev/tty'`. `--cwd`, `--add-dir` and `prat trust` report a path that does not exist as `--cwd: does
+not exist: PATH` (`PATH: does not exist` for `prat trust`) instead of `not a directory`, which now
+means a path that exists but is not a directory. Exit codes and `error.code` are unchanged.
+
 ## Upgrading to 1.4.0
 
 `prat config path` now lists every config file in effect as `global  PATH` and `local   PATH`

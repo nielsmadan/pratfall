@@ -89,7 +89,7 @@ def test_cleanup_preserves_signal_permission_failure(
 
     monkeypatch.setattr(os, "killpg", killpg)
     limits = RunLimits(terminate_grace=0)
-    assert runner_module.cleanup_process_group(123, limits) == "[Errno 1] Operation not permitted"
+    assert runner_module.cleanup_process_group(123, limits) == "operation not permitted"
     assert signals == (
         [signal.SIGTERM] if denied == signal.SIGTERM else [signal.SIGTERM, 0, signal.SIGKILL]
     )
@@ -100,8 +100,8 @@ def test_cleanup_preserves_signal_permission_failure(
     [
         (None, False, None),
         (None, True, "could not verify owned process-group cleanup before the deadline"),
-        (signal.SIGTERM, False, "[Errno 1] Operation not permitted"),
-        (signal.SIGKILL, False, "[Errno 1] Operation not permitted"),
+        (signal.SIGTERM, False, "operation not permitted"),
+        (signal.SIGKILL, False, "operation not permitted"),
     ],
 )
 def test_timeout_verifies_cleanup_after_parent_exits_and_pipes_close(
@@ -281,7 +281,7 @@ def test_a_runnable_file_that_cannot_start_reports_the_os_reason(tmp_path: Path)
     wrapper.chmod(0o755)
     result = run(Invocation((str(wrapper),), b""), tmp_path, 1)
     assert result.error == ResultError(
-        "process_io_error", f"cannot start executable {str(wrapper)!r}: No such file or directory"
+        "process_io_error", f"cannot start executable {str(wrapper)!r}: no such file or directory"
     )
 
 
@@ -293,7 +293,7 @@ def test_a_runnable_file_without_a_shebang_reports_the_exec_format_error(
     script.chmod(0o755)
     result = run(Invocation((str(script),), b""), tmp_path, 1)
     assert result.error == ResultError(
-        "process_io_error", f"cannot start executable {str(script)!r}: Exec format error"
+        "process_io_error", f"cannot start executable {str(script)!r}: exec format error"
     )
 
 
@@ -321,7 +321,7 @@ def test_an_unsearchable_working_directory_is_named_instead_of_the_executable(
     finally:
         closed.chmod(0o755)
     assert result.error == ResultError(
-        "process_io_error", f"cannot enter working directory {str(closed)!r}: Permission denied"
+        "process_io_error", f"cannot enter working directory {str(closed)!r}: permission denied"
     )
 
 
@@ -336,7 +336,7 @@ def test_a_full_disk_while_writing_the_input_names_the_temporary_file(
     result = run(python("print('never')"), tmp_path, 1)
     assert result.error == ResultError(
         "process_io_error",
-        "cannot write agent input to a temporary file: [Errno 28] No space left on device",
+        "cannot write agent input to a temporary file: no space left on device",
     )
 
 
@@ -349,7 +349,7 @@ def test_an_io_failure_after_the_spawn_names_the_supervision(
     monkeypatch.setattr(selectors, "DefaultSelector", exhausted)
     result = run(python("print('ok')"), tmp_path, 1)
     assert result.error == ResultError(
-        "process_io_error", "cannot supervise the agent process: [Errno 24] Too many open files"
+        "process_io_error", "cannot supervise the agent process: too many open files"
     )
 
 

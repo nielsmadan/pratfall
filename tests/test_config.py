@@ -313,9 +313,7 @@ def test_unreadable_config_reports_the_os_error(tmp_path: Path) -> None:
             load_config(path, cwd=Path.cwd(), env=os.environ)
     finally:
         path.chmod(0o600)
-    assert str(caught.value) == (
-        f"{path}: cannot read config: [Errno 13] Permission denied: '{path}'"
-    )
+    assert str(caught.value) == f"{path}: cannot read config: permission denied"
 
 
 LOCAL_COMMAND = 'version=1\n[agents.claude]\ncommand=["./tools/claude"]\n'
@@ -450,11 +448,11 @@ def test_revoke_directory_accepts_a_deleted_directory(tmp_path: Path) -> None:
 
 def test_trusting_requires_an_existing_directory(tmp_path: Path) -> None:
     (tmp_path / "file").write_text("", encoding="utf-8")
-    for target in ("missing", "file"):
+    for target, problem in (("missing", "does not exist"), ("file", "not a directory")):
         with pytest.raises(PratError) as caught:
             trust_directory(target, cwd=tmp_path, env=os.environ)
         assert (str(caught.value), caught.value.code) == (
-            f"{tmp_path / target}: not a directory",
+            f"{tmp_path / target}: {problem}",
             "invalid_arguments",
         )
 
@@ -1217,8 +1215,9 @@ def test_file_read_errors_have_config_context(tmp_path: Path) -> None:
 
 def test_init_reports_parent_creation_failure(tmp_path: Path) -> None:
     file = write_config(tmp_path, "existing file")
-    with pytest.raises(PratError, match="cannot create config"):
+    with pytest.raises(PratError) as caught:
         init_config(file / "config.toml", cwd=Path.cwd(), env=os.environ)
+    assert str(caught.value) == f"{file / 'config.toml'}: cannot create config: not a directory"
 
 
 @pytest.mark.parametrize(

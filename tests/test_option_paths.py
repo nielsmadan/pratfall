@@ -1,3 +1,4 @@
+import errno
 import os
 from pathlib import Path
 
@@ -27,13 +28,16 @@ def test_unknown_user_path_reports_its_origin(tmp_path: Path) -> None:
 def test_directory_inspection_errors_keep_origin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail(_path: Path) -> bool:
-        raise OSError("unavailable")
+    def fail(path: Path) -> bool:
+        raise OSError(errno.EIO, "Input/output error", str(path))
 
     monkeypatch.setattr(Path, "is_dir", fail)
-    with pytest.raises(PratError, match="command line: cannot inspect directory") as caught:
+    with pytest.raises(PratError) as caught:
         prepare_directories((str(tmp_path),), OptionOrigin("command line", "invalid_arguments"))
-    assert caught.value.code == "invalid_arguments"
+    assert (str(caught.value), caught.value.code) == (
+        f"command line: cannot inspect directory {str(tmp_path)!r}: input/output error",
+        "invalid_arguments",
+    )
 
 
 def test_attachment_validation_reads_one_byte_and_returns_native_path(

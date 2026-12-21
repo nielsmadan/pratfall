@@ -3,7 +3,7 @@ import stat
 from collections.abc import Mapping
 from pathlib import Path
 
-from pratfall.errors import PratError
+from pratfall.errors import PratError, plain_reason
 from pratfall.models import OptionOrigin
 
 
@@ -40,12 +40,11 @@ def prepare_directories(paths: tuple[str, ...], origin: OptionOrigin) -> tuple[s
             path = Path(value).resolve(strict=True)
             is_directory = path.is_dir()
         except FileNotFoundError as error:
-            raise PratError(
-                f"{origin.label}: not a directory: {value}", code=origin.code
-            ) from error
+            raise PratError(f"{origin.label}: does not exist: {value}", code=origin.code) from error
         except (OSError, RuntimeError, ValueError) as error:
             raise PratError(
-                f"{origin.label}: cannot inspect directory {value!r}: {error}", code=origin.code
+                f"{origin.label}: cannot inspect directory {value!r}: {plain_reason(error)}",
+                code=origin.code,
             ) from error
         if not is_directory:
             raise PratError(f"{origin.label}: not a directory: {value}", code=origin.code)
@@ -73,7 +72,8 @@ def prepare_attachments(paths: tuple[str, ...], origin: OptionOrigin) -> tuple[s
                 os.close(descriptor)
         except (OSError, RuntimeError, ValueError) as error:
             raise PratError(
-                f"{origin.label}: cannot read attachment {value!r}: {error}", code=origin.code
+                f"{origin.label}: cannot read attachment {value!r}: {plain_reason(error)}",
+                code=origin.code,
             ) from error
         prepared.append(str(path))
     return tuple(prepared)

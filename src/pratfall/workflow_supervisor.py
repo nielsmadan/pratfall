@@ -30,7 +30,7 @@ from pratfall.codes import (
     TIMEOUT,
     interrupted_by,
 )
-from pratfall.errors import PratError
+from pratfall.errors import PratError, plain_reason
 from pratfall.interruption import Handler, handling
 from pratfall.limits import (
     STDERR_BYTES,
@@ -382,7 +382,7 @@ def _spawn_failure(error: OSError, executable: str, open_files: int) -> StepResu
             "with ulimit -n"
         )
         return synthesized_result("error", PROCESS_IO_ERROR, message)
-    message = f"cannot start workflow step {executable!r}: {error}"
+    message = f"cannot start workflow step {executable!r}: {plain_reason(error)}"
     return synthesized_result("error", PROCESS_IO_ERROR, message)
 
 

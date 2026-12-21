@@ -5,7 +5,7 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from pratfall.errors import PratError
+from pratfall.errors import PratError, plain_reason
 from pratfall.limits import TRUST_STORE_BYTES
 from pratfall.option_paths import expand_home, home_directory
 from pratfall.prompt_input import read_bounded_file
@@ -101,7 +101,7 @@ def _write_store(store: Path, value: dict[str, object]) -> None:
             dir=store.parent, prefix=".trusted-", suffix=".json"
         )
     except OSError as error:
-        raise PratError(f"{store}: cannot create trust store: {error}") from error
+        raise PratError(f"{store}: cannot create trust store: {plain_reason(error)}") from error
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump(value, stream, ensure_ascii=False, indent=2)
@@ -109,4 +109,4 @@ def _write_store(store: Path, value: dict[str, object]) -> None:
         os.replace(temporary, store)
     except OSError as error:
         Path(temporary).unlink(missing_ok=True)
-        raise PratError(f"{store}: cannot write trust store: {error}") from error
+        raise PratError(f"{store}: cannot write trust store: {plain_reason(error)}") from error

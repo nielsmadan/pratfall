@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from pratfall.catalog import AGENTS
-from pratfall.errors import did_you_mean
+from pratfall.errors import did_you_mean, plain_reason
 
 
 @pytest.mark.parametrize(
@@ -80,3 +80,18 @@ def test_message_literals_start_lowercase_without_a_trailing_period() -> None:
     literals = _message_literals()
     assert len(literals) > 300
     assert [item for item in literals if _breaks_style(item[2])] == []
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (PermissionError(13, "Permission denied", "/x/config.toml"), "permission denied"),
+        (OSError(66, "Bad CPU type in executable"), "bad CPU type in executable"),
+        (OSError("agent process could not be reaped"), "agent process could not be reaped"),
+        (ValueError("I/O operation on closed file"), "I/O operation on closed file"),
+    ],
+)
+def test_plain_reason_keeps_the_os_reason_without_errno_or_path(
+    error: Exception, expected: str
+) -> None:
+    assert plain_reason(error) == expected

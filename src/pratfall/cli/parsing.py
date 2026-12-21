@@ -368,7 +368,7 @@ class RunArguments:
     template: str | None = None
     contexts: tuple[str, ...] = ()
     extract: str | None = None
-    edit: bool = False
+    edit: str | None = None
     words: tuple[str, ...] = ()
     parameters: tuple[str, ...] = ()
 
@@ -774,7 +774,7 @@ def _parse_run(arguments: list[str]) -> RunArguments:
         template=_text_option(values.get("template"), "--template"),
         contexts=tuple(contexts),
         extract=_typed_flag(scan, "-x", "--extract"),
-        edit=edit is not None,
+        edit=edit,
         words=tuple(words),
         parameters=tuple(repeated["parameters"]),
     )
@@ -949,7 +949,8 @@ def _run_cwd(value: str | None, invocation_cwd: Path) -> Path:
         return invocation_cwd
     path = Path(os.path.abspath(invocation_cwd / value))
     if not path.is_dir():
-        raise PratError(f"--cwd: not a directory: {path}", code="invalid_arguments")
+        problem = "not a directory" if path.exists() else "does not exist"
+        raise PratError(f"--cwd: {problem}: {path}", code="invalid_arguments")
     return path
 
 

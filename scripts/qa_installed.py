@@ -1759,6 +1759,10 @@ def _assert_result(
     return result
 
 
+def _plain(reason: str) -> str:
+    return reason[:1].lower() + reason[1:]
+
+
 def _assert_input_failure(
     completed: subprocess.CompletedProcess[bytes], expected_message: str
 ) -> dict[str, object]:
@@ -2861,7 +2865,7 @@ def _exercise_e03(context: _EnhancementContext) -> _ScenarioObservation:
         ),
         "missing_file": (
             ["cx", "--file", str(missing), "--json"],
-            f"--file: cannot open prompt file {missing}: {os.strerror(errno.ENOENT)}",
+            f"--file: cannot open prompt file {missing}: {_plain(os.strerror(errno.ENOENT))}",
         ),
         "invalid_utf8": (
             ["cx", "--file", str(invalid_utf8), "--json"],

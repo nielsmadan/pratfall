@@ -21,7 +21,7 @@ from pratfall.catalog import (
     removed_command,
     shadowed_by,
 )
-from pratfall.errors import PratError, did_you_mean
+from pratfall.errors import PratError, did_you_mean, plain_reason
 from pratfall.instructions import validate_instructions
 from pratfall.limits import (
     CONFIG_BYTES,
@@ -1042,14 +1042,14 @@ def _read_config(path: Path, *, required: bool) -> bytes | None:
             return None
         raise PratError(f"{path}: config file does not exist") from error
     except OSError as error:
-        raise PratError(f"{path}: cannot read config: {error}") from error
+        raise PratError(f"{path}: cannot read config: {plain_reason(error)}") from error
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             raise PratError(f"{path}: cannot read config: not a regular file")
         with os.fdopen(descriptor, "rb", closefd=False) as stream:
             contents = stream.read(CONFIG_BYTES + 1)
     except OSError as error:
-        raise PratError(f"{path}: cannot read config: {error}") from error
+        raise PratError(f"{path}: cannot read config: {plain_reason(error)}") from error
     finally:
         os.close(descriptor)
     if len(contents) > CONFIG_BYTES:
@@ -1386,7 +1386,8 @@ def home_relation(directory: Path, env: Mapping[str, str]) -> Literal["is", "con
 def trust_directory(directory: str | Path, *, cwd: Path, env: Mapping[str, str]) -> Path:
     path = _trust_path(directory, cwd, env)
     if not path.is_dir():
-        raise PratError(f"{path}: not a directory", code="invalid_arguments")
+        missing = "not a directory" if path.exists() else "does not exist"
+        raise PratError(f"{path}: {missing}", code="invalid_arguments")
     real = Path(os.path.realpath(path))
     problem = _directory_problem(real)
     if problem is not None:
@@ -1530,7 +1531,7 @@ def _create_config(path: Path, exists_advice: str) -> Path:
         for directory in reversed(missing):
             directory.mkdir(mode=0o700)
     except OSError as error:
-        raise PratError(f"{path}: cannot create config directory: {error}") from error
+        raise PratError(f"{path}: cannot create config directory: {plain_reason(error)}") from error
     try:
         descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
@@ -1538,5 +1539,5 @@ def _create_config(path: Path, exists_advice: str) -> Path:
     except FileExistsError as error:
         raise PratError(f"{path}: already exists; {exists_advice}") from error
     except OSError as error:
-        raise PratError(f"{path}: cannot create config: {error}") from error
+        raise PratError(f"{path}: cannot create config: {plain_reason(error)}") from error
     return path
