@@ -42,7 +42,7 @@ def validate_flags(
         if argument.startswith("@"):
             _fail(agent, argument, "response files are not accepted")
         if argument == "--":
-            raise PratError("a second -- is not accepted", code="invalid_arguments")
+            raise PratError("'--' is not accepted", code="invalid_arguments")
         if not argument.startswith("-") or argument == "-":
             _fail_positional(agent, argument, previous, equals=not attached_short_values)
         token = _long_form(argument) if single_dash_long else argument

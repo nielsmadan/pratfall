@@ -12,7 +12,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from pratfall.errors import PratError, plain_reason
+from pratfall.errors import PratError, reason_with_path
 from pratfall.interruption import RUN_SIGNALS, InterruptionState, handler_for, handling
 from pratfall.limits import FINAL_DRAIN_GRACE, TERMINATE_GRACE
 from pratfall.prompt_input import MAX_PROMPT, InputInterrupted, PromptLimit, read_edited_prompt
@@ -56,7 +56,7 @@ def edit_prompt(
                 return read_edited_prompt(path, state, limit)
         except (OSError, ValueError, termios.error) as error:
             raise PratError(
-                f"cannot edit prompt: {plain_reason(error)}", code="invalid_arguments"
+                f"cannot edit prompt: {reason_with_path(error)}", code="invalid_arguments"
             ) from error
         finally:
             if state.received is not None:
@@ -68,7 +68,13 @@ def _editor_command(environ: Mapping[str, str]) -> list[str]:
         (value for name in ("VISUAL", "EDITOR") if (value := environ.get(name, "")).strip()),
         "vi",
     )
-    command = shlex.split(value)
+    try:
+        command = shlex.split(value)
+    except ValueError as error:
+        reason = str(error)
+        raise PratError(
+            f"cannot edit prompt: {reason[:1].lower()}{reason[1:]}", code="invalid_arguments"
+        ) from error
     if not command or not command[0] or any("\0" in part for part in command):
         raise PratError("editor command must contain a valid executable", code="invalid_arguments")
     return command

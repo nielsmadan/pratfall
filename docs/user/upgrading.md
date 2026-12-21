@@ -97,15 +97,17 @@ negative number after `--timeout`, `--max-turns` or `--max-budget-usd` now fails
 error, such as `--timeout '-1': expected a positive number, 0 or none`, instead of `--timeout
 requires a value; '-1' is not a value; write --timeout=-1 if it is`. A second `--` now reads
 `arguments after --: a second -- is not accepted` instead of naming `'--'` as a positional native
-argument. A workflow step with no prompt and no input reads `workflow 'NAME' cannot start: step
+argument, and a `--` in a profile's `native_args` reads `PATH: profiles.NAME.native_args: '--' is
+not accepted`. A workflow step with no prompt and no input reads `workflow 'NAME' cannot start: step
 'STEP' has no prompt and received no input`, without a colon after the step, in the stderr line and
 in the JSON `error.message`; `problems[].message` is unchanged. The exit code stays 2.
 
 Agent output that is not valid JSON now gives the decoder's reason in lowercase with its position:
 `invalid Claude Code JSON: expecting property name enclosed in double quotes (line 1, column 2)`,
 or for JSONL `invalid Codex JSONL on line 1: expecting value (column 1)`, where it used to read
-`invalid Claude Code JSON: Expecting property name enclosed in double quotes`. `error.code` is
-unchanged.
+`invalid Claude Code JSON: Expecting property name enclosed in double quotes`. A reason that ends
+in `at` drops it, with `starting`, before the position: `unterminated string (line 1, column 5)`
+instead of `Unterminated string starting at`. `error.code` is unchanged.
 
 When Claude Code marks its result as an error (`is_error: true`), its text is now only the error
 message, in the closing line and in `error.message`: stdout is empty and `output` is `""`, where
@@ -122,7 +124,14 @@ controlling terminal reads `-e: editing needs a terminal; no controlling termina
 naming the flag as typed, instead of `cannot edit prompt: [Errno 6] Device not configured:
 '/dev/tty'`. `--cwd`, `--add-dir` and `prat trust` report a path that does not exist as `--cwd: does
 not exist: PATH` (`PATH: does not exist` for `prat trust`) instead of `not a directory`, which now
-means a path that exists but is not a directory. Exit codes and `error.code` are unchanged.
+means a path that exists but is not a directory. `cannot edit prompt:`, `cannot prepare schema
+snapshot:` and `cannot write agent input to a temporary file:` name the path before the reason, as
+in `cannot edit prompt: /dev/tty: permission denied`. Exit codes and `error.code` are unchanged.
+
+A config or `.pratfile` that is not UTF-8 now reads `PATH: config is not valid UTF-8 (byte 0xff at
+offset N)` instead of `PATH: cannot read config: 'utf-8' codec can't decode byte 0xff in position
+N: invalid start byte`. An editor command with an unmatched quote in `VISUAL` or `EDITOR` reads
+`cannot edit prompt: no closing quotation` instead of `cannot edit prompt: No closing quotation`.
 
 ## Upgrading to 1.4.0
 

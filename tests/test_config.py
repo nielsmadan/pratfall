@@ -1209,8 +1209,9 @@ def test_file_read_errors_have_config_context(tmp_path: Path) -> None:
         load_config(tmp_path, cwd=Path.cwd(), env=os.environ)
     path = tmp_path / "invalid.toml"
     path.write_bytes(b"\xff")
-    with pytest.raises(PratError, match="cannot read config"):
+    with pytest.raises(PratError) as caught:
         load_config(path, cwd=Path.cwd(), env=os.environ)
+    assert str(caught.value) == f"{path}: config is not valid UTF-8 (byte 0xff at offset 0)"
 
 
 def test_init_reports_parent_creation_failure(tmp_path: Path) -> None:

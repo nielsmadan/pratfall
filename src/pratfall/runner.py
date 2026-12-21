@@ -22,7 +22,7 @@ from pratfall.codes import (
     interrupted_by,
 )
 from pratfall.consumer import ByteConsumer, ConsumerFailure
-from pratfall.errors import plain_reason
+from pratfall.errors import plain_reason, reason_with_path
 from pratfall.interruption import (
     RUN_SIGNALS,
     Handler,
@@ -171,7 +171,7 @@ def run(
 def _io_failure(error: OSError, *, spawned: bool) -> str:
     if spawned:
         return f"cannot supervise the agent process: {plain_reason(error)}"
-    return f"cannot write agent input to a temporary file: {plain_reason(error)}"
+    return f"cannot write agent input to a temporary file: {reason_with_path(error)}"
 
 
 def _collect(

@@ -1,7 +1,9 @@
 import json
 import os
+import re
 import signal
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -114,7 +116,8 @@ def test_schema_snapshot_failure_names_the_os_reason(
         pytest.fail("schema snapshot prepared")
     assert (
         str(caught.value)
-        == f"{ORIGIN.label}: cannot prepare schema snapshot: no space left on device"
+        == f"{ORIGIN.label}: cannot prepare schema snapshot: {tmp_path / 'prat-schema-x'}: "
+        "no space left on device"
     )
 
 
@@ -205,6 +208,47 @@ def test_schema_validation_precedes_prompt_and_editor(
     assert result["error"]["code"] == "invalid_arguments"
     assert message in result["error"]["message"]
     assert result["structured_output"] is None
+
+
+@pytest.mark.usefixtures("installed_agents")
+def test_a_schema_snapshot_that_cannot_be_written_names_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    schema = tmp_path / "schema.json"
+    schema.write_text("{}")
+    snapshot = tmp_path / "prat-schema-x"
+
+    def denied(**_options: object) -> None:
+        raise OSError(13, "Permission denied", str(snapshot))
+
+    monkeypatch.setattr(schema_module, "TemporaryDirectory", denied)
+    assert main(["cx", "--schema", str(schema), "task", "--dry-run", "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["message"] == (
+        f"--schema: cannot prepare schema snapshot: {snapshot}: permission denied"
+    )
+
+
+@pytest.mark.usefixtures("installed_agents")
+def test_a_schema_snapshot_file_that_cannot_be_created_names_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "source.json"
+    source.write_text("{}")
+    original = os.open
+
+    def denied(
+        path: str | Path, flags: int, mode: int = 0o777, *, dir_fd: int | None = None
+    ) -> int:
+        if str(path).endswith("schema.json"):
+            raise OSError(13, "Permission denied", str(path))
+        return original(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(os, "open", denied)
+    assert main(["cx", "--schema", str(source), "task", "--dry-run", "--json"]) == 2
+    message = json.loads(capsys.readouterr().out)["error"]["message"]
+    prefix = f"--schema: cannot prepare schema snapshot: {tmp_path}/prat-schema-"
+    assert re.fullmatch(re.escape(prefix) + r"\w+/schema\.json: permission denied", message)
 
 
 @pytest.mark.usefixtures("installed_agents")

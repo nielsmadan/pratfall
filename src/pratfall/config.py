@@ -1065,8 +1065,11 @@ def _load_file(path: Path, *, required: bool, env: Mapping[str, str]) -> Config:
 def _parse_file(path: Path, raw: bytes, env: Mapping[str, str]) -> Config:
     try:
         contents = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-    except UnicodeError as error:
-        raise PratError(f"{path}: cannot read config: {error}") from error
+    except UnicodeDecodeError as error:
+        byte = error.object[error.start]
+        raise PratError(
+            f"{path}: config is not valid UTF-8 (byte 0x{byte:02x} at offset {error.start})"
+        ) from error
     try:
         table = tomllib.loads(contents)
     except (tomllib.TOMLDecodeError, ValueError) as error:

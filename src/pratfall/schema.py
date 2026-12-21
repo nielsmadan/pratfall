@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import Literal, cast
 
 from pratfall.consumer import ConsumerFailure, RejectedJson, Retention
-from pratfall.errors import PratError, plain_reason
+from pratfall.errors import PratError, reason_with_path
 from pratfall.limits import JSON_DEPTH, NUMERIC_BYTES, SCHEMA_BYTES
 from pratfall.models import JsonValue, OptionOrigin, PreparedSchema, ResultError
 from pratfall.prompt_input import read_bounded_file
@@ -116,7 +116,7 @@ def prepare_schema(
         temporary = TemporaryDirectory(prefix="prat-schema-")
     except OSError as error:
         raise PratError(
-            f"{origin.label}: cannot prepare schema snapshot: {plain_reason(error)}",
+            f"{origin.label}: cannot prepare schema snapshot: {reason_with_path(error)}",
             code=origin.code,
         ) from error
     with temporary as directory:
@@ -127,7 +127,7 @@ def prepare_schema(
                 stream.write(data)
         except OSError as error:
             raise PratError(
-                f"{origin.label}: cannot prepare schema snapshot: {plain_reason(error)}",
+                f"{origin.label}: cannot prepare schema snapshot: {reason_with_path(error)}",
                 code=origin.code,
             ) from error
         yield PreparedSchema(text, value, str(path))

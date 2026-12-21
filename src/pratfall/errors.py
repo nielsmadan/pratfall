@@ -35,3 +35,8 @@ def plain_reason(error: Exception) -> str:
     if isinstance(error, OSError) and error.strerror:
         return error.strerror[:1].lower() + error.strerror[1:]
     return str(error)
+
+
+def reason_with_path(error: Exception) -> str:
+    filename = error.filename if isinstance(error, OSError) else None
+    return plain_reason(error) if filename is None else f"{filename}: {plain_reason(error)}"

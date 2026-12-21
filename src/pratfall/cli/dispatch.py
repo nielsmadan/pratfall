@@ -182,6 +182,8 @@ def _validate_adapter_arguments(
         labels.configured,
         origins,
     )
+    if "--" in (resolved.options.native_args or ())[-labels.typed_count :]:
+        raise PratError(f"{labels.typed}: a second -- is not accepted", code="invalid_arguments")
     _validate_labelled(adapter, resolved, labels.typed, origins)
 
 

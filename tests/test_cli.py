@@ -333,6 +333,20 @@ def test_unreadable_config_names_the_os_reason_in_plain_words(
     assert capsys.readouterr().err == f"prat: {path}: cannot read config: permission denied\n"
 
 
+@pytest.mark.parametrize("scope", ["global", "local"])
+def test_a_config_that_is_not_utf8_names_the_byte_and_its_offset(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], scope: str
+) -> None:
+    path = (
+        init_config(cwd=Path.cwd(), env=os.environ) if scope == "global" else tmp_path / ".pratfile"
+    )
+    path.write_bytes(b"version = 1\n# \xff\n")
+    assert main(["cc", "hi", "--dry-run"]) == 2
+    assert capsys.readouterr().err == (
+        f"prat: {path}: config is not valid UTF-8 (byte 0xff at offset 14)\n"
+    )
+
+
 @pytest.mark.parametrize(
     ("target", "problem"), [("missing", "does not exist"), ("file", "not a directory")]
 )

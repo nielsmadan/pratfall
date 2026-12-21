@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import io
 import json
@@ -2298,6 +2299,36 @@ def test_invalid_agent_json_names_the_decoder_reason_and_its_position(
     }
 
 
+@pytest.mark.parametrize(
+    ("agent", "selector", "output", "message"),
+    [
+        (
+            "claude",
+            "cc",
+            '{"a": "open',
+            "invalid Claude Code JSON: unterminated string (line 1, column 7)",
+        ),
+        (
+            "codex",
+            "cx",
+            '{"a": "tab\there"}\n',
+            "invalid Codex JSONL on line 1: invalid control character (column 11)",
+        ),
+    ],
+)
+def test_a_json_reason_ending_in_at_reads_as_a_position(
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    agent: str,
+    selector: str,
+    output: str,
+    message: str,
+) -> None:
+    config = write_agent(tmp_path, agent, f"import sys\nsys.stdout.write({output!r})\n")
+    assert main([selector, "prompt", "--config", str(config), "--json"]) == 1
+    assert json.loads(capfd.readouterr().out)["error"]["message"] == message
+
+
 def test_an_agent_killed_by_a_signal_is_an_error_naming_the_signal(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -3498,6 +3529,19 @@ def test_a_second_double_dash_is_refused(
     assert capsys.readouterr().err == "prat: arguments after --: a second -- is not accepted\n"
 
 
+def test_a_configured_double_dash_is_refused_without_calling_it_second(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(
+        tmp_path, "claude", CLAUDE_SUCCESS, profile="review", settings='native_args = ["--"]\n'
+    )
+    arguments = ["review", "hi", "--config", str(config), "--dry-run", "--", "--x"]
+    assert main(arguments) == 2
+    assert capsys.readouterr().err == (
+        f"prat: {config}: profiles.review.native_args: '--' is not accepted\n"
+    )
+
+
 @pytest.mark.usefixtures("installed_agents")
 def test_json_token_consumed_as_an_option_value_is_not_an_output_flag(
     capsys: pytest.CaptureFixture[str],
@@ -4657,6 +4701,53 @@ def test_edit_requires_controlling_terminal(tmp_path: Path, flag: str) -> None:
         "code": "invalid_arguments",
         "message": f"{flag}: editing needs a terminal; no controlling terminal is available",
     }
+
+
+def test_an_unreadable_terminal_names_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
+    real_open = os.open
+
+    def denied(path: str, flags: int, *rest: int, **options: object) -> int:
+        if path == "/dev/tty":
+            raise OSError(errno.EACCES, os.strerror(errno.EACCES), path)
+        return real_open(path, flags, *rest)
+
+    monkeypatch.setattr(sys, "stdin", io.BytesIO(b"draft"))
+    monkeypatch.setenv("VISUAL", "vi")
+    monkeypatch.setattr(os, "open", denied)
+    assert main(["cx", "--edit", "--json", "--config", str(config)]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["message"] == (
+        "cannot edit prompt: /dev/tty: permission denied"
+    )
+
+
+def test_an_input_file_that_cannot_be_created_names_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
+    spool = tmp_path / "spool"
+
+    def denied() -> None:
+        raise OSError(errno.EACCES, os.strerror(errno.EACCES), str(spool))
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", denied)
+    assert main(["cx", "prompt", "--json", "--config", str(config)]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == {
+        "code": "process_io_error",
+        "message": f"cannot write agent input to a temporary file: {spool}: permission denied",
+    }
+
+
+def test_an_unbalanced_editor_command_reads_in_lowercase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_agent(tmp_path, "codex", CODEX_SUCCESS)
+    monkeypatch.setattr(sys, "stdin", io.BytesIO(b"draft"))
+    monkeypatch.setenv("VISUAL", '"vi')
+    assert main(["cx", "--edit", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == "prat: cannot edit prompt: no closing quotation\n"
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex", "gemini", "qwen", "copilot"])

@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
@@ -325,7 +326,8 @@ def decode_with(factory: ConsumerFactory, stdout: str) -> DecodedOutput:
 
 
 def decoder_reason(error: json.JSONDecodeError) -> str:
-    return error.msg[:1].lower() + error.msg[1:]
+    reason = re.sub(r"(?: starting)? at$", "", error.msg)
+    return reason[:1].lower() + reason[1:]
 
 
 def retained_utf8(value: str) -> bytes:

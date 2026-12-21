@@ -278,7 +278,7 @@ def test_editor_defaults_to_vi_without_editor_variables() -> None:
 @pytest.mark.parametrize(
     ("command", "message"),
     [
-        ('"', "cannot edit prompt: No closing quotation"),
+        ('"', "cannot edit prompt: no closing quotation"),
         ("''", "editor command must contain a valid executable"),
     ],
 )
@@ -333,7 +333,7 @@ def test_editor_launch_failure_restores_terminal(tmp_path: Path) -> None:
         (errno.ENXIO, "--edit: editing needs a terminal; no controlling terminal is available"),
         (errno.ENODEV, "--edit: editing needs a terminal; no controlling terminal is available"),
         (errno.ENOENT, "--edit: editing needs a terminal; no controlling terminal is available"),
-        (errno.EACCES, "cannot edit prompt: permission denied"),
+        (errno.EACCES, "cannot edit prompt: /dev/tty: permission denied"),
     ],
 )
 def test_terminal_open_failure_names_the_missing_terminal(
