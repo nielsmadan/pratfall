@@ -931,6 +931,48 @@ def test_a_cursor_step_with_a_model_warns_once_under_its_step_prefix(
     )
 
 
+CURSOR_WARNING = (
+    "prat: warning: Cursor saves the model from --model as its default for later sessions\n"
+)
+
+
+def cursor_preview_config(tmp_path: Path) -> Path:
+    config = write_agent(tmp_path, "cursor", CURSOR_FAKE)
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[profiles.pinned]\nagent="cursor"\nmodel="m"\n'
+        + '[profiles.plain]\nagent="cursor"\n'
+        + "[workflows.trio]\nsteps = [\n"
+        + '  {name="a", profile="pinned"},\n'
+        + '  {name="b", profile="plain", after=["a"]},\n'
+        + '  {name="c", profile="pinned", each="b"},\n]\n',
+        encoding="utf-8",
+    )
+    return config
+
+
+def test_a_workflow_preview_warns_once_for_each_cursor_step_with_a_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = cursor_preview_config(tmp_path)
+    assert main(["trio", "hi", "--dry-run", "--config", str(config)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("a: profile=pinned after=none input=upstream\n")
+    assert "\nb: profile=plain after=a input=upstream\n" in captured.out
+    assert captured.err == f"[a] {CURSOR_WARNING}[c] {CURSOR_WARNING}"
+
+
+def test_a_json_workflow_preview_warns_on_stderr_and_prints_one_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = cursor_preview_config(tmp_path)
+    assert main(["trio", "hi", "--dry-run", "--json", "--config", str(config)]) == 0
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert [step["step"] for step in steps_of(result)] == ["a", "b", "c"]
+    assert captured.err == f"[a] {CURSOR_WARNING}[c] {CURSOR_WARNING}"
+
+
 def test_piped_workflow_stderr_relays_only_native_lines(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:

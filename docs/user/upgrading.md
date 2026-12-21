@@ -65,8 +65,9 @@ such as `duplicate key 'x'` or `NaN is not allowed`. Scripts that match the old
 
 A Cursor run that sets a model through `--model`, a profile or `[defaults]` now prints `prat:
 warning: Cursor saves the model from --model as its default for later sessions` on stderr, also
-with `--dry-run` and `--json`; stdout and exit codes are unchanged. A script that expects an empty
-stderr from such a run should allow this line. See [Cursor](agents.md#cursor).
+with `--dry-run` and `--json`; stdout and exit codes are unchanged. A workflow prints it under the
+prefix of each such step, in a run and with `--dry-run`. A script that expects an empty stderr from
+such a run should allow this line. See [Cursor](agents.md#cursor).
 
 On Linux, an agent that takes the prompt as an argument now accepts at most 131,071 bytes, the
 most Linux allows in one argument, instead of 1 MiB; a larger prompt fails before launch with `the

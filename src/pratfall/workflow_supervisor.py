@@ -302,9 +302,7 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
     prepared = state.prepared
     value = None if item is None else state.items[step.name][item]
     text, arguments, problem = launch_input(prepared, step, value, state.outputs)
-    prefix = (
-        f"[{step.name}] " if item is None else f"[{step.name} {state.labels[step.name][item]}] "
-    )
+    prefix = step_prefix(step.name, None if item is None else state.labels[step.name][item])
     if problem is not None:
         _record(state, step, item, synthesized_result("error", INVALID_ARGUMENTS, problem))
         return
@@ -335,6 +333,10 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
             os.set_blocking(stream.fileno(), False)
             state.selector.register(stream, selectors.EVENT_READ, child)
     _forward(state, child)
+
+
+def step_prefix(name: str, label: str | None = None) -> str:
+    return f"[{name}] " if label is None else f"[{name} {label}] "
 
 
 def _listed(state: _Supervision) -> dict[str, EachItems]:

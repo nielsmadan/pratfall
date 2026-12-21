@@ -23,9 +23,11 @@ from pratfall.cli.presentation import (
     _internal_message,
     _print_diagnostic,
     _status_lines,
+    _stderr_colour,
     _stderr_is_tty,
     _StdoutLatch,
     each_options,
+    labelled,
 )
 from pratfall.codes import (
     INTERNAL_ERROR,
@@ -58,7 +60,7 @@ from pratfall.workflow_plan import (
     workflow_prompts,
     workflow_result,
 )
-from pratfall.workflow_supervisor import PreparedWorkflow, launch_input, supervise
+from pratfall.workflow_supervisor import PreparedWorkflow, launch_input, step_prefix, supervise
 
 LAUNCHER: tuple[str, ...] = (sys.executable, "-P", "-m", "pratfall", "__step")
 
@@ -341,6 +343,7 @@ def _emit_dry_run(
     *,
     json_mode: bool,
 ) -> None:
+    _emit_step_warnings(prepared, previews)
     if json_mode:
         _emit_stdout(json.dumps(_dry_run_payload(prepared, previews), ensure_ascii=False), latch)
         return
@@ -349,6 +352,15 @@ def _emit_dry_run(
         for step in prepared.workflow.steps
     )
     _emit_stdout("\n\n".join(blocks), latch)
+
+
+def _emit_step_warnings(prepared: PreparedWorkflow, previews: Mapping[str, PreviewParts]) -> None:
+    colour = _stderr_colour()
+    for step in prepared.workflow.steps:
+        for warning in previews[step.name].warnings:
+            sys.stderr.write(
+                step_prefix(step.name) + labelled("warning", f"warning: {warning}", colour=colour)
+            )
 
 
 def _dry_run_block(line: str, preview: PreviewParts) -> str:

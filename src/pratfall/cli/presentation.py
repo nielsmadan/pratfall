@@ -388,6 +388,7 @@ class PreviewParts(NamedTuple):
     payload: dict[str, object]
     lines: list[str]
     stdin: str
+    warnings: tuple[str, ...] = ()
 
 
 def preview_parts(

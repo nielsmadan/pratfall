@@ -268,9 +268,11 @@ Droid uses `exec --output-format json` with plain stdin.
 Cursor saves the model from its `--model` flag as its default for later sessions, so a run that
 sets a model through `--model`, a profile or `[defaults]` changes the model a plain `agent` opens
 on. Each such run prints `prat: warning: Cursor saves the model from --model as its default for
-later sessions` on stderr once, also with `--dry-run` and `--json`, and so does each workflow step
-that runs Cursor with a model; stdout is unchanged. Leave the model unset to keep Cursor's saved
-default. See the [Cursor reference](../reference/cursor.md).
+later sessions` on stderr once, also with `--dry-run` and `--json`; stdout is unchanged. A workflow
+prints it, prefixed with `[STEP]`, once for each step that runs Cursor with a model, in a run and in
+a preview; in a run each instance of an `each` step warns once under its `[STEP LABEL]` prefix.
+Leave the model unset to keep Cursor's saved default. See the
+[Cursor reference](../reference/cursor.md).
 
 ### Kimi Code
 

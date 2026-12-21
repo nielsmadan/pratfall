@@ -1102,9 +1102,10 @@ def _step_preparer(
                 parsed, config, invocation_cwd, environ, state, check_limit=not markers
             )
             _check_marked_size(built.prompt, markers)
-            return preview_parts(
+            parts = preview_parts(
                 built.prepared.resolved, built.invocation, built.prepared.cwd, built.prompt
             )
+            return parts._replace(warnings=_agent_warnings(built.prepared.resolved))
 
     return prepare
 
