@@ -6,14 +6,27 @@ from pathlib import Path
 import pytest
 
 LINUX = sys.platform == "linux"
-ARGUMENT_LIMIT = 131071 if LINUX else 1048576
-ARGUMENT_LIMIT_SIZE = "131071 bytes" if LINUX else "1 MiB"
+PROMPT_FLAGS = {
+    "Gemini": "--prompt=",
+    "Copilot": "--prompt=",
+    "Kimi Code": "--prompt=",
+    "Warp": "--prompt=",
+    "Grok Build": "--single=",
+}
+
+
+def argument_limit(agent: str) -> int:
+    return 131071 - len(PROMPT_FLAGS.get(agent, "")) if LINUX else 1048576
+
+
+def argument_limit_size(agent: str) -> str:
+    return f"{argument_limit(agent)} bytes" if LINUX else "1 MiB"
 
 
 def argument_limit_text(agent: str) -> str:
     reason = f"{agent} takes the prompt as an argument"
     if LINUX:
-        return f"128 KiB ({reason}; Linux limits one argument to 128 KiB)"
+        return f"{argument_limit(agent)} bytes ({reason}; Linux limits one argument to 128 KiB)"
     return f"1 MiB ({reason})"
 
 

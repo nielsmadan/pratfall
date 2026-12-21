@@ -15,6 +15,8 @@ from pratfall.consumer import (
 )
 from pratfall.models import Activity, DecodedOutput, Invocation, ResolvedProfile, ResultError
 
+PROMPT_PREFIX = "--prompt="
+
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
     {
         name: Flag(0)
@@ -158,7 +160,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     argv.extend(f"--add-dir={directory}" for directory in options.add_dirs or ())
     argv.extend(f"--attachment={attachment}" for attachment in resolved.options.attachments or ())
     argv.extend(arguments)
-    argv.append(f"--prompt={prompt.decode('utf-8')}")
+    argv.append(f"{PROMPT_PREFIX}{prompt.decode('utf-8')}")
     return Invocation(tuple(argv), b"")
 
 

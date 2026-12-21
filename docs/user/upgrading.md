@@ -69,13 +69,15 @@ with `--dry-run` and `--json`; stdout and exit codes are unchanged. A workflow p
 prefix of each such step, in a run and with `--dry-run`. A script that expects an empty stderr from
 such a run should allow this line. See [Cursor](agents.md#cursor).
 
-On Linux, an agent that takes the prompt as an argument now accepts at most 131,071 bytes, the
-most Linux allows in one argument, instead of 1 MiB; a larger prompt fails before launch with `the
-limit is 128 KiB (Gemini takes the prompt as an argument; Linux limits one argument to 128 KiB)`,
-exit 2, where it used to fail at launch with exit 1. `prat list agents --json` reports that
-`argument_prompt_limit`. A command line the system refuses as too long now reads `the command line
-for 'gemini' is too long for the system (E2BIG)` instead of `cannot start executable 'gemini':
-[Errno 7] Argument list too long: 'gemini'`; the exit code stays 1.
+On Linux, an agent that takes the prompt as an argument now accepts at most 131,071 bytes less the
+flag that shares the prompt's argument, such as Gemini's `--prompt=` (131,062 bytes), instead of
+1 MiB; Linux limits one argument to 128 KiB, its terminating NUL included. A larger prompt fails
+before launch with `the limit is 131062 bytes (Gemini takes the prompt as an argument; Linux limits
+one argument to 128 KiB)`, exit 2, where it used to fail at launch with exit 1. `prat list agents
+--json` and `prat help AGENT` report that `argument_prompt_limit`. A command line the system
+refuses as too long now reads `the command line for 'gemini' is too long for the system (E2BIG)`
+instead of `cannot start executable 'gemini': [Errno 7] Argument list too long: 'gemini'`; the exit
+code stays 1.
 
 `output` now drops trailing line breaks for every agent, so `PRAT_OK\n` reads `PRAT_OK`. Every
 agent except Kiro, Hermes, Cortex Code, Crush and Devin, which already dropped it, used to keep a

@@ -1235,7 +1235,12 @@ def _prompt_limit(adapter: Adapter, resolved: ResolvedProfile, origin: str) -> P
     if max_prompt is None:
         raise PratError("resolved max_prompt is missing", code="invalid_arguments")
     return prompt_limit(
-        max_prompt, adapter.prompt_delivery, resolved.agent.label, origin, sys.platform
+        max_prompt,
+        adapter.prompt_delivery,
+        adapter.prompt_prefix,
+        resolved.agent.label,
+        origin,
+        sys.platform,
     )
 
 

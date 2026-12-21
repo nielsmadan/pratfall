@@ -45,6 +45,7 @@ class Adapter:
     build: Callable[[ResolvedProfile, bytes], Invocation]
     validate: Callable[[ResolvedProfile], None]
     prompt_delivery: Literal["stdin", "argument"]
+    prompt_prefix: str = ""
     whole_document: Callable[[str], DecodedOutput] | None = None
     consumer: ConsumerFactory | None = None
     schema_transport: Literal["inline", "file"] | None = None
@@ -113,6 +114,7 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             build=gemini.build,
             validate=gemini.validate,
             prompt_delivery="argument",
+            prompt_prefix=gemini.PROMPT_PREFIX,
             whole_document=gemini.decode,
         ),
         "antigravity": Adapter(
@@ -125,6 +127,7 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             build=copilot.build,
             validate=copilot.validate,
             prompt_delivery="argument",
+            prompt_prefix=copilot.PROMPT_PREFIX,
             consumer=copilot.consumer,
         ),
         "kiro": Adapter(
@@ -156,6 +159,7 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             build=kimi.build,
             validate=kimi.validate,
             prompt_delivery="argument",
+            prompt_prefix=kimi.PROMPT_PREFIX,
             consumer=kimi.consumer,
         ),
         "goose": Adapter(
@@ -174,6 +178,7 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             build=warp.build,
             validate=warp.validate,
             prompt_delivery="argument",
+            prompt_prefix=warp.PROMPT_PREFIX,
             consumer=warp.consumer,
         ),
         "qwen": Adapter(
@@ -228,6 +233,7 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             build=grok.build,
             validate=grok.validate,
             prompt_delivery="argument",
+            prompt_prefix=grok.PROMPT_PREFIX,
             whole_document=grok.decode,
         ),
         "pi": Adapter(

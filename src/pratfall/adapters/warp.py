@@ -10,6 +10,8 @@ from pratfall.consumer import (
 )
 from pratfall.models import Activity, DecodedOutput, Invocation, ResolvedProfile
 
+PROMPT_PREFIX = "--prompt="
+
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
     {"--strict-mcp-startup": Flag(0)}
     | {name: Flag(1, joined=name == "-n") for name in ("--name", "-n", "--mcp-startup-timeout")}
@@ -74,7 +76,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     if resolved.options.model is not None:
         argv.extend(("--model", resolved.options.model))
     argv.extend(arguments)
-    argv.append(f"--prompt={prompt.decode('utf-8')}")
+    argv.append(f"{PROMPT_PREFIX}{prompt.decode('utf-8')}")
     return Invocation(tuple(argv), b"")
 
 

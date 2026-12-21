@@ -298,8 +298,10 @@ def _agent_record(config: Config, agent: AgentSpec) -> dict[str, object]:
 
 
 def _argument_prompt_limit(agent: AgentSpec) -> int | None:
-    argument = ADAPTERS[agent.name].prompt_delivery == "argument"
-    return argument_prompt_limit(sys.platform) if argument else None
+    adapter = ADAPTERS[agent.name]
+    if adapter.prompt_delivery != "argument":
+        return None
+    return argument_prompt_limit(sys.platform, adapter.prompt_prefix)
 
 
 def agent_line(agent: AgentSpec) -> str:

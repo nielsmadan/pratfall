@@ -176,6 +176,22 @@ def test_declared_prompt_delivery_matches_where_the_prompt_goes(name: str) -> No
     assert placement == ((True, False) if adapter.prompt_delivery == "argument" else (False, True))
 
 
+@pytest.mark.parametrize(
+    "name",
+    sorted(
+        name
+        for name, (_, adapter) in _NAMED_ADAPTERS.items()
+        if adapter.prompt_delivery == "argument"
+    ),
+)
+def test_the_prompt_argument_is_the_declared_prefix_and_the_prompt(name: str) -> None:
+    agent, adapter = _NAMED_ADAPTERS[name]
+    marker = "prat-prompt-marker"
+    invocation = adapter.build(resolved(agent, Options(timeout=_TIMEOUT)), marker.encode())
+    carrying = [argument for argument in invocation.argv if marker in argument]
+    assert carrying == [adapter.prompt_prefix + marker]
+
+
 @pytest.mark.parametrize("name", sorted(_NAMED_ADAPTERS))
 @pytest.mark.parametrize(("option", "options", "marker"), _CAPABILITY_CASES)
 def test_build_emits_exactly_the_capabilities_the_catalog_declares(

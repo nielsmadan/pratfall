@@ -74,10 +74,12 @@ the [agent references](reference/overview.md).
   rendering, preserving order, duplicate paths and content bytes. JSON-quoted label and separator
   space is reserved before any context files are read; each read uses the remaining aggregate
   budget of the agent's prompt limit and final assembly stays within that bound. Each adapter
-  declares `prompt_delivery` (`stdin` or `argument`) in the registry; dispatch maps it to the
+  declares `prompt_delivery` (`stdin` or `argument`) in the registry, and an argument adapter the
+  `prompt_prefix` its module joins to the prompt in that argument; dispatch maps them to the
   resolved `max_prompt`, or the smaller of that and the argument limit for the platform the CLI
-  passes in, once the selector resolves, before any input is read. Regular files are sized with
-  `fstat` before reading, so an oversized file is reported with its size and never read.
+  passes in, less the prefix on Linux, once the selector resolves, before any input is read.
+  Regular files are sized with `fstat` before reading, so an oversized file is reported with its
+  size and never read.
   `--context -` reads stdin as one of those blocks under the same budget; an explicit prompt source
   never reads or inspects stdin. Preserve filesystem resolution of `..` through directory symlinks: lexical
   normalization such as `abspath` can select a different file.

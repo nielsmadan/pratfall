@@ -491,20 +491,44 @@ def test_inline_prompt_is_checked_against_the_agent_limit(tmp_path: Path, excess
 
 
 @pytest.mark.parametrize(
-    ("platform", "size", "limit_text"),
+    ("platform", "prefix", "agent", "size", "limit_text"),
     [
         (
             "linux",
-            131071,
-            "128 KiB (Gemini takes the prompt as an argument; Linux limits one argument to 128 KiB)",
+            "--prompt=",
+            "Gemini",
+            131062,
+            (
+                "131062 bytes (Gemini takes the prompt as an argument; "
+                "Linux limits one argument to 128 KiB)"
+            ),
         ),
-        ("darwin", 1048576, "1 MiB (Gemini takes the prompt as an argument)"),
+        (
+            "linux",
+            "",
+            "Kiro",
+            131071,
+            (
+                "131071 bytes (Kiro takes the prompt as an argument; "
+                "Linux limits one argument to 128 KiB)"
+            ),
+        ),
+        (
+            "darwin",
+            "--prompt=",
+            "Gemini",
+            1048576,
+            "1 MiB (Gemini takes the prompt as an argument)",
+        ),
+        ("darwin", "", "Kiro", 1048576, "1 MiB (Kiro takes the prompt as an argument)"),
     ],
 )
-def test_argument_limit_follows_the_platform(
-    tmp_path: Path, platform: str, size: int, limit_text: str
+def test_argument_limit_follows_the_platform_and_the_prompt_flag(
+    tmp_path: Path, platform: str, prefix: str, agent: str, size: int, limit_text: str
 ) -> None:
-    limit = prompt_limit(DEFAULT_MAX_PROMPT, "argument", "Gemini", "built-in default", platform)
+    limit = prompt_limit(
+        DEFAULT_MAX_PROMPT, "argument", prefix, agent, "built-in default", platform
+    )
     accepted = PromptSource("inline", "x" * size)
     assert len(acquire_prompt(accepted, tmp_path, None, limit=limit)) == size
     with pytest.raises(PratError) as caught:
@@ -514,7 +538,7 @@ def test_argument_limit_follows_the_platform(
 
 
 def test_a_stdin_agent_keeps_max_prompt_on_linux() -> None:
-    limit = prompt_limit(DEFAULT_MAX_PROMPT, "stdin", "Codex", "built-in default", "linux")
+    limit = prompt_limit(DEFAULT_MAX_PROMPT, "stdin", "", "Codex", "built-in default", "linux")
     assert limit == PromptLimit(DEFAULT_MAX_PROMPT, origin="built-in default")
 
 

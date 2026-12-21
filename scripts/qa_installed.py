@@ -148,9 +148,22 @@ _ARGUMENT_PROMPTS = frozenset(
 )
 _REPORTS_SESSION_IDS = frozenset({"claude", "codex", "copilot", "cursor", "grok", "droid", "kimi"})
 _LINUX = sys.platform == "linux"
-_ARGUMENT_LIMIT = 131071 if _LINUX else 1048576
-_ARGUMENT_LIMIT_TEXT = (
-    "128 KiB (Gemini takes the prompt as an argument; Linux limits one argument to 128 KiB)"
+_PROMPT_FLAGS = {
+    "gemini": "--prompt=",
+    "copilot": "--prompt=",
+    "kimi": "--prompt=",
+    "warp": "--prompt=",
+    "grok": "--single=",
+}
+
+
+def _argument_limit(name: str) -> int:
+    return 131071 - len(_PROMPT_FLAGS.get(name, "")) if _LINUX else 1048576
+
+
+_GEMINI_LIMIT_TEXT = (
+    f"{_argument_limit('gemini')} bytes (Gemini takes the prompt as an argument; "
+    "Linux limits one argument to 128 KiB)"
     if _LINUX
     else "1 MiB (Gemini takes the prompt as an argument)"
 )
@@ -2405,7 +2418,7 @@ def _exercise_a_inventory(prat: Path, root: Path, config: Path) -> dict[str, obj
             "instructions": name in _INSTRUCTIONS,
             "schema": name in _SCHEMA,
             "provider": name in _PROVIDER,
-            "argument_prompt_limit": _ARGUMENT_LIMIT if name in _ARGUMENT_PROMPTS else None,
+            "argument_prompt_limit": _argument_limit(name) if name in _ARGUMENT_PROMPTS else None,
         }
     assert len(ALIASES) == 15 and not set(ALIASES).intersection(AGENTS)
     doctor = _run(prat, root, ["doctor", "--json"], config=config)
@@ -2831,7 +2844,7 @@ def _exercise_e03(context: _EnhancementContext) -> _ScenarioObservation:
     oversized = consumer / "oversized-prompt.txt"
     oversized.write_bytes(b"x" * (4 * 1024 * 1024 + 1))
     argument_oversized = consumer / "argument-oversized-prompt.txt"
-    argument_oversized.write_bytes(b"x" * (_ARGUMENT_LIMIT + 1))
+    argument_oversized.write_bytes(b"x" * (_argument_limit("gemini") + 1))
     fifo = consumer / "prompt.fifo"
     fifo.unlink(missing_ok=True)
     os.mkfifo(fifo)
@@ -2860,7 +2873,7 @@ def _exercise_e03(context: _EnhancementContext) -> _ScenarioObservation:
         ),
         "argument_agent_oversize": (
             ["gm", "--file", str(argument_oversized), "--json"],
-            f"prompt is {_ARGUMENT_LIMIT + 1} bytes; the limit is {_ARGUMENT_LIMIT_TEXT}",
+            f"prompt is {_argument_limit('gemini') + 1} bytes; the limit is {_GEMINI_LIMIT_TEXT}",
         ),
         "fifo": (
             ["cx", "--file", str(fifo), "--json"],

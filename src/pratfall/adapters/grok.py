@@ -7,6 +7,8 @@ from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.whole_json import document_error, encoding_error, parse, session_text
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError, Usage
 
+PROMPT_PREFIX = "--single="
+
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
     {
         name: Flag(0)
@@ -116,7 +118,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     if options.session_id is not None:
         argv.extend(("--session-id", options.session_id))
     argv.extend(options.native_args or ())
-    argv.append(f"--single={prompt.decode('utf-8')}")
+    argv.append(f"{PROMPT_PREFIX}{prompt.decode('utf-8')}")
     return Invocation(tuple(argv), b"")
 
 

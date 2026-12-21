@@ -6,6 +6,8 @@ from pratfall.adapters.whole_json import session_text
 from pratfall.consumer import DEFAULT_CONSUMER_LIMITS, ConsumerLimits, JsonlConsumer, decode_with
 from pratfall.models import Activity, DecodedOutput, Invocation, ResolvedProfile
 
+PROMPT_PREFIX = "--prompt="
+
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
     {name: Flag(1) for name in ("--skills-dir", "--add-dir")}
 )
@@ -55,7 +57,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     argv = [*resolved.command, "--output-format", "stream-json"]
     if resolved.options.model is not None:
         argv.extend(("--model", resolved.options.model))
-    argv.append(f"--prompt={prompt.decode('utf-8')}")
+    argv.append(f"{PROMPT_PREFIX}{prompt.decode('utf-8')}")
     argv.extend(resolved.options.native_args or ())
     return Invocation(tuple(argv), b"")
 

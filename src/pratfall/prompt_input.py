@@ -41,18 +41,21 @@ class PromptLimit:
 MAX_PROMPT = PromptLimit(DEFAULT_MAX_PROMPT)
 
 
-def argument_prompt_limit(platform: str) -> int:
-    return LINUX_ARGUMENT_BYTES - 1 if platform == "linux" else ARGUMENT_PROMPT_LIMIT
+def argument_prompt_limit(platform: str, prefix: str) -> int:
+    if platform != "linux":
+        return ARGUMENT_PROMPT_LIMIT
+    return LINUX_ARGUMENT_BYTES - 1 - len(prefix.encode("utf-8"))
 
 
 def prompt_limit(
     max_prompt: int,
     delivery: Literal["stdin", "argument"],
+    prefix: str,
     agent: str,
     origin: str,
     platform: str,
 ) -> PromptLimit:
-    limit = argument_prompt_limit(platform)
+    limit = argument_prompt_limit(platform, prefix)
     if delivery == "argument" and max_prompt >= limit:
         return PromptLimit(limit, agent, linux=platform == "linux")
     return PromptLimit(max_prompt, origin=origin)
@@ -63,7 +66,7 @@ def argument_limit_text(limit: PromptLimit) -> str:
     if not limit.linux:
         return f"{size_text(limit.size)} ({reason})"
     linux = size_text(LINUX_ARGUMENT_BYTES)
-    return f"{linux} ({reason}; Linux limits one argument to {linux})"
+    return f"{limit.size} bytes ({reason}; Linux limits one argument to {linux})"
 
 
 def size_text(size: int) -> str:

@@ -6,6 +6,8 @@ from pratfall.adapters.native_args import Flag, validate_directory_values, valid
 from pratfall.adapters.whole_json import document_error, encodable_text, parse
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError, Usage
 
+PROMPT_PREFIX = "--prompt="
+
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
     {
         name: Flag(0)
@@ -89,7 +91,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     for directory in resolved.options.add_dirs or ():
         argv.extend(("--include-directories", directory))
     argv.extend(arguments)
-    argv.append(f"--prompt={prompt.decode('utf-8')}")
+    argv.append(f"{PROMPT_PREFIX}{prompt.decode('utf-8')}")
     return Invocation(tuple(argv), b"")
 
 

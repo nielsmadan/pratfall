@@ -21,10 +21,10 @@ import pytest
 
 from adapter_helpers import DURATION, timeless
 from cli_helpers import (
-    ARGUMENT_LIMIT,
     CLAUDE_SUCCESS,
     UnreadInput,
     _lock_is_available,
+    argument_limit,
     argument_limit_text,
     isolate_notify_env,
     write_agent,
@@ -3495,7 +3495,7 @@ def test_a_prompt_over_a_profile_max_prompt_names_the_profile(
         ("cc", "max_prompt: 4 MiB (built-in default)", 4194304),
         ("big", "max_prompt: 16 MiB (profiles.big (local))", 16777216),
         ("small-gm", "max_prompt: 64 KiB (defaults (local))", 65536),
-        ("gm", f"max_prompt: {argument_limit_text('Gemini')}", ARGUMENT_LIMIT),
+        ("gm", f"max_prompt: {argument_limit_text('Gemini')}", argument_limit("Gemini")),
     ],
 )
 @pytest.mark.usefixtures("installed_agents")
@@ -3561,7 +3561,7 @@ def test_argument_agent_limit_covers_contexts(
     config = write_agent(tmp_path, "gemini", "raise SystemExit('must not launch')")
     header = b'# Context: "notes.md"\n\n'
     (tmp_path / "notes.md").write_bytes(
-        b"x" * (ARGUMENT_LIMIT - len(header) - 2 - len(b"task") + excess)
+        b"x" * (argument_limit("Gemini") - len(header) - 2 - len(b"task") + excess)
     )
     arguments = ["gm", "task", "--context", "notes.md", "--config", str(config), "--dry-run"]
     with pytest.MonkeyPatch.context() as patch:
@@ -3571,11 +3571,52 @@ def test_argument_agent_limit_covers_contexts(
     if excess:
         assert code == 2
         assert result["error"]["message"] == (
-            f"prompt is {ARGUMENT_LIMIT + 1} bytes; the limit is {argument_limit_text('Gemini')}"
+            f"prompt is {argument_limit('Gemini') + 1} bytes; "
+            f"the limit is {argument_limit_text('Gemini')}"
         )
     else:
         assert code == 0
-        assert len(result["argv"][-1].removeprefix("--prompt=")) == ARGUMENT_LIMIT
+        assert len(result["argv"][-1].removeprefix("--prompt=")) == argument_limit("Gemini")
+
+
+@pytest.mark.parametrize(
+    ("agent", "label", "limit"),
+    [("gemini", "Gemini", 131062), ("kiro", "Kiro", 131071)],
+)
+def test_linux_argument_limit_leaves_room_for_the_prompt_flag(
+    agent: str,
+    label: str,
+    limit: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    config = write_agent(tmp_path, agent, "raise SystemExit('must not launch')")
+    text = (
+        f"{limit} bytes ({label} takes the prompt as an argument; "
+        "Linux limits one argument to 128 KiB)"
+    )
+    prompt = tmp_path / "prompt"
+    prompt.write_bytes(b"x" * limit)
+    run = [agent, "-f", str(prompt), "--config", str(config), "--dry-run"]
+    assert main(run) == 0
+    assert f"max_prompt: {text}" in capsys.readouterr().out.splitlines()
+    assert main([*run, "--json"]) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert (preview["max_prompt"], len(preview["argv"][-1])) == (limit, 131071)
+    prompt.write_bytes(b"x" * (limit + 1))
+    assert main([*run, "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["message"] == (
+        f"prompt is {limit + 1} bytes; the limit is {text}"
+    )
+    assert main(["help", agent, "--config", str(config)]) == 0
+    assert capsys.readouterr().out.splitlines()[0].endswith(f"argument_prompt_limit={limit} bytes")
+    assert main(["list", "agents", "--json", "--config", str(config)]) == 0
+    records = json.loads(capsys.readouterr().out)["agents"]
+    assert [r["capabilities"]["argument_prompt_limit"] for r in records if r["name"] == agent] == [
+        limit
+    ]
 
 
 @pytest.mark.usefixtures("installed_agents")
