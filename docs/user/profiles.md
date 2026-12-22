@@ -186,11 +186,17 @@ to a trusted `.pratfile`, such as a teammate's change arriving with `git pull`, 
 Pratfall records the directory's resolved real path in `$XDG_STATE_HOME/pratfall/trusted.json`
 (default `~/.local/state/pratfall/trusted.json`, also used when `XDG_STATE_HOME` is relative).
 
-An untrusted `.pratfile` fails every command, naming the file and the directory to trust:
+An untrusted `.pratfile` fails runs, `prat list`, `prat help NAME` and `prat config validate`,
+naming the file and the directory to trust:
 
 ```text
 prat: /src/team-repo/.pratfile: local config is not trusted; review it, then trust its directory and everything under it with: prat trust /src/team-repo
 ```
+
+While a `.pratfile` is untrusted, `prat doctor` still works. Its `Config` section shows the file as
+`untrusted, not loaded` with the `prat trust` command, it lists the installed agents, ends with
+`1 problem found` and exits 2, since an untrusted file is a problem. `prat config path` and a bare
+`prat help` also still work.
 
 A `.pratfile` belongs in a project folder. One in your home directory, or in a folder above it,
 applies to every folder under it, and trusting that folder would trust every repository you clone
@@ -504,15 +510,15 @@ global and `--config` files. `config init` targets the global file unless `--loc
 `--config PATH` is supplied. `config validate` checks the merged configuration and lists the
 loaded files.
 
-Runs, `list` and `help` check each loaded file for TOML syntax, unknown keys, field types, names
-and `version` before merging, and fail on the first error. `prat doctor` and `prat config validate`
-report every file that fails to load (see below). A problem that belongs to one profile or
-workflow is reported only when that profile or workflow is used: a setting its agent does not
-support (including one from `[defaults]` or a parent), an `extends` that names no profile or forms
-a cycle, a native argument Pratfall reserves, or an invalid workflow step. A run of it, or
-`prat help NAME`, fails with that problem and exit 2; a workflow fails before any step starts
-when a step names a broken profile. Other profiles and `prat list` keep working, `prat doctor`
-reports the problem and exits 2, and a profile that extends a broken parent fails like the parent.
+Runs, `prat list` and `prat help NAME` check each loaded file for TOML syntax, unknown keys, field
+types, names and `version` before merging, and fail on the first error. `prat doctor` and `prat
+config validate` report every file that fails to load (see below). A problem that belongs to one
+profile or workflow is reported only when that profile or workflow is used: a setting its agent does
+not support (including one from `[defaults]` or a parent), an `extends` that names no profile or
+forms a cycle, a native argument Pratfall reserves, or an invalid workflow step. A run of it, or
+`prat help NAME`, fails with that problem and exit 2; a workflow fails before any step starts when a
+step names a broken profile. Other profiles and `prat list` keep working, `prat doctor` reports the
+problem and exits 2, and a profile that extends a broken parent fails like the parent.
 
 `config validate` is the full check. It checks every profile and workflow, prints one line per
 problem (name collisions first, then profiles and workflows in file order) and exits 2 if there

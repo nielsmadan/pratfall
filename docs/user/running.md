@@ -19,7 +19,9 @@ prat cx "review this change"
   - [Colour](#colour)
 - [Get a completion notification](#get-a-completion-notification)
 - [Handle timeouts and failures](#handle-timeouts-and-failures)
+  - [Recover from a failed run](#recover-from-a-failed-run)
 - [Exit codes](#exit-codes)
+- [Use Pratfall in scripts and CI](#use-pratfall-in-scripts-and-ci)
 - [Output limits](#output-limits)
 - [Include extra directories](#include-extra-directories)
 - [Append instructions](#append-instructions)
@@ -572,6 +574,21 @@ unless a timeout, interruption, or runner error takes precedence. Unexpected fai
 `internal_error`; after a result has reached stdout, the failure is reported only on stderr. See
 [JSON errors and partial results](json.md#errors-and-partial-results) for the full contract.
 
+### Recover from a failed run
+
+What you see tells you where to look:
+
+| What happened | What you see | Fix |
+| --- | --- | --- |
+| A config file has a mistake, such as `agnt = "cc"` | Every run, `prat list`, `prat help NAME` and `prat config validate` fail with exit 2, naming the file, the table and the field, with a near match: `profiles.a: unknown field 'agnt'; did you mean 'agent'?` `prat doctor` still works: it prints the error under `Config`, lists the installed agents and exits 2. | Edit the file, then run `prat config validate`. |
+| One profile sets something its agent does not support, such as `max_turns` on Codex | Only a run of that profile fails, exit 2, naming the file, the profile and the field. Other profiles and `prat list profiles` keep working. `prat config validate` lists every such problem in one run. | Fix the profile; see [inspect and validate](profiles.md#inspect-and-validate). |
+| Ctrl-C | The agent's whole process group stops and Pratfall exits 130; see [handle timeouts and failures](#handle-timeouts-and-failures). | Run it again; Pratfall keeps nothing between runs. |
+| The agent is not logged in | The agent's own message appears once on stderr, then Pratfall's closing line, and the exit code follows the agent's status as [exit codes](#exit-codes) describes. `--json` has `status: "error"` and `error.code` `native_exit`. | Log in with the agent's own CLI; Pratfall never logs in for you. |
+| The agent's CLI was removed or is not on `PATH` | Exit 127, `executable 'gemini' was not found`, and with `--json` `error.code` `executable_not_found`; 126 when it exists but cannot be run. | Reinstall the agent, or fix `command` in `[agents.NAME]`; `prat doctor` lists what is installed. |
+
+Exit 2, 126 and 127 mean the agent never started. After any other failure it may have edited the
+working directory; Pratfall does not roll edits back. See [exit codes](#exit-codes).
+
 ## Exit codes
 
 Pratfall exits with one of these codes, with or without `--json`:
@@ -594,6 +611,39 @@ agent that exits 3 makes Pratfall exit 3, and one that exits 2 makes it exit 1. 
 [JSON errors](json.md#errors-and-partial-results) lists each code with its exit code. A
 [workflow](workflows.md#failure-and-interruption) exits with the code of its first failed step, or
 `128 + signal` when it is interrupted.
+
+## Use Pratfall in scripts and CI
+
+A script reads the result from stdout and the outcome from the exit code, and never needs a
+terminal:
+
+```sh
+out=$(prat simple --json "summarize the changelog")
+echo "$out" | jq -r '.status, .error.code'
+```
+
+- `--json` prints one [result object](json.md#run-results). Branch on `status` and, for a failure,
+  `error.code`; [JSON errors](json.md#errors-and-partial-results) lists the codes.
+- Without `--json`, the exit code alone says what failed: Pratfall refused the request (2), the
+  agent could not be started (126, 127), the run timed out (124), was interrupted or the agent was
+  killed by a signal (128 + signal), or the run failed (1 or the agent's own status); see
+  [exit codes](#exit-codes) for how a native status is mapped. With `--json`, `status` tells an
+  interruption from a signal death.
+- A cron job or CI step does not wait for input it was not given. With a text, `--prompt` or
+  `--file PATH` prompt, Pratfall never reads stdin, even when it is open and silent; it reads stdin
+  only when it is the sole prompt source or `--context -` asks for it.
+- `git diff | prat cc -t review` passes the diff as the template's input;
+  `git diff | prat cc --context - "review"` puts it first as a context block, then the prompt.
+- With stderr redirected to a file or a pipe, the launch and finish lines and the completion
+  notification are left out; the agent's own stderr and Pratfall's errors and warnings remain.
+- `--timeout 120` stops a stuck agent after 120 seconds and exits 124. Set it for unattended runs,
+  since the default is 3600 seconds.
+- A mistyped value flag, as in `prat cc --model --dry-run "…"`, is a usage error and nothing
+  launches.
+- With only an OpenRouter key, `provider = "openrouter"` and an OpenRouter `model` in a profile, or
+  `--provider openrouter --model MODEL`, run a supporting agent through OpenRouter. Which agents
+  support it, and which need `OPENROUTER_API_KEY` set before launch, is under
+  [providers](agents.md#providers).
 
 ## Output limits
 

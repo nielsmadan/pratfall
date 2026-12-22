@@ -36,6 +36,51 @@ prat cx "summarize this checkout"
 Here, `cx` is the alias for Codex. Run `prat list agents` to see which agents are installed and
 their aliases.
 
+## Replace your agent scripts
+
+`prat list` shows the installed agents with their aliases, and `prat --help` the commands and the
+run syntax.
+
+`prat cc "say hi"` prints the answer on stdout. On a terminal, stderr shows a launch line and a
+finish line (see [progress and diagnostics](running.md#watch-progress-and-diagnostics)).
+
+To convert a script that calls an agent with hand-written flags, preview the native command
+Pratfall would run before replacing the call:
+
+```sh
+prat cc --model claude-opus-5 --dry-run "review this change"
+```
+
+The preview prints the resolved command and the prompt without launching anything (see
+[preview a run](running.md#preview-a-run)). When it matches the script's `claude -p …` call,
+replace the call with `prat cc --model claude-opus-5 "review this change"`. Other native flags go
+after `--` ([pass native arguments](running.md#pass-native-arguments)).
+
+To keep settings you repeat, write the starter config and add profiles to it:
+
+```sh
+prat config init
+prat config validate
+prat list
+```
+
+`prat config init` creates a commented starter with mode `0600`, prints its path, and refuses to
+overwrite a file. Only `version = 1` is active; uncomment or add what you need (see [create a
+profile](profiles.md#create-a-profile)). `prat config validate` checks the result, and `prat list`
+shows the profiles in a Profiles section above the agents. For a project's own profiles, run
+`prat config init --local` to write a `.pratfile`; see
+[trust a `.pratfile`](profiles.md#trust-a-pratfile).
+
+A mistyped selector such as `prat revew-pr` exits 2. It names the closest profile, workflow or
+agent when there is one, and otherwise points to `prat list`.
+
+Two more run options suit interactive use. `git diff | prat cc -t summarize --edit`, with the
+starter config's `summarize` template uncommented, opens the composed prompt in `$VISUAL`,
+`$EDITOR` or `vi` before the run starts (see [edit the prompt](running.md#edit-the-prompt)), and
+`-x` prints only the first fenced code block of the answer, so
+`prat cc -x "write a bash script that …" > fix.sh` saves just the script (see
+[extract code](running.md#extract-code)).
+
 ## Enable shell completion
 
 `prat` completes subcommands, agent names and aliases, profiles, workflows, template names after

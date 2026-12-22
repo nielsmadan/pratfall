@@ -297,6 +297,11 @@ never started are reported as `skipped`. The workflow reports the first failed s
 exit code, and its error is `step 'NAME': MESSAGE`. There is no retry and no fallback, as for a
 single run.
 
+The failure is not saved: Pratfall keeps no state between runs and cannot resume a workflow. After
+fixing the cause, run it again from the start; every step runs again, including those that
+finished. If the failed run used `--json`, its result lists the steps and items that finished, with
+their outputs; read it before you rerun.
+
 The JSON results returned by all steps and instances of one workflow share a 64 MiB budget. The
 step or instance whose result crosses it fails with `stdout_limit_exceeded`, which stops new
 launches like any failure. Because the budget is shared, a large `each` step cannot keep growing
