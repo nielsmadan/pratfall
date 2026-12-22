@@ -71,8 +71,9 @@ shows the profiles in a Profiles section above the agents. For a project's own p
 `prat config init --local` to write a `.pratfile`; see
 [trust a `.pratfile`](profiles.md#trust-a-pratfile).
 
-A mistyped selector such as `prat revew-pr` exits 2. It names the closest profile, workflow or
-agent when there is one, and otherwise points to `prat list`.
+A mistyped selector such as `prat revew-pr` exits 2. It names the closest profile, workflow,
+agent or command when there is one (`prat lst` suggests `list`). Without a near match it reads
+`unknown selector 'revew-pr'; run 'prat list' to list selectors or 'prat --help' to list commands`.
 
 Two more run options suit interactive use. `git diff | prat cc -t summarize --edit`, with the
 starter config's `summarize` template uncommented, opens the composed prompt in `$VISUAL`,
