@@ -115,22 +115,33 @@ Path('shell.json').write_text(json.dumps({'stops': stops, 'holders': holders}))
 """
 
 
-_KILLING_SHELL = _JOB_SHELL.replace(
-    """    holders.append(os.tcgetpgrp(tty) == pid)
+_KILLING_SHELL = (
+    _JOB_SHELL.replace(
+        """    holders.append(os.tcgetpgrp(tty) == pid)
     os.tcsetpgrp(tty, pid)
     os.killpg(pid, signal.SIGCONT)
 """,
-    """    holders.append(os.tcgetpgrp(tty) == pid)
+        """    stopped_foregrounds.append(os.tcgetpgrp(tty))
     if len(stops) > 1:
         os.killpg(pid, signal.SIGKILL)
         continue
     os.tcsetpgrp(tty, os.getpgrp())
+    reclaimed = os.tcgetpgrp(tty)
     os.killpg(pid, signal.SIGTERM)
     os.killpg(pid, signal.SIGCONT)
 """,
-).replace(
-    "{'stops': stops, 'holders': holders}",
-    "{'stops': stops, 'shell_holds': os.tcgetpgrp(tty) == os.getpgrp()}",
+    )
+    .replace("stops, holders = [], []", "stops, stopped_foregrounds, reclaimed = [], [], None")
+    .replace(
+        "report['foreground'] = os.tcgetpgrp(tty) == os.getpgrp()",
+        "report.update(foreground_group=os.tcgetpgrp(tty), job_group=os.getpgrp())",
+    )
+    .replace(
+        "{'stops': stops, 'holders': holders}",
+        "{'stops': stops, 'stopped_foregrounds': stopped_foregrounds, "
+        "'reclaimed': reclaimed, 'shell_group': os.getpgrp(), 'job_group': pid, "
+        "'final_foreground': os.tcgetpgrp(tty)}",
+    )
 )
 
 
@@ -576,12 +587,15 @@ path.write_text('continued')
         _, stderr = session.process.communicate(timeout=15)
         assert session.process.returncode == 0, stderr.decode()
     report = json.loads((tmp_path / "report.json").read_text())
-    assert report == {
-        "error": "InputInterrupted('interrupted by SIGTERM (signal 15)')",
-        "foreground": False,
-    }
     shell = json.loads((tmp_path / "shell.json").read_text())
-    assert shell == {"stops": [signal.SIGTSTP], "shell_holds": True}
+    editor_path = tmp_path / "editor.json"
+    editor = json.loads(editor_path.read_text()) if editor_path.exists() else {}
+    evidence = {"job": report, "shell": shell, "editor_group": editor.get("group")}
+    assert report.get("error") == "InputInterrupted('interrupted by SIGTERM (signal 15)')", evidence
+    assert report["foreground_group"] != report["job_group"], evidence
+    assert shell["stops"] == [signal.SIGTSTP], evidence
+    assert shell["reclaimed"] == shell["shell_group"], evidence
+    assert shell["final_foreground"] == shell["shell_group"], evidence
     assert list((tmp_path / "temp").iterdir()) == []
 
 
