@@ -14,6 +14,13 @@ profile: a few builder guides, plus separate user guides, external references, a
 | Repeat installed-package checks | [Local package verification](release.md#check-installed-packages-locally) |
 | Understand an accepted documentation or architecture choice | [Decisions](decisions/) |
 | Decide whether a native control gets a public flag | [ADR 0007](decisions/0007-add-a-public-flag-only-for-a-shared-value.md) |
+| See which controls were removed for lacking a shared meaning | [ADR 0008](decisions/0008-remove-controls-with-no-shared-meaning.md) |
+| Decide which native arguments Pratfall passes, and in what order | [ADR 0009](decisions/0009-pass-native-arguments-except-those-that-break-prat.md) |
+| Decide when a broken or colliding config entry fails a run | [ADR 0010](decisions/0010-fail-a-broken-config-entry-only-where-it-is-used.md) |
+| Change the prompt limit, the argument limit or the default timeout | [ADR 0011](decisions/0011-let-the-user-set-the-prompt-and-time-limits.md) |
+| Change what a run prints, or the result fields a script reads | [ADR 0012](decisions/0012-keep-the-output-and-diagnostics-contract-small.md) |
+| Change how a workflow validates, launches or stops | [ADR 0013](decisions/0013-validate-every-workflow-step-before-launching-any.md) |
+| Change OpenRouter routing, `env` or `cost_usd` with a provider | [ADR 0014](decisions/0014-route-an-agent-through-openrouter-with-provider-and-env.md) |
 
 ## Maintenance
 
