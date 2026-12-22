@@ -12,6 +12,7 @@ profile: a few builder guides, plus separate user guides, external references, a
 | Prepare a release or maintain Homebrew distribution | [Release and distribution](release.md) |
 | Re-record or re-render the README demo GIF (tooling, not docs) | [README demo](../demo/README.md) |
 | Repeat installed-package checks | [Local package verification](release.md#check-installed-packages-locally) |
+| Repeat the stub-agent, Linux container, or real-agent release checks and compare results | [Release QA](tests/release-qa.md) |
 | Understand an accepted documentation or architecture choice | [Decisions](decisions/) |
 | Decide whether a native control gets a public flag | [ADR 0007](decisions/0007-add-a-public-flag-only-for-a-shared-value.md) |
 | See which controls were removed for lacking a shared meaning | [ADR 0008](decisions/0008-remove-controls-with-no-shared-meaning.md) |
@@ -29,5 +30,7 @@ profile: a few builder guides, plus separate user guides, external references, a
 - `reference/` tracks external interfaces. Preserve evidence dates and versions; update them only
   after rechecking the corresponding source or probe.
 - `decisions/` records accepted choices. Supersede an ADR with a new record rather than rewriting it.
-- Keep repeatable verification commands in the relevant guide and results with release artifacts.
+- Keep repeatable verification commands in the relevant guide and results with release artifacts,
+  except the manual QA procedures and baselines a later release compares against, which live in
+  `tests/`.
 - Harvest useful knowledge from completed plans, specs, reviews, and QA output, then remove them.

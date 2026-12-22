@@ -12,6 +12,7 @@ asynchronously; local success confirms the Git push. The
 - [Prepare and publish](#prepare-and-publish)
 - [Verify artifacts before publication](#verify-artifacts-before-publication)
 - [Check installed packages locally](#check-installed-packages-locally)
+- [Repeat the manual QA passes](#repeat-the-manual-qa-passes)
 - [Retry a partial publication](#retry-a-partial-publication)
 - [Update Homebrew](#update-homebrew)
 
@@ -123,6 +124,12 @@ An offline sdist installation can reuse uv's cached wheel. To check the source b
 preinstall the backend dependencies and add
 `--no-cache --reinstall --offline --no-index --no-deps --no-build-isolation` to
 `uv pip install --python ENV/bin/python SDIST`. Confirm that output reports building the sdist.
+
+## Repeat the manual QA passes
+
+Before a release that touches execution, parsing or messages, also repeat the stub-agent pass and
+the Linux container pass, and compare with the last release's results, the stub-agent pass group
+by group. The procedures, and the 1.5.0 results, are in [Release QA](tests/release-qa.md).
 
 ## Retry a partial publication
 
