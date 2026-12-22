@@ -586,11 +586,12 @@ path.write_text('continued')
     with editor_session(tmp_path, code, controller=_KILLING_SHELL) as session:
         _, stderr = session.process.communicate(timeout=15)
         assert session.process.returncode == 0, stderr.decode()
-    report = json.loads((tmp_path / "report.json").read_text())
+    report_path = tmp_path / "report.json"
+    report = json.loads(report_path.read_text()) if report_path.exists() else {}
     shell = json.loads((tmp_path / "shell.json").read_text())
     editor_path = tmp_path / "editor.json"
     editor = json.loads(editor_path.read_text()) if editor_path.exists() else {}
-    evidence = {"job": report, "shell": shell, "editor_group": editor.get("group")}
+    evidence = json.dumps({"job": report, "shell": shell, "editor_group": editor.get("group")})
     assert report.get("error") == "InputInterrupted('interrupted by SIGTERM (signal 15)')", evidence
     assert report["foreground_group"] != report["job_group"], evidence
     assert shell["stops"] == [signal.SIGTSTP], evidence
