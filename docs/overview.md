@@ -14,6 +14,7 @@ profile: a few builder guides, plus separate user guides, external references, a
 | Repeat installed-package checks | [Local package verification](release.md#check-installed-packages-locally) |
 | Repeat the stub-agent, Linux container, or real-agent release checks and compare results | [Release QA](tests/release-qa.md) |
 | Understand an accepted documentation or architecture choice | [Decisions](decisions/) |
+| See what was left out of the current release and why | [Roadmap](roadmap.md) |
 | Decide whether a native control gets a public flag | [ADR 0007](decisions/0007-add-a-public-flag-only-for-a-shared-value.md) |
 | See which controls were removed for lacking a shared meaning | [ADR 0008](decisions/0008-remove-controls-with-no-shared-meaning.md) |
 | Decide which native arguments Pratfall passes, and in what order | [ADR 0009](decisions/0009-pass-native-arguments-except-those-that-break-prat.md) |
