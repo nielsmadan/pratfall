@@ -10,6 +10,7 @@ from pratfall.limits import DEFAULT_MAX_PARALLEL, WORKFLOW_EACH_ITEMS
 type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
 
 Activity = Literal["starting", "working", "reasoning", "tool", "answering", "finishing"]
+ResultStatus = Literal["success", "error", "interrupted", "timeout"]
 
 NotifyMethod = Literal["auto", "osc9", "osc777", "osc99", "bel"]
 NOTIFY_METHODS: tuple[NotifyMethod, ...] = ("auto", "osc9", "osc777", "osc99", "bel")
@@ -221,7 +222,7 @@ class NormalizedResult:
     agent: str | None
     profile: str | None
     model: str | None
-    status: str
+    status: ResultStatus
     output: str
     exit_code: int
     native_exit_code: int | None

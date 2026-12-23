@@ -5389,7 +5389,9 @@ def step_result(capsys: pytest.CaptureFixture[str]) -> dict[str, object]:
 def run_step(
     stdin: io.BytesIO, tmp_path: Path, watch: Callable[[int], None] = lambda _: None
 ) -> int:
-    return dispatch_module._step_command(stdin, tmp_path, os.environ, watch)
+    return dispatch_module._step_command(
+        stdin, tmp_path, os.environ, watch, workflow_spec_bytes(DEFAULT_MAX_PROMPT)
+    )
 
 
 def step_prompt(capsys: pytest.CaptureFixture[str]) -> str:
@@ -5641,7 +5643,7 @@ def test_step_entry_starts_watchdog_with_spec_parent_and_detaches_stdin(
 
     monkeypatch.setattr(cli_module, "_start_parent_watchdog", watched.append)
     monkeypatch.setattr(cli_module, "_detach_stdin", lambda: io.BytesIO(b"{}"))
-    monkeypatch.setattr(cli_module, "_step_command", step)
+    monkeypatch.setattr(dispatch_module, "_step_command", step)
     assert cli_module._step_entry() == 0
     assert watched == [4242]
     assert len(seen) == 1
@@ -6045,3 +6047,43 @@ def test_cwd_error_names_the_flag_like_other_path_options(
     target = tmp_path / name
     assert main(["cc", "--cwd", str(target), "--dry-run", "hi"]) == 2
     assert capsys.readouterr().err == f"prat: --cwd: {problem}: {target}\n"
+
+
+def test_spec_bytes_ignores_non_ascii_digits() -> None:
+    assert cli_module._spec_bytes("²") == workflow_spec_bytes(DEFAULT_MAX_PROMPT)
+
+
+def test_trace_bytes_write_failure_normalizes_to_output_io_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class FailingTraceDiagnostics(presentation_module._StreamDiagnostics):
+        def bytes(self, data: bytes) -> None:
+            raise OSError("trace pipe broken")
+
+    def failing_diagnostics(*, progress: bool) -> presentation_module._StreamDiagnostics:
+        del progress
+        return FailingTraceDiagnostics()
+
+    config = write_agent(tmp_path, "codex", "raise AssertionError('fake run replaced')")
+    process = ProcessResult(
+        ConsumedCapture(DecodedOutput(output="KEEP")),
+        b"",
+        0,
+        12,
+        process_group=123,
+    )
+    cleaned: list[int] = []
+    monkeypatch.setattr(dispatch_module, "run", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(dispatch_module, "cleanup_process_group", cleaned.append)
+    monkeypatch.setattr(dispatch_module, "_diagnostics_for", failing_diagnostics)
+    monkeypatch.setattr(dispatch_module, "_trace_stdout", lambda *_args: b"raw trace\n")
+    assert main(["cx", "prompt", "--config", str(config), "--trace", "--json"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["error"] == {
+        "code": "output_io_error",
+        "message": "cannot write diagnostics to stderr: trace pipe broken",
+    }
+    assert result["output"] == "KEEP"
+    assert cleaned == [123]

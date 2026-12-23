@@ -44,7 +44,7 @@ def test_did_you_mean_suggests_only_matches_at_three_quarters_similarity(
 
 _SOURCE = Path(__file__).resolve().parents[1] / "src" / "pratfall"
 _MESSAGE_CALLS = frozenset(
-    {"PratError", "ResultError", "malformed", "_protocol", "_argument_error"}
+    {"PratError", "ResultError", "malformed", "_protocol", "_argument_error", "_fail"}
 )
 _PROPER_NOUNS = frozenset(
     {word for agent in AGENTS for word in agent.label.split()} | {"Claude", "Qwen", "Grok", "Vibe"}

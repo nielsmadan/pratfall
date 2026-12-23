@@ -419,7 +419,7 @@ def test_schema_failure_cleanup_preserves_native_precedence(
     )
     process, result = dispatch._present_run(plan, _StreamDiagnostics(), process)
     assert groups == [123]
-    error = normalize(resolved, process, result).error
+    error = result.error
     assert error is not None
     assert error.code == (
         "native_signal" if native_exit < 0 else "native_exit" if native_exit else "protocol_error"

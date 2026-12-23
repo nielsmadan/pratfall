@@ -15,15 +15,18 @@ from pratfall.cli.parsing import (
     _CONFIG_COMMAND_HELP,
     _MANAGEMENT_HELP,
     _RUN_OPTIONS,
+    SHELLS,
     _parsers,
     build_parser,
 )
 from pratfall.cli.shell_completion import (
     _DIR_FLAGS,
     _FILE_FLAGS,
+    _SHELL_SCRIPTS,
     _TEMPLATE_FLAGS,
     Loader,
     _complete,
+    _config_value,
     _rejoin_wordbreaks,
     _run_flags,
 )
@@ -1022,3 +1025,12 @@ def test_help_completes_selectors_and_commands(tmp_path: Path) -> None:
     assert {"cc", "claude", "cleaner", "list", "config", "version"} <= set(offered)
     assert words(["help", "config", ""], tmp_path) == ["init", "path", "validate"]
     assert words(["version", "--"], tmp_path) == ["--help", "--json"]
+
+
+def test_shell_scripts_cover_every_declared_shell() -> None:
+    assert set(_SHELL_SCRIPTS) == set(SHELLS)
+
+
+def test_config_value_handles_empty_or_whitespace_explicit_path() -> None:
+    assert _config_value("") == ""
+    assert _config_value("   ") == "   "

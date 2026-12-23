@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import replace
 from functools import partial
@@ -23,7 +23,15 @@ from pratfall.catalog import AGENTS, BY_NAME, BY_SELECTOR
 from pratfall.cli import dispatch as dispatch_module
 from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
-from pratfall.cli.doctor import ConfigCheck, Which, _doctor, _doctor_inventory, _version_result
+from pratfall.cli import presentation as presentation_module
+from pratfall.cli.doctor import (
+    AgentCheck,
+    ConfigCheck,
+    Which,
+    _doctor,
+    _doctor_inventory,
+    _version_result,
+)
 from pratfall.cli.listing import agent_line
 from pratfall.cli.parsing import (
     _COMMAND_EXAMPLES,
@@ -33,7 +41,9 @@ from pratfall.cli.parsing import (
     _RUN_OPTIONS,
     _WORKFLOW_FLAGS,
     _parse_run,
+    help_request,
     run_options_text,
+    run_selector,
 )
 from pratfall.cli.presentation import display_width
 from pratfall.cli.shell_completion import _run_flags
@@ -1574,6 +1584,7 @@ def test_doctor_versions_shows_versions_and_probe_failures(
 ) -> None:
     directory = _doctor_bin(tmp_path, monkeypatch)
     (directory / "codex").write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+    monkeypatch.setattr(doctor_module, "VERSION_TIMEOUT", 15.0)
     assert main(["doctor", "--versions"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[4:7] == [
@@ -1749,7 +1760,7 @@ def test_doctor_version_timeout_is_diagnostic(
     assert (
         _doctor(
             _unchecked(loaded),
-            True,
+            json_mode=True,
             versions=True,
             cwd=tmp_path,
             which=_absolute_only,
@@ -1782,7 +1793,7 @@ def test_doctor_version_runner_failures_read_as_version_probe_failures(
     assert (
         _doctor(
             checked,
-            False,
+            json_mode=False,
             versions=True,
             cwd=tmp_path,
             which=_absolute_only,
@@ -1892,7 +1903,7 @@ def test_doctor_version_interruption_during_probe_stops_and_restores_handlers(
     try:
         exit_code = _doctor(
             _unchecked(loaded),
-            True,
+            json_mode=True,
             versions=True,
             cwd=tmp_path,
             which=_absolute_only,
@@ -1902,6 +1913,7 @@ def test_doctor_version_interruption_during_probe_stops_and_restores_handlers(
         sender.join()
     assert exit_code == 128 + chosen
     result = json.loads(capsys.readouterr().out)
+    assert list(result)[:4] == ["schema_version", "status", "exit_code", "error"]
     assert result["status"] == "interrupted"
     assert result["exit_code"] == 128 + chosen
     assert result["error"]["code"] == "interrupted"
@@ -1919,7 +1931,9 @@ def test_interrupted_text_doctor_versions_ends_with_check_interrupted(
     config = _version_config(tmp_path, {"codex": [sys.executable, "-c", code]})
     loaded = load_config(config, cwd=tmp_path, env=os.environ)
     checked = _unchecked(loaded)
-    assert _doctor(checked, False, versions=True, cwd=tmp_path, which=_absolute_only) == 130
+    assert (
+        _doctor(checked, json_mode=False, versions=True, cwd=tmp_path, which=_absolute_only) == 130
+    )
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
     assert lines[:2] == ["Config", ""]
@@ -1941,7 +1955,10 @@ def test_text_doctor_interrupted_during_discovery_shows_no_agent_count(
             os.kill(os.getpid(), signal.SIGINT)
 
     checked = _unchecked(loaded)
-    assert _doctor(checked, False, versions=True, cwd=tmp_path, which=interrupt_after_one) == 130
+    assert (
+        _doctor(checked, json_mode=False, versions=True, cwd=tmp_path, which=interrupt_after_one)
+        == 130
+    )
     captured = capsys.readouterr()
     assert captured.out == "Config\n\ncheck interrupted\n"
     assert captured.err == "prat: interrupted by SIGINT (signal 2)\n"
@@ -1990,7 +2007,7 @@ def test_doctor_version_interruption_before_first_inventory_item_is_normalized(
 
     def interrupt_before_inventory(
         loaded: Config, which: Which, interruption: InterruptionState | None = None
-    ) -> list[dict[str, object]]:
+    ) -> list[AgentCheck]:
         assert interruption is not None
         os.kill(os.getpid(), signal.SIGINT)
         return _doctor_inventory(loaded, which, interruption)
@@ -2087,7 +2104,7 @@ def test_doctor_version_interruption_during_probe_selection_prevents_launch(
     assert (
         _doctor(
             _unchecked(replace(loaded, commands=commands)),
-            True,
+            json_mode=True,
             versions=True,
             cwd=tmp_path,
             which=_absolute_only,
@@ -2124,7 +2141,7 @@ def test_doctor_version_interruption_during_result_preparation_is_normalized(
         return run_process(invocation, cwd, timeout, limits=limits)
 
     def interrupt_agent_lines(
-        records: list[dict[str, object]], *, versions: bool, complete: bool
+        records: Sequence[AgentCheck], *, versions: bool, complete: bool
     ) -> list[str]:
         nonlocal agent_lines_calls
         agent_lines_calls += 1
@@ -2624,12 +2641,12 @@ def test_config_validate_reports_workflow_errors(
 def test_doctor_inventory_reports_paths_from_the_given_lookup() -> None:
     found = {"codex": "/opt/bin/codex"}
     records = _doctor_inventory(Config(Path("config.toml")), found.get)
-    codex = next(record for record in records if record["agent"] == "codex")
-    claude = next(record for record in records if record["agent"] == "claude")
-    assert codex["path"] == "/opt/bin/codex"
-    assert codex["installed"] is True
-    assert claude["path"] is None
-    assert claude["installed"] is False
+    codex = next(record for record in records if record.agent == "codex")
+    claude = next(record for record in records if record.agent == "claude")
+    assert codex.path == "/opt/bin/codex"
+    assert codex.installed is True
+    assert claude.path is None
+    assert claude.installed is False
 
 
 def test_unknown_template_is_rejected_from_config_data() -> None:
@@ -2654,7 +2671,9 @@ def test_prepare_run_rejects_schema_with_extract_before_reading_the_prompt(
         ExitStack() as resources,
         pytest.raises(PratError, match="--extract cannot be combined with --schema"),
     ):
-        dispatch_module._prepare_run(parsed, config, resolved, tmp_path, resources, ())
+        dispatch_module._prepare_run(
+            parsed, config, resolved, tmp_path, dispatch_module._RunState(resources=resources), ()
+        )
 
 
 @pytest.mark.parametrize(
@@ -3963,3 +3982,65 @@ def test_dry_run_finds_the_agent_on_the_path_its_profile_sets(
         assert captured.out.startswith("command: gemini --output-format json --prompt=hi\n")
     else:
         assert captured.err == "prat: executable 'gemini' cannot be executed\n"
+
+
+def test_config_and_trust_text_output_escapes_control_characters_while_json_stays_raw(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dirty = tmp_path / "dir\x1b[31m"
+    dirty.mkdir()
+    config = dirty / "config.toml"
+
+    assert main(["config", "init", "--config", str(config)]) == 0
+    assert "\\x1b[31m" in capsys.readouterr().out
+    assert main(["config", "validate", "--config", str(config)]) == 0
+    assert "\\x1b[31m" in capsys.readouterr().out
+
+    assert main(["trust", str(dirty)]) == 0
+    assert "\\x1b[31m" in capsys.readouterr().out
+    assert main(["trust", "--list"]) == 0
+    assert "\\x1b[31m" in capsys.readouterr().out
+    assert main(["trust", "--list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["directories"][0]["path"] == str(dirty.resolve())
+    assert main(["trust", "--revoke", str(dirty)]) == 0
+    assert "\\x1b[31m" in capsys.readouterr().out
+
+
+def test_help_json_internal_failure_emits_json_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boom(*_args: object) -> int:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(dispatch_module, "_show_help", boom)
+    assert main(["claude", "--help", "--json"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    payload = json.loads(captured.out)
+    assert payload["error"]["code"] == "internal_error"
+    assert "RuntimeError: boom" in payload["error"]["message"]
+
+
+def test_help_request_uses_last_repeated_config_flag() -> None:
+    request = help_request(["work", "--config", "first.toml", "--config", "second.toml", "--help"])
+    assert request is not None
+    assert request.config == "second.toml"
+
+
+def test_workflow_refusal_skips_when_config_flag_has_no_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_selector(["wf", "--model", "x", "--config"]) == (None, None)
+    config = tmp_path / "config-home/pratfall/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        'version = 1\n[workflows.wf]\n[[workflows.wf.steps]]\nname = "a"\nselector = "cx"\n',
+        encoding="utf-8",
+    )
+    assert main(["wf", "--model", "x", "--config"]) == 2
+    assert "--config" in capsys.readouterr().err
+
+
+def test_stderr_is_tty_handles_stream_without_isatty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "stderr", object())
+    assert presentation_module._stderr_is_tty() is False

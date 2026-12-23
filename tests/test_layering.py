@@ -81,7 +81,7 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
             "workflow_plan",
         }
     ),
-    "output": frozenset({"codes", "fences", "models", "notify", "runner", "schema"}),
+    "output": frozenset({"codes", "models", "notify", "runner", "schema"}),
     "cli": frozenset(
         {
             "adapters",
@@ -90,6 +90,7 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
             "config",
             "consumer",
             "errors",
+            "fences",
             "interruption",
             "instructions",
             "limits",
@@ -110,38 +111,32 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
     "__main__": frozenset({"cli"}),
 }
 
-ADAPTER_SHARED: frozenset[str] = frozenset(
-    {"accounting", "native_args", "providers", "whole_json", "opencode_stream"}
-)
-
-ADAPTER_AGENTS: frozenset[str] = frozenset(
-    {
-        "amp",
-        "antigravity",
-        "claude",
-        "codex",
-        "copilot",
-        "cortex",
-        "crush",
-        "cursor",
-        "devin",
-        "droid",
-        "gemini",
-        "goose",
-        "grok",
-        "kilo",
-        "hermes",
-        "kimi",
-        "kiro",
-        "openclaw",
-        "opencode",
-        "pi",
-        "qwen",
-        "reasonix",
-        "vibe",
-        "warp",
-    }
-)
+ADAPTER_AGENT_IMPORTS: Mapping[str, frozenset[str]] = {
+    "amp": frozenset({"accounting", "native_args"}),
+    "antigravity": frozenset({"accounting", "native_args"}),
+    "claude": frozenset({"accounting", "native_args", "providers", "whole_json"}),
+    "codex": frozenset({"accounting", "native_args", "providers", "whole_json"}),
+    "copilot": frozenset({"accounting", "native_args", "whole_json"}),
+    "cortex": frozenset({"native_args"}),
+    "crush": frozenset({"native_args"}),
+    "cursor": frozenset({"native_args", "whole_json"}),
+    "devin": frozenset({"native_args"}),
+    "droid": frozenset({"native_args", "whole_json"}),
+    "gemini": frozenset({"accounting", "native_args", "whole_json"}),
+    "goose": frozenset({"accounting", "native_args", "providers", "whole_json"}),
+    "grok": frozenset({"accounting", "native_args", "whole_json"}),
+    "hermes": frozenset({"native_args", "providers"}),
+    "kilo": frozenset({"native_args", "opencode_stream", "providers"}),
+    "kimi": frozenset({"native_args", "whole_json"}),
+    "kiro": frozenset({"native_args"}),
+    "openclaw": frozenset({"accounting", "native_args", "providers", "whole_json"}),
+    "opencode": frozenset({"native_args", "opencode_stream", "providers"}),
+    "pi": frozenset({"accounting", "native_args", "providers"}),
+    "qwen": frozenset({"accounting", "native_args"}),
+    "reasonix": frozenset({"accounting", "native_args", "whole_json"}),
+    "vibe": frozenset({"native_args", "whole_json"}),
+    "warp": frozenset({"native_args"}),
+}
 
 SIBLING_IMPORTS_ALLOWED: Mapping[str, Mapping[str, frozenset[str]]] = {
     "adapters": {
@@ -151,8 +146,8 @@ SIBLING_IMPORTS_ALLOWED: Mapping[str, Mapping[str, frozenset[str]]] = {
         "providers": frozenset(),
         "whole_json": frozenset(),
         "opencode_stream": frozenset({"accounting"}),
-        "registry": ADAPTER_AGENTS,
-        **dict.fromkeys(sorted(ADAPTER_AGENTS), ADAPTER_SHARED),
+        "registry": frozenset(ADAPTER_AGENT_IMPORTS),
+        **ADAPTER_AGENT_IMPORTS,
     },
     "cli": {
         "parsing": frozenset(),
@@ -348,6 +343,35 @@ def test_sibling_imports_stay_within_the_stated_group_order() -> None:
         not in SIBLING_IMPORTS_ALLOWED.get(_group(source), {}).get(_leaf(source), frozenset())
     )
     assert violations == []
+
+
+def _graph_cycles(group: str, graph: Mapping[str, frozenset[str]]) -> list[str]:
+    cycles: list[str] = []
+    state: dict[str, int] = {}
+
+    def visit(node: str, path: list[str]) -> None:
+        state[node] = 1
+        for target in sorted(graph.get(node, frozenset())):
+            if state.get(target) == 1:
+                start = path.index(target)
+                cycles.append(f"{group}: {' -> '.join([*path[start:], target])}")
+            elif state.get(target, 0) == 0:
+                visit(target, [*path, target])
+        state[node] = 2
+
+    for leaf in sorted(graph):
+        if state.get(leaf, 0) == 0:
+            visit(leaf, [leaf])
+    return cycles
+
+
+def test_sibling_import_allowances_are_acyclic() -> None:
+    cycles = [
+        cycle
+        for group, graph in SIBLING_IMPORTS_ALLOWED.items()
+        for cycle in _graph_cycles(group, graph)
+    ]
+    assert cycles == []
 
 
 def test_package_root_imports_are_declared() -> None:

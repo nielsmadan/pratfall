@@ -27,7 +27,7 @@ from pratfall.nonblocking import (
     TRUNCATION_NOTE_WAIT,
     write_nonblocking,
 )
-from pratfall.output import format_duration
+from pratfall.notify import format_duration
 from pratfall.prompt_input import PromptLimit, argument_limit_text, size_text
 
 ACTIVITY_LABELS: Mapping[Activity, str] = MappingProxyType(
@@ -86,19 +86,21 @@ def each_options(step: WorkflowStep) -> list[str]:
     return [option for option, shown in candidates if shown]
 
 
-_CONTROL_ESCAPES = (
+_CONTROL_ESCAPES: Mapping[int, str] = MappingProxyType(
     {code: f"\\x{code:02x}" for code in (*range(0x20), *range(0x7F, 0xA0)) if code != ord("\t")}
     | {ord("\n"): "\\n", ord("\r"): "\\r"}
     | {code: f"\\u{code:04x}" for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))}
 )
-_PREVIEW_ESCAPES = {code: text for code, text in _CONTROL_ESCAPES.items() if code != ord("\n")}
+_PREVIEW_ESCAPES: Mapping[int, str] = MappingProxyType(
+    {code: text for code, text in _CONTROL_ESCAPES.items() if code != ord("\n")}
+)
 
 
 def _escape_controls(text: str) -> str:
     return text.translate(_CONTROL_ESCAPES)
 
 
-_TABLE_ESCAPES = _CONTROL_ESCAPES | {ord("\t"): "\\t"}
+_TABLE_ESCAPES: Mapping[int, str] = MappingProxyType({**_CONTROL_ESCAPES, ord("\t"): "\\t"})
 _MIN_CUT_WIDTH = 20
 
 
@@ -346,7 +348,7 @@ def _internal_message(error: Exception) -> str:
 def _stderr_is_tty() -> bool:
     try:
         return sys.stderr.isatty()
-    except (ValueError, OSError):
+    except (AttributeError, ValueError, OSError):
         return False
 
 
@@ -379,7 +381,9 @@ class _StdoutLatch:
     emitted: bool = False
 
 
-_SCHEMA_TRANSPORT_TEXT = {"file": "temporary prepared file", "inline": "inline JSON"}
+_SCHEMA_TRANSPORT_TEXT: Mapping[str, str] = MappingProxyType(
+    {"file": "temporary prepared file", "inline": "inline JSON"}
+)
 
 
 class PromptPreview(NamedTuple):

@@ -7,13 +7,6 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import BinaryIO
 
-from pratfall.cli.dispatch import (
-    _command_help,
-    _dispatch,
-    _run_command,
-    _step_command,
-    _step_failure,
-)
 from pratfall.cli.parsing import (
     SELECTOR_REQUIRED,
     _json_requested,
@@ -34,11 +27,6 @@ from pratfall.cli.presentation import (
 from pratfall.cli.shell_completion import _complete_command
 from pratfall.errors import PratError, plain_reason
 from pratfall.limits import DEFAULT_MAX_PROMPT, WORKFLOW_WATCHDOG_INTERVAL, workflow_spec_bytes
-from pratfall.workflow_supervisor import (
-    OPEN_FILES_VARIABLE,
-    SPEC_BYTES_VARIABLE,
-    restore_open_files,
-)
 
 
 def _watch_parent(
@@ -74,6 +62,13 @@ def _detach_stdin() -> BinaryIO:
 
 
 def _step_entry() -> int:
+    from pratfall.cli.dispatch import _step_command, _step_failure  # noqa: PLC0415
+    from pratfall.workflow_supervisor import (  # noqa: PLC0415
+        OPEN_FILES_VARIABLE,
+        SPEC_BYTES_VARIABLE,
+        restore_open_files,
+    )
+
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     restore_open_files(os.environ.pop(OPEN_FILES_VARIABLE, ""))
     if _stdin_is_tty():
@@ -95,7 +90,11 @@ def _step_entry() -> int:
 
 
 def _spec_bytes(value: str) -> int:
-    return int(value) if value.isdigit() else workflow_spec_bytes(DEFAULT_MAX_PROMPT)
+    return (
+        int(value)
+        if value.isascii() and value.isdigit()
+        else workflow_spec_bytes(DEFAULT_MAX_PROMPT)
+    )
 
 
 def _main(argv: Sequence[str] | None = None) -> int:
@@ -105,6 +104,8 @@ def _main(argv: Sequence[str] | None = None) -> int:
     if arguments[:1] == ["__step"]:
         return _step_entry()
     if not _management_mode(arguments):
+        from pratfall.cli.dispatch import _run_command  # noqa: PLC0415
+
         return _run_command(arguments, Path.cwd(), os.environ)
     try:
         if version_json_requested(arguments):
@@ -112,6 +113,8 @@ def _main(argv: Sequence[str] | None = None) -> int:
             return 0
         help_path = json_help_path(arguments)
         if help_path is not None:
+            from pratfall.cli.dispatch import _command_help  # noqa: PLC0415
+
             _command_help(help_path, json_mode=True)
             return 0
         args = parse_management(arguments)
@@ -120,6 +123,8 @@ def _main(argv: Sequence[str] | None = None) -> int:
                 raise PratError(SELECTOR_REQUIRED, code="invalid_arguments")
             build_parser().print_help()
             return 0
+        from pratfall.cli.dispatch import _dispatch  # noqa: PLC0415
+
         return _dispatch(args, Path.cwd(), os.environ)
     except PratError as error:
         if _json_requested(arguments):

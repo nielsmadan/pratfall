@@ -17,28 +17,15 @@ from pratfall.instructions import validate_instructions
 from pratfall.models import MAX_TURNS, NO_TIMEOUT, OptionOrigin, Options
 from pratfall.prompt_input import PromptSource
 
-_TRI_STATE_FLAGS: Mapping[str, tuple[str, bool]] = MappingProxyType(
-    {
-        "--fast": ("fast", True),
-        "--no-fast": ("fast", False),
-        "--notify": ("notify", True),
-        "--no-notify": ("notify", False),
-    }
-)
-
-
-_RUN_SWITCHES = frozenset(
-    {"--json", "--dry-run", "--progress", "--trace", "-x", "--extract", "-e", "--edit"}
-)
-_RUN_FLAGS_WITHOUT_VALUE = _RUN_SWITCHES | frozenset(_TRI_STATE_FLAGS)
-
 _MANAGEMENT_HELP: Mapping[str, str] = MappingProxyType(
     {
         "list": "List profiles, workflows, templates and agents.",
         "doctor": "Check the config for problems and find installed agents.",
         "config": "Manage TOML configuration.",
         "trust": "Trust a directory, and everything under it, to load its .pratfile.",
-        "completion": "Print bash, fish or zsh completion code to load from a shell rc file.",
+        "completion": (
+            "Print bash, fish or zsh completion code for a shell rc file or completions directory."
+        ),
         "help": "Show help for prat, a selector, or a management command.",
         "version": "Show the version and exit.",
     }
@@ -85,32 +72,196 @@ _COMMAND_EXAMPLES: Mapping[tuple[str, ...], tuple[str, ...]] = MappingProxyType(
 )
 
 
-_RUN_VALUE_FLAGS: Mapping[str, str] = MappingProxyType(
-    {
-        "--config": "config",
-        "--cwd": "cwd",
-        "--effort": "effort",
-        "--max-budget-usd": "max_budget_usd",
-        "--max-turns": "max_turns",
-        "--model": "model",
-        "--provider": "provider",
-        "--schema": "schema",
-        "--session-id": "session_id",
-        "--timeout": "timeout",
-        "--file": "file",
-        "-f": "file",
-        "--context": "context",
-        "--add-dir": "add_dirs",
-        "--attachment": "attachments",
-        "--instructions": "instructions",
-        "--instructions-file": "instructions_file",
-        "--template": "template",
-        "-t": "template",
-        "--param": "parameters",
-        "--prompt": "prompt",
-    }
+@dataclass(frozen=True)
+class _RunOption:
+    label: str
+    flags: tuple[str, ...]
+    help: str
+    value_field: str | None = None
+    tri_state: str | None = None
+    workflow: bool = False
+
+
+_RUN_OPTIONS: tuple[_RunOption, ...] = (
+    _RunOption(
+        "--prompt TEXT",
+        ("--prompt",),
+        "Pass the prompt as text.",
+        value_field="prompt",
+        workflow=True,
+    ),
+    _RunOption(
+        "-f, --file PATH",
+        ("-f", "--file"),
+        "Read the prompt from a UTF-8 file; use - for stdin.",
+        value_field="file",
+        workflow=True,
+    ),
+    _RunOption(
+        "-t, --template NAME",
+        ("-t", "--template"),
+        "Apply a named prompt template; additional input is optional.",
+        value_field="template",
+    ),
+    _RunOption(
+        "--param NAME=VALUE",
+        ("--param",),
+        "Fill a prompt parameter; repeat for several.",
+        value_field="parameters",
+        workflow=True,
+    ),
+    _RunOption(
+        "--context PATH",
+        ("--context",),
+        "Prepend a UTF-8 context file, or - for stdin; repeat to include several.",
+        value_field="context",
+    ),
+    _RunOption(
+        "-x, --extract",
+        ("-x", "--extract"),
+        "Return the body of the first fenced code block from the answer.",
+    ),
+    _RunOption(
+        "-e, --edit", ("-e", "--edit"), "Edit the complete prompt in VISUAL, EDITOR, or vi."
+    ),
+    _RunOption("--model MODEL", ("--model",), "Override the profile model.", value_field="model"),
+    _RunOption(
+        "--provider PROVIDER",
+        ("--provider",),
+        "Route the run through a model provider: openrouter.",
+        value_field="provider",
+    ),
+    _RunOption(
+        "--session-id ID",
+        ("--session-id",),
+        "Set the native session id so its transcript can be located.",
+        value_field="session_id",
+    ),
+    _RunOption(
+        "--effort EFFORT",
+        ("--effort",),
+        "Override the native effort setting.",
+        value_field="effort",
+    ),
+    _RunOption(
+        "--fast / --no-fast",
+        ("--fast", "--no-fast"),
+        "Enable or disable supported native fast mode for this run.",
+        tri_state="fast",
+    ),
+    _RunOption(
+        "--timeout SECONDS",
+        ("--timeout",),
+        "Set the wall-clock deadline in seconds, or none (0 also turns it off).",
+        value_field="timeout",
+        workflow=True,
+    ),
+    _RunOption(
+        "--max-budget-usd USD",
+        ("--max-budget-usd",),
+        "Set a supported native USD budget.",
+        value_field="max_budget_usd",
+    ),
+    _RunOption(
+        "--max-turns COUNT",
+        ("--max-turns",),
+        "Set a supported native turn limit.",
+        value_field="max_turns",
+    ),
+    _RunOption(
+        "--cwd PATH",
+        ("--cwd",),
+        "Set the agent working directory.",
+        value_field="cwd",
+        workflow=True,
+    ),
+    _RunOption(
+        "--add-dir PATH",
+        ("--add-dir",),
+        "Add a native workspace directory; repeat to include several.",
+        value_field="add_dirs",
+    ),
+    _RunOption(
+        "--attachment PATH",
+        ("--attachment",),
+        "Attach a native image/file; repeat where supported.",
+        value_field="attachments",
+    ),
+    _RunOption(
+        "--instructions TEXT",
+        ("--instructions",),
+        "Append instructions while preserving native built-in guidance.",
+        value_field="instructions",
+    ),
+    _RunOption(
+        "--instructions-file PATH",
+        ("--instructions-file",),
+        "Read appended instructions from a UTF-8 file.",
+        value_field="instructions_file",
+    ),
+    _RunOption(
+        "--config PATH",
+        ("--config",),
+        "Merge PATH over global config instead of .pratfile.",
+        value_field="config",
+        workflow=True,
+    ),
+    _RunOption(
+        "--schema PATH",
+        ("--schema",),
+        "Request native JSON Schema output from a UTF-8 file.",
+        value_field="schema",
+    ),
+    _RunOption("--json", ("--json",), "Print one normalized JSON result.", workflow=True),
+    _RunOption(
+        "--progress",
+        ("--progress",),
+        "Print bounded live activity updates on stderr.",
+        workflow=True,
+    ),
+    _RunOption("--trace", ("--trace",), "Print captured native stdout on stderr.", workflow=True),
+    _RunOption(
+        "--notify / --no-notify",
+        ("--notify", "--no-notify"),
+        "Show or suppress the completion notification for this run.",
+        tri_state="notify",
+        workflow=True,
+    ),
+    _RunOption(
+        "--dry-run",
+        ("--dry-run",),
+        "Preview the resolved invocation without launching the agent.",
+        workflow=True,
+    ),
 )
 
+_RUN_VALUE_FLAGS: Mapping[str, str] = MappingProxyType(
+    {
+        flag: option.value_field
+        for option in _RUN_OPTIONS
+        if option.value_field is not None
+        for flag in option.flags
+    }
+)
+_TRI_STATE_FLAGS: Mapping[str, tuple[str, bool]] = MappingProxyType(
+    {
+        flag: (option.tri_state, index == 0)
+        for option in _RUN_OPTIONS
+        if option.tri_state is not None
+        for index, flag in enumerate(option.flags)
+    }
+)
+_RUN_SWITCHES = frozenset(
+    flag
+    for option in _RUN_OPTIONS
+    if option.value_field is None and option.tri_state is None
+    for flag in option.flags
+)
+_RUN_FLAGS_WITHOUT_VALUE = _RUN_SWITCHES | frozenset(_TRI_STATE_FLAGS)
+_RUN_FLAG_NAMES = frozenset(flag for option in _RUN_OPTIONS for flag in option.flags)
+_WORKFLOW_FLAGS = frozenset(
+    flag for option in _RUN_OPTIONS if option.workflow for flag in option.flags
+)
 _NUMBER_FLAGS = frozenset({"--max-budget-usd", "--max-turns", "--timeout"})
 
 _OPTION_FLAGS: Mapping[str, str] = MappingProxyType(
@@ -132,122 +283,6 @@ def option_flags(options: Options) -> dict[str, str]:
 
 SELECTOR_REQUIRED = "a selector is required; run 'prat --help'"
 
-_RUN_FLAG_NAMES = frozenset({*_RUN_VALUE_FLAGS, *_RUN_FLAGS_WITHOUT_VALUE})
-
-_WORKFLOW_FLAGS = frozenset(
-    {
-        "--param",
-        "--file",
-        "-f",
-        "--prompt",
-        "--config",
-        "--cwd",
-        "--timeout",
-        "--json",
-        "--dry-run",
-        "--progress",
-        "--trace",
-        "--notify",
-        "--no-notify",
-    }
-)
-
-
-@dataclass(frozen=True)
-class _RunOption:
-    label: str
-    flags: tuple[str, ...]
-    help: str
-
-
-_RUN_OPTIONS: tuple[_RunOption, ...] = (
-    _RunOption("--prompt TEXT", ("--prompt",), "Pass the prompt as text."),
-    _RunOption(
-        "-f, --file PATH", ("-f", "--file"), "Read the prompt from a UTF-8 file; use - for stdin."
-    ),
-    _RunOption(
-        "-t, --template NAME",
-        ("-t", "--template"),
-        "Apply a named prompt template; additional input is optional.",
-    ),
-    _RunOption("--param NAME=VALUE", ("--param",), "Fill a prompt parameter; repeat for several."),
-    _RunOption(
-        "--context PATH",
-        ("--context",),
-        "Prepend a UTF-8 context file, or - for stdin; repeat to include several.",
-    ),
-    _RunOption(
-        "-x, --extract",
-        ("-x", "--extract"),
-        "Return the body of the first fenced code block from the answer.",
-    ),
-    _RunOption(
-        "-e, --edit", ("-e", "--edit"), "Edit the complete prompt in VISUAL, EDITOR, or vi."
-    ),
-    _RunOption("--model MODEL", ("--model",), "Override the profile model."),
-    _RunOption(
-        "--provider PROVIDER",
-        ("--provider",),
-        "Route the run through a model provider: openrouter.",
-    ),
-    _RunOption(
-        "--session-id ID",
-        ("--session-id",),
-        "Set the native session id so its transcript can be located.",
-    ),
-    _RunOption("--effort EFFORT", ("--effort",), "Override the native effort setting."),
-    _RunOption(
-        "--fast / --no-fast",
-        ("--fast", "--no-fast"),
-        "Enable or disable supported native fast mode for this run.",
-    ),
-    _RunOption(
-        "--timeout SECONDS",
-        ("--timeout",),
-        "Set the wall-clock deadline in seconds, or none (0 also turns it off).",
-    ),
-    _RunOption("--max-budget-usd USD", ("--max-budget-usd",), "Set a supported native USD budget."),
-    _RunOption("--max-turns COUNT", ("--max-turns",), "Set a supported native turn limit."),
-    _RunOption("--cwd PATH", ("--cwd",), "Set the agent working directory."),
-    _RunOption(
-        "--add-dir PATH",
-        ("--add-dir",),
-        "Add a native workspace directory; repeat to include several.",
-    ),
-    _RunOption(
-        "--attachment PATH",
-        ("--attachment",),
-        "Attach a native image/file; repeat where supported.",
-    ),
-    _RunOption(
-        "--instructions TEXT",
-        ("--instructions",),
-        "Append instructions while preserving native built-in guidance.",
-    ),
-    _RunOption(
-        "--instructions-file PATH",
-        ("--instructions-file",),
-        "Read appended instructions from a UTF-8 file.",
-    ),
-    _RunOption(
-        "--config PATH", ("--config",), "Merge PATH over global config instead of .pratfile."
-    ),
-    _RunOption(
-        "--schema PATH", ("--schema",), "Request native JSON Schema output from a UTF-8 file."
-    ),
-    _RunOption("--json", ("--json",), "Print one normalized JSON result."),
-    _RunOption("--progress", ("--progress",), "Print bounded live activity updates on stderr."),
-    _RunOption("--trace", ("--trace",), "Print captured native stdout on stderr."),
-    _RunOption(
-        "--notify / --no-notify",
-        ("--notify", "--no-notify"),
-        "Show or suppress the completion notification for this run.",
-    ),
-    _RunOption(
-        "--dry-run", ("--dry-run",), "Preview the resolved invocation without launching the agent."
-    ),
-)
-
 _HELP_WIDTH = 100
 _RUN_COLUMN = 2 + max(len(option.label) for option in _RUN_OPTIONS) + 2
 _RUN_USAGE = "prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...] [-- NATIVE_ARGS]"
@@ -255,20 +290,23 @@ _WORKFLOW_USAGE = "prat [RUN_OPTIONS] {selector} [PROMPT | VALUE...]"
 _NO_INPUT_USAGE = "prat [RUN_OPTIONS] {selector}"
 
 
+def _option_lines(option: _RunOption) -> list[str]:
+    wrapped = textwrap.wrap(option.help, _HELP_WIDTH - _RUN_COLUMN)
+    return [
+        f"  {option.label}".ljust(_RUN_COLUMN) + wrapped[0],
+        *(" " * _RUN_COLUMN + line for line in wrapped[1:]),
+    ]
+
+
 def run_options_text(
     *, workflow: bool = False, supports: Callable[[str], bool] = lambda _setting: True
 ) -> str:
-    options = [
+    options = (
         option
         for option in _RUN_OPTIONS
-        if (not workflow or set(option.flags) <= _WORKFLOW_FLAGS) and _supported(option, supports)
-    ]
-    lines: list[str] = []
-    for option in options:
-        wrapped = textwrap.wrap(option.help, _HELP_WIDTH - _RUN_COLUMN)
-        lines.append(f"  {option.label}".ljust(_RUN_COLUMN) + wrapped[0])
-        lines.extend(" " * _RUN_COLUMN + line for line in wrapped[1:])
-    return "\n".join(lines)
+        if (not workflow or option.workflow) and _supported(option, supports)
+    )
+    return "\n".join(line for option in options for line in _option_lines(option))
 
 
 def selector_usage(selector: str, *, workflow: bool, takes_input: bool = True) -> str:
@@ -294,9 +332,7 @@ _OPTION_SETTINGS = frozenset(field.name for field in fields(Options))
 
 
 def _run_option_setting(option: _RunOption) -> str | None:
-    flag = option.flags[-1]
-    tri_state = _TRI_STATE_FLAGS.get(flag)
-    setting = tri_state[0] if tri_state is not None else _RUN_VALUE_FLAGS.get(flag)
+    setting = option.tri_state or option.value_field
     return setting if setting in _OPTION_SETTINGS else None
 
 
@@ -780,6 +816,17 @@ def _parse_run(arguments: list[str]) -> RunArguments:
     )
 
 
+def _validated[T](
+    values: Mapping[str, str],
+    key: str,
+    flag: str,
+    validator: Callable[[str, OptionOrigin], T],
+) -> T | None:
+    if key not in values:
+        return None
+    return validator(values[key], OptionOrigin(flag, "invalid_arguments"))
+
+
 def _run_options(
     values: dict[str, str],
     fast: bool | None,
@@ -794,20 +841,10 @@ def _run_options(
         )
     return Options(
         schema=_text_option(values.get("schema"), "--schema"),
-        instructions=(
-            validate_instructions(
-                values["instructions"], OptionOrigin("--instructions", "invalid_arguments")
-            )
-            if "instructions" in values
-            else None
-        ),
+        instructions=_validated(values, "instructions", "--instructions", validate_instructions),
         instructions_file=_text_option(values.get("instructions_file"), "--instructions-file"),
         model=_text_option(values.get("model"), "--model"),
-        provider=(
-            validate_provider(values["provider"], OptionOrigin("--provider", "invalid_arguments"))
-            if "provider" in values
-            else None
-        ),
+        provider=_validated(values, "provider", "--provider", validate_provider),
         effort=_text_option(values.get("effort"), "--effort"),
         timeout=_timeout_option(values.get("timeout")),
         max_budget_usd=_number_option(values.get("max_budget_usd"), "--max-budget-usd"),
@@ -815,13 +852,7 @@ def _run_options(
         fast=fast,
         add_dirs=tuple(repeated["add_dirs"]) or None,
         attachments=tuple(repeated["attachments"]) or None,
-        session_id=(
-            validate_session_id(
-                values["session_id"], OptionOrigin("--session-id", "invalid_arguments")
-            )
-            if "session_id" in values
-            else None
-        ),
+        session_id=_validated(values, "session_id", "--session-id", validate_session_id),
         native_args=native_arguments,
         notify=notify,
     )
@@ -966,7 +997,7 @@ def help_request(arguments: list[str]) -> HelpRequest | None:
     if not any(token.argument in {"-h", "--help"} for token in tokens):
         return None
     words = [token.argument for token in tokens if token.argument[:1] != "-"]
-    config = next((token.value for token in tokens if token.name == "--config"), None)
+    config = next((token.value for token in reversed(tokens) if token.name == "--config"), None)
     json = any(token.argument == "--json" for token in tokens)
     return HelpRequest(words[0] if words else None, config, json)
 
@@ -1041,6 +1072,8 @@ def refused_workflow_flag(arguments: list[str]) -> str | None:
 
 def run_selector(arguments: list[str]) -> tuple[str | None, str | None]:
     tokens = _scan_run(arguments).tokens
+    if any(token.name == "--config" and token.value is None for token in tokens):
+        return None, None
     words = (
         token.argument
         for token in tokens

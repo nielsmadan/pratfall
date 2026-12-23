@@ -10,13 +10,18 @@ from pratfall.codes import (
     signal_cause,
     signal_name,
 )
-from pratfall.fences import extract_code
-from pratfall.models import DecodedOutput, NormalizedResult, ResolvedProfile, ResultError
+from pratfall.models import (
+    DecodedOutput,
+    NormalizedResult,
+    ResolvedProfile,
+    ResultError,
+    ResultStatus,
+)
 from pratfall.notify import format_duration
 from pratfall.runner import ProcessResult
 from pratfall.schema import validate_json
 
-__all__ = ["extract_code", "format_duration", "normalize", "result_dict", "validation_error"]
+__all__ = ["normalize", "result_dict", "validation_error"]
 
 _DIAGNOSTIC_CHARS = 4096
 
@@ -26,12 +31,18 @@ def normalize(
     process: ProcessResult,
     decoded: DecodedOutput,
 ) -> NormalizedResult:
+    status, exit_code, error = _outcome(resolved, process, decoded)
+    return _result(resolved, process, decoded, status, exit_code, error)
+
+
+def _outcome(
+    resolved: ResolvedProfile,
+    process: ProcessResult,
+    decoded: DecodedOutput,
+) -> tuple[ResultStatus, int, ResultError | None]:
     after = f" after {format_duration(process.duration_ms)}"
     if process.interrupted_by is not None:
-        return _result(
-            resolved,
-            process,
-            decoded,
+        return (
             "interrupted",
             SIGNAL_EXIT_BASE + process.interrupted_by,
             None if process.error is None else _timed(process.error, after),
@@ -39,19 +50,9 @@ def normalize(
     if process.timed_out:
         error = process.error or ResultError("timeout", "the agent timed out")
         named = f"{resolved.agent.label} {error.message.removeprefix('agent ')}"
-        return _result(
-            resolved,
-            process,
-            decoded,
-            "timeout",
-            TIMEOUT_EXIT,
-            replace(error, message=named),
-        )
+        return "timeout", TIMEOUT_EXIT, replace(error, message=named)
     if process.error is not None:
-        return _result(
-            resolved,
-            process,
-            decoded,
+        return (
             "error",
             exit_code_for(process.error.code),
             process.error if process.native_exit_code is None else _timed(process.error, after),
@@ -59,16 +60,11 @@ def normalize(
     if decoded.timed_out:
         error = decoded.error or ResultError("timeout", "the agent timed out")
         line = f"{resolved.agent.label} reported a timeout; {error.message}"
-        return _result(
-            resolved, process, decoded, "timeout", TIMEOUT_EXIT, replace(error, summary=line)
-        )
+        return "timeout", TIMEOUT_EXIT, replace(error, summary=line)
     native_exit = process.native_exit_code
     if native_exit is not None and native_exit < 0:
         signum = -native_exit
-        return _result(
-            resolved,
-            process,
-            decoded,
+        return (
             "error",
             SIGNAL_EXIT_BASE + signum,
             _timed(
@@ -85,26 +81,25 @@ def normalize(
             else ""
         )
         stderr = process.stderr.decode("utf-8", errors="replace").strip()
-        detail = "\n".join(dict.fromkeys(text for text in (stderr, provider) if text))
-        if len(detail) > _DIAGNOSTIC_CHARS:
-            detail = detail[:_DIAGNOSTIC_CHARS] + "\n[diagnostic truncated]"
+        detail = _clip("\n".join(dict.fromkeys(text for text in (stderr, provider) if text)), "\n")
         status = f"{resolved.agent.label} exited with status {native_exit}"
         message = f"{status}\n{detail}" if detail else status
-        if len(provider) > _DIAGNOSTIC_CHARS:
-            provider = provider[:_DIAGNOSTIC_CHARS] + " [diagnostic truncated]"
-        summary = f"{status}{after}; {provider}" if provider else f"{status}{after}"
-        return _result(
-            resolved,
-            process,
-            decoded,
+        clipped = _clip(provider, " ")
+        summary = f"{status}{after}; {clipped}" if clipped else f"{status}{after}"
+        return (
             "error",
             native_exit_code_for(native_exit),
             ResultError("native_exit", message, summary),
         )
     if decoded.error is not None:
-        reported = _reported(resolved.agent.label, decoded.error, after)
-        return _result(resolved, process, decoded, "error", FAILURE_EXIT, reported)
-    return _result(resolved, process, decoded, "success", 0, None)
+        return "error", FAILURE_EXIT, _reported(resolved.agent.label, decoded.error, after)
+    return "success", 0, None
+
+
+def _clip(text: str, separator: str) -> str:
+    if len(text) <= _DIAGNOSTIC_CHARS:
+        return text
+    return f"{text[:_DIAGNOSTIC_CHARS]}{separator}[diagnostic truncated]"
 
 
 def _timed(error: ResultError, after: str) -> ResultError:
@@ -114,9 +109,7 @@ def _timed(error: ResultError, after: str) -> ResultError:
 def _reported(label: str, error: ResultError, after: str) -> ResultError:
     if error.code != "provider_error":
         return _timed(error, after)
-    provider = error.message
-    if len(provider) > _DIAGNOSTIC_CHARS:
-        provider = provider[:_DIAGNOSTIC_CHARS] + " [diagnostic truncated]"
+    provider = _clip(error.message, " ")
     reported = f"{label} reported an error{after}"
     return replace(error, summary=f"{reported}; {provider}" if provider else reported)
 
@@ -131,7 +124,7 @@ def _result(
     resolved: ResolvedProfile,
     process: ProcessResult,
     decoded: DecodedOutput,
-    status: str,
+    status: ResultStatus,
     exit_code: int,
     error: ResultError | None,
 ) -> NormalizedResult:
@@ -173,7 +166,7 @@ def validation_error(
     code: Code,
     exit_code: int,
     *,
-    status: str,
+    status: ResultStatus,
     resolved: ResolvedProfile | None,
 ) -> dict[str, object]:
     return result_dict(

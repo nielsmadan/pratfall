@@ -81,30 +81,33 @@ def list_view(config: Config, section: str | None, *, width: int | None, which: 
 
 
 def _table(
-    header: Sequence[str], rows: Sequence[Sequence[str]], *, cut: int, width: int | None
+    header: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    *,
+    cut: int | None = None,
+    width: int | None = None,
 ) -> list[str]:
     return render_table([header, *rows], cut=cut, width=width) if rows else []
 
 
 def _profiles_section(config: Config, width: int | None) -> _Section:
-    names = sorted(config.profile_layers)
-    rows = [
-        (
-            name,
-            config.profiles[name].agent if name in config.profiles else "",
-            config.profile_layers[name].extends or "",
-            _sets_text(config.profile_layers[name]),
-            _from_text(config, f"profiles.{name}", config.profile_layers[name].source)
-            + ("" if name in config.profiles else " (broken; prat config validate)"),
+    records: list[dict[str, object]] = []
+    rows: list[tuple[str, str, str, str, str]] = []
+    for name in sorted(config.profile_layers):
+        layer = config.profile_layers[name]
+        valid = name in config.profiles
+        record = _profile_record(config, name) if valid else _broken_profile_record(config, name)
+        records.append(record)
+        suffix = "" if valid else " (broken; prat config validate)"
+        rows.append(
+            (
+                name,
+                str(record["agent"] or ""),
+                str(record["extends"] or ""),
+                _sets_text(layer),
+                _from_text(config, f"profiles.{name}", layer.source) + suffix,
+            )
         )
-        for name in names
-    ]
-    records = [
-        _profile_record(config, name)
-        if name in config.profiles
-        else _broken_profile_record(config, name)
-        for name in names
-    ]
     return records, _table(("NAME", "AGENT", "EXTENDS", "SETS", "FROM"), rows, cut=3, width=width)
 
 
@@ -192,26 +195,32 @@ def _from_with_paths(config: Config, key: str, source: Path) -> str:
 
 
 def _workflows_section(config: Config, width: int | None) -> _Section:
-    names = sorted(config.workflows)
-    rows = [
-        (
-            name,
-            ", ".join(step.name for step in config.workflows[name].steps),
-            ", ".join(workflow_parameter_names(config, config.workflows[name])),
-            _from_text(config, f"workflows.{name}", config.workflows[name].source),
+    records: list[dict[str, object]] = []
+    rows: list[tuple[str, str, str, str]] = []
+    for name in sorted(config.workflows):
+        workflow = config.workflows[name]
+        parameters = workflow_parameter_names(config, workflow)
+        records.append(_workflow_record(config, name, parameters))
+        rows.append(
+            (
+                name,
+                ", ".join(step.name for step in workflow.steps),
+                ", ".join(parameters),
+                _from_text(config, f"workflows.{name}", workflow.source),
+            )
         )
-        for name in names
-    ]
-    records = [_workflow_record(config, name) for name in names]
     return records, _table(("NAME", "STEPS", "PARAMETERS", "FROM"), rows, cut=1, width=width)
 
 
-def _workflow_record(config: Config, name: str) -> dict[str, object]:
+def _workflow_record(
+    config: Config, name: str, parameters: tuple[str, ...] | None = None
+) -> dict[str, object]:
     workflow = config.workflows[name]
+    names = workflow_parameter_names(config, workflow) if parameters is None else parameters
     return {
         "name": name,
         "parallel": workflow.parallel,
-        "parameters": list(workflow_parameter_names(config, workflow)),
+        "parameters": list(names),
         "source": str(workflow.source),
         "steps": [
             {
@@ -233,33 +242,39 @@ def _workflow_record(config: Config, name: str) -> dict[str, object]:
 
 
 def _templates_section(config: Config) -> _Section:
-    templates = sorted(config.templates.items())
-    records: list[dict[str, object]] = [
-        {
-            "name": name,
-            "prompt": template.prompt,
-            "source": str(template.source),
-            "parameters": list(template_parameters(template.prompt)),
-        }
-        for name, template in templates
-    ]
-    rows = [
-        (
-            name,
-            ", ".join(template_parameters(template.prompt)),
-            _from_text(config, f"templates.{name}", template.source),
+    records: list[dict[str, object]] = []
+    rows: list[tuple[str, str, str]] = []
+    for name, template in sorted(config.templates.items()):
+        parameters = template_parameters(template.prompt)
+        records.append(
+            {
+                "name": name,
+                "prompt": template.prompt,
+                "source": str(template.source),
+                "parameters": list(parameters),
+            }
         )
-        for name, template in templates
-    ]
-    return records, _table(("NAME", "PARAMETERS", "FROM"), rows, cut=1, width=None)
+        rows.append(
+            (
+                name,
+                ", ".join(parameters),
+                _from_text(config, f"templates.{name}", template.source),
+            )
+        )
+    return records, _table(("NAME", "PARAMETERS", "FROM"), rows)
 
 
 def _agents_section(config: Config, which: Which) -> _Section:
     records = [_agent_entry(config, agent, which) for agent in AGENTS]
-    installed = {record["name"]: record["installed"] for record in records}
-    rows = [(agent.name, ", ".join(agent.aliases)) for agent in AGENTS if installed[agent.name]]
-    missing = [agent.name for agent in AGENTS if not installed[agent.name]]
-    lines = _table(("NAME", "ALIASES"), rows, cut=1, width=None)
+    rows = [
+        (agent.name, ", ".join(agent.aliases))
+        for agent, record in zip(AGENTS, records, strict=True)
+        if record["installed"]
+    ]
+    missing = [
+        agent.name for agent, record in zip(AGENTS, records, strict=True) if not record["installed"]
+    ]
+    lines = _table(("NAME", "ALIASES"), rows)
     return records, lines + ([f"not installed: {', '.join(missing)}"] if missing else [])
 
 
@@ -396,14 +411,14 @@ def _settings(config: Config, selector: str) -> list[tuple[str, object, str]]:
 
 
 def _origin_text(config: Config, agent: str, key: str, origin: OptionOrigin | None) -> str:
-    table = None if origin is None else origin.table
-    if table is not None and origin is not None and table.startswith("profiles."):
-        return _located(config, table, origin.source)
-    if key == "command_prefix" and agent in config.command_prefixes:
-        return f"agents.{agent}"
-    if table is not None and origin is not None:
-        return _located(config, table, origin.source)
-    return "built-in default"
+    agent_prefix = key == "command_prefix" and agent in config.command_prefixes
+    if (
+        origin is not None
+        and origin.table is not None
+        and (origin.table.startswith("profiles.") or not agent_prefix)
+    ):
+        return _located(config, origin.table, origin.source)
+    return f"agents.{agent}" if agent_prefix else "built-in default"
 
 
 def _located(config: Config, table: str, source: Path | None) -> str:
@@ -437,21 +452,24 @@ def _selected_agent(config: Config, selector: str) -> AgentSpec:
     return BY_SELECTOR.get(selector) or resolve_profile(config, selector).agent
 
 
-def help_text(config: Config, selector: str) -> str:
+def _help_target(config: Config, selector: str) -> tuple[str, AgentSpec | None]:
     if selector in config.workflows:
         reject_blocked(config, selector)
+        return "workflow", None
+    agent = _selected_agent(config, selector)
+    return ("profile" if selector in config.profiles else "agent"), agent
+
+
+def help_text(config: Config, selector: str) -> str:
+    kind, agent = _help_target(config, selector)
+    if agent is None:
         return selector_help(
             workflow_page(config, selector),
             selector,
             workflow=True,
             takes_input=_workflow_takes_input(config, selector),
         )
-    page = (
-        profile_page(config, selector)
-        if selector in config.profiles
-        else agent_page(config, selector)
-    )
-    agent = _selected_agent(config, selector)
+    page = profile_page(config, selector) if kind == "profile" else agent_page(config, selector)
     return selector_help(
         page,
         selector,
@@ -466,8 +484,8 @@ def _workflow_takes_input(config: Config, name: str) -> bool:
 
 
 def help_page(config: Config, selector: str, which: Which) -> dict[str, object]:
-    if selector in config.workflows:
-        reject_blocked(config, selector)
+    kind, agent = _help_target(config, selector)
+    if agent is None:
         return {
             "kind": "workflow",
             "name": selector,
@@ -478,13 +496,11 @@ def help_page(config: Config, selector: str, which: Which) -> dict[str, object]:
                 selector, workflow=True, takes_input=_workflow_takes_input(config, selector)
             ),
         }
-    agent = _selected_agent(config, selector)
-    profile = selector in config.profiles
     return {
-        "kind": "profile" if profile else "agent",
+        "kind": kind,
         "name": selector,
         "entry": _profile_record(config, selector)
-        if profile
+        if kind == "profile"
         else _agent_entry(config, agent, which),
         "settings": [
             {

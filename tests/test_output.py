@@ -4,6 +4,7 @@ from dataclasses import replace
 import pytest
 
 from pratfall.catalog import BY_NAME
+from pratfall.fences import extract_code
 from pratfall.models import (
     DecodedOutput,
     Options,
@@ -12,7 +13,8 @@ from pratfall.models import (
     ResultError,
     Usage,
 )
-from pratfall.output import extract_code, format_duration, normalize, result_dict
+from pratfall.notify import format_duration
+from pratfall.output import normalize, result_dict
 from pratfall.runner import ProcessResult
 
 RESOLVED = ResolvedProfile(

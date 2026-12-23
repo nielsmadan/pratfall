@@ -1,7 +1,8 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import NamedTuple
 
 from pratfall.catalog import AGENTS
 from pratfall.cli.presentation import (
@@ -28,6 +29,22 @@ VERSION_LIMITS = RunLimits(stdout=VERSION_OUTPUT_LIMIT, stderr=VERSION_OUTPUT_LI
 Which = Callable[[str], str | None]
 
 
+@dataclass(frozen=True)
+class AgentCheck:
+    agent: str
+    executable: str
+    path: str | None
+    installed: bool
+    version: str | None = None
+    version_error: str | None = None
+
+
+class VersionProbe(NamedTuple):
+    process: ProcessResult
+    version: str | None
+    error: str | None
+
+
 @dataclass
 class _DoctorState(InterruptionState):
     result_chosen: bool = False
@@ -52,23 +69,14 @@ def agent_executable(config: Config, agent: AgentSpec) -> str:
 
 def _doctor_inventory(
     config: Config, which: Which, interruption: InterruptionState | None = None
-) -> list[dict[str, object]]:
-    records: list[dict[str, object]] = []
+) -> list[AgentCheck]:
+    records: list[AgentCheck] = []
     for agent in AGENTS:
         if interruption is not None and interruption.received is not None:
             break
         executable = agent_executable(config, agent)
         found = which(executable)
-        records.append(
-            {
-                "agent": agent.name,
-                "executable": executable,
-                "path": found,
-                "installed": found is not None,
-                "version": None,
-                "version_error": None,
-            }
-        )
+        records.append(AgentCheck(agent.name, executable, found, found is not None))
     return records
 
 
@@ -89,55 +97,52 @@ def _track_interruption(state: _DoctorState) -> Iterator[None]:
 
 def _doctor(
     checked: ConfigCheck,
-    json_mode: bool,
     *,
+    json_mode: bool,
     versions: bool,
     cwd: Path,
     which: Which,
-    version_timeout: float = VERSION_TIMEOUT,
+    version_timeout: float | None = None,
 ) -> int:
     if not json_mode:
         for note in checked.notes:
             _print_diagnostic(f"note: {note}", "plain")
     config = checked.config
-    records: list[dict[str, object]] = []
     if not versions:
         records = _doctor_inventory(config, which)
         payload, lines, exit_code, _ = _doctor_result(checked, records, versions=False)
         _emit(payload, lines, json_mode=json_mode)
         return exit_code
 
+    timeout = VERSION_TIMEOUT if version_timeout is None else version_timeout
+    records = []
     interruption = _DoctorState()
+
+    def choose() -> tuple[dict[str, object], list[str], int, str | None]:
+        result = _doctor_result(checked, records, versions=True, interrupted=interruption.received)
+        interruption.result_chosen = True
+        return result
+
     try:
         with _track_interruption(interruption):
             try:
                 records = _doctor_inventory(config, which, interruption)
-                for agent, record in zip(AGENTS, records, strict=True):
+                for index, (agent, record) in enumerate(zip(AGENTS, records, strict=False)):
                     if interruption.received is not None:
                         break
-                    if not record["installed"]:
+                    if not record.installed:
                         continue
-                    process, version, version_error = probe_version(
-                        agent_command(config, agent), agent, cwd, version_timeout
+                    probe = probe_version(agent_command(config, agent), agent, cwd, timeout)
+                    records[index] = replace(
+                        record, version=probe.version, version_error=probe.error
                     )
-                    record["version"] = version
-                    record["version_error"] = version_error
-                    if process.interrupted_by is not None:
-                        interruption.received = process.interrupted_by
-                prepared = _doctor_result(
-                    checked, records, versions=True, interrupted=interruption.received
-                )
-                interruption.result_chosen = True
+                    if probe.process.interrupted_by is not None:
+                        interruption.received = probe.process.interrupted_by
+                prepared = choose()
             except _DoctorInterrupted:
-                prepared = _doctor_result(
-                    checked, records, versions=True, interrupted=interruption.received
-                )
-                interruption.result_chosen = True
+                prepared = choose()
     except _DoctorInterrupted:
-        prepared = _doctor_result(
-            checked, records, versions=True, interrupted=interruption.received
-        )
-        interruption.result_chosen = True
+        prepared = choose()
 
     payload, lines, exit_code, message = prepared
     _emit(payload, lines, json_mode=json_mode)
@@ -148,12 +153,12 @@ def _doctor(
 
 def _doctor_result(
     checked: ConfigCheck,
-    records: list[dict[str, object]],
+    records: Sequence[AgentCheck],
     *,
     versions: bool,
     interrupted: int | None = None,
 ) -> tuple[dict[str, object], list[str], int, str | None]:
-    missing_agents = interrupted is None and not any(record["installed"] for record in records)
+    missing_agents = interrupted is None and not any(record.installed for record in records)
     problems = (
         *checked.problems,
         *(
@@ -186,37 +191,37 @@ def _doctor_result(
         verdict,
     ]
     payload: dict[str, object] = {
-        "agents": records,
+        "agents": [asdict(record) for record in records],
         "files": list(checked.files),
         "problems": _problem_records(problems),
         "notes": list(checked.notes),
     }
     if interrupted is not None:
         message = interrupted_by(interrupted)
-        payload.update(
-            status="interrupted",
-            exit_code=SIGNAL_EXIT_BASE + interrupted,
-            error={"code": "interrupted", "message": message},
-        )
-        return payload, lines, SIGNAL_EXIT_BASE + interrupted, message
+        interrupted_payload: dict[str, object] = {
+            "status": "interrupted",
+            "exit_code": SIGNAL_EXIT_BASE + interrupted,
+            "error": {"code": "interrupted", "message": message},
+        }
+        return {**interrupted_payload, **payload}, lines, SIGNAL_EXIT_BASE + interrupted, message
     if problems:
         error = _problems_error(problems)
         return {**_error_payload(error), **payload}, lines, error.exit_code, None
     return payload, lines, 0, None
 
 
-def _agent_lines(records: list[dict[str, object]], *, versions: bool, complete: bool) -> list[str]:
-    installed = [record for record in records if record["installed"]]
+def _agent_lines(records: Sequence[AgentCheck], *, versions: bool, complete: bool) -> list[str]:
+    installed = [record for record in records if record.installed]
     header = ("NAME", "PATH", *(("VERSION",) if versions else ()))
     rows = [
         (
-            str(record["agent"]),
-            str(record["path"]),
-            *((str(record["version"] or record["version_error"] or ""),) if versions else ()),
+            record.agent,
+            record.path or "",
+            *((record.version or record.version_error or "",) if versions else ()),
         )
         for record in installed
     ]
-    missing = [_missing_name(record) for record in records if not record["installed"]]
+    missing = [_missing_name(record) for record in records if not record.installed]
     heading = f"Agents: {len(installed)} installed" if installed else "Agents: none installed"
     return [
         *([heading] if installed or complete else []),
@@ -225,10 +230,10 @@ def _agent_lines(records: list[dict[str, object]], *, versions: bool, complete: 
     ]
 
 
-def _missing_name(record: dict[str, object]) -> str:
-    name = str(record["agent"])
-    executable = str(record["executable"])
-    return name if executable == name else f"{name} ({_escape_controls(executable)})"
+def _missing_name(record: AgentCheck) -> str:
+    if record.executable == record.agent:
+        return record.agent
+    return f"{record.agent} ({_escape_controls(record.executable)})"
 
 
 def probe_version(
@@ -237,11 +242,11 @@ def probe_version(
     cwd: Path,
     timeout: float,
     env: tuple[tuple[str, str], ...] = (),
-) -> tuple[ProcessResult, str | None, str | None]:
+) -> VersionProbe:
     invocation = Invocation((*command, *agent.version_args), b"", env)
     process = run(invocation, cwd, timeout, limits=VERSION_LIMITS)
     version, error = _version_result(process)
-    return process, version, error
+    return VersionProbe(process, version, error)
 
 
 def _version_result(process: ProcessResult) -> tuple[str | None, str | None]:

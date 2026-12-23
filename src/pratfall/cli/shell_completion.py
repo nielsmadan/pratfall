@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from types import MappingProxyType
 from typing import Literal
 
 from pratfall.catalog import AGENTS, BY_NAME, BY_SELECTOR, MANAGEMENT_COMMANDS
@@ -16,6 +17,7 @@ from pratfall.cli.parsing import (
     SHELLS,
     _management_mode,
     _parsers,
+    _RunScan,
     _scan_run,
     _supported,
 )
@@ -92,6 +94,14 @@ complete -c prat -e
 complete -c prat -f -a '(__prat_complete)'
 """
 
+_SHELL_SCRIPTS: Mapping[str, str] = MappingProxyType(
+    {
+        "bash": _BASH_SCRIPT,
+        "fish": _FISH_SCRIPT,
+        "zsh": _ZSH_SCRIPT,
+    }
+)
+
 _DIR_FLAGS = frozenset({"--cwd", "--add-dir"})
 _FILE_FLAGS = frozenset(
     {"-f", "--file", "--context", "--schema", "--attachment", "--instructions-file", "--config"}
@@ -109,14 +119,19 @@ class _Completion:
     candidates: tuple[Candidate, ...] = ()
 
 
+@dataclass(frozen=True)
+class _Context:
+    preceding: tuple[str, ...]
+    scan: _RunScan
+    positionals: tuple[str, ...]
+    load: Loader
+
+
 def _completion_script(shell: str | None, environ: Mapping[str, str]) -> str:
     chosen = shell or Path(environ.get("SHELL", "")).name or "bash"
-    if chosen == "zsh":
-        return _ZSH_SCRIPT
-    if chosen == "bash":
-        return _BASH_SCRIPT
-    if chosen == "fish":
-        return _FISH_SCRIPT
+    script = _SHELL_SCRIPTS.get(chosen)
+    if script is not None:
+        return script
     origin = "" if shell else " from $SHELL"
     raise PratError(
         f"unsupported shell {chosen!r}{origin}{did_you_mean(chosen, SHELLS)}"
@@ -147,22 +162,22 @@ def _complete(words: Sequence[str], load: Loader, line: str | None = None) -> _C
     scan = _scan_run(preceding)
     if scan.native_arguments is not None:
         return _Completion("files")
+    context = _Context(tuple(preceding), scan, tuple(_positionals(scan)), load)
     last = scan.tokens[-1] if scan.tokens else None
     if last is not None and last.name in _RUN_VALUE_FLAGS and last.value is None:
-        return _value_slot(last.name, preceding, current, load)
+        return _value_slot(last.name, current, context)
     if current.startswith("-") and "=" in current:
         return _Completion("words")
-    positionals = _positionals(preceding)
-    if not positionals:
+    if not context.positionals:
         if current.startswith("-"):
             return _words(current, {**_parser_flags(()), **_run_flags()}.items())
         management = _management_mode(preceding)
-        return _words(current, _selectors(preceding, load, management=management))
-    if positionals[0] in MANAGEMENT_COMMANDS and _management_mode(preceding):
-        return _management(positionals[0], positionals[1:], current, preceding, load)
+        return _words(current, _selectors(context, management=management))
+    if context.positionals[0] in MANAGEMENT_COMMANDS and _management_mode(preceding):
+        return _management(context.positionals[0], list(context.positionals[1:]), current, context)
     if current.startswith("-"):
-        return _words(current, _run_flags(_selected_agent(preceding, load)).items())
-    return _Completion("files" if _unbound_parameters(preceding, load) else "words")
+        return _words(current, _run_flags(_selected_agent(context)).items())
+    return _Completion("files" if _unbound_parameters(context) else "words")
 
 
 def _rejoin_by_line(words: Sequence[str], line: str) -> list[str] | None:
@@ -204,95 +219,91 @@ def _attaches_equals(joined: list[str]) -> bool:
     return previous.startswith("-") or (len(joined) > 1 and joined[-2] == "--param")
 
 
-def _positionals(arguments: list[str]) -> list[str]:
+def _positionals(scan: _RunScan) -> list[str]:
     return [
         token.argument
-        for token in _scan_run(arguments).tokens
+        for token in scan.tokens
         if token.name not in _RUN_VALUE_FLAGS
         and (token.argument == "-" or not token.argument.startswith("-"))
     ]
 
 
-def _value_slot(flag: str, preceding: list[str], current: str, load: Loader) -> _Completion:
+def _value_slot(flag: str, current: str, context: _Context) -> _Completion:
     if flag in _DIR_FLAGS:
         return _Completion("dirs")
     if flag in _FILE_FLAGS:
         return _Completion("files")
     if flag in _TEMPLATE_FLAGS:
-        config = _config_for(preceding, load)
+        config = _config_for(context)
         templates = config.templates if config is not None else {}
         return _words(current, ((name, "template") for name in templates))
     if flag == "--param":
         if "=" in current:
             return _Completion("words")
-        names = _unbound_parameters(preceding, load)
+        names = _unbound_parameters(context)
         return _words(current, ((f"{name}=", "parameter") for name in names))
     if flag == "--effort":
-        return _words(current, ((value, "") for value in _efforts(preceding, load)))
+        return _words(current, ((value, "") for value in _efforts(context)))
     if flag == "--provider":
         return _words(current, ((value, "") for value in PROVIDERS))
     return _Completion("words")
 
 
-def _unbound_parameters(preceding: list[str], load: Loader) -> list[str]:
-    by_position = max(len(_positionals(preceding)) - 1, 0)
+def _unbound_parameters(context: _Context) -> list[str]:
+    by_position = max(len(context.positionals) - 1, 0)
     by_name = {
         token.value.partition("=")[0]
-        for token in _scan_run(preceding).tokens
+        for token in context.scan.tokens
         if token.name == "--param" and token.value is not None
     }
-    return [
-        name for name in _active_parameters(preceding, load)[by_position:] if name not in by_name
-    ]
+    return [name for name in _active_parameters(context)[by_position:] if name not in by_name]
 
 
-def _active_parameters(preceding: list[str], load: Loader) -> tuple[str, ...]:
-    config = _config_for(preceding, load)
+def _active_parameters(context: _Context) -> tuple[str, ...]:
+    config = _config_for(context)
     if config is None:
         return ()
     names = [
         token.value
-        for token in _scan_run(preceding).tokens
+        for token in context.scan.tokens
         if token.name in _TEMPLATE_FLAGS and token.value is not None
     ]
     if names:
         template = config.templates.get(names[-1])
         return template_parameters(template.prompt) if template is not None else ()
-    positionals = _positionals(preceding)
-    workflow = config.workflows.get(positionals[0]) if positionals else None
+    workflow = config.workflows.get(context.positionals[0]) if context.positionals else None
     if workflow is not None:
         return workflow_parameter_names(config, workflow)
-    profile = config.profiles.get(positionals[0]) if positionals else None
+    profile = config.profiles.get(context.positionals[0]) if context.positionals else None
     if profile is None or profile.prompt is None:
         return ()
     return template_parameters(profile.prompt.prompt)
 
 
-def _efforts(preceding: list[str], load: Loader) -> tuple[str, ...]:
-    selected = _selected_agent(preceding, load)
+def _efforts(context: _Context) -> tuple[str, ...]:
+    selected = _selected_agent(context)
     if selected is not None:
         return selected.capabilities.effort_values
     return tuple(dict.fromkeys(v for agent in AGENTS for v in agent.capabilities.effort_values))
 
 
-def _selected_agent(preceding: list[str], load: Loader) -> AgentSpec | None:
-    positionals = _positionals(preceding)
-    if not positionals:
+def _selected_agent(context: _Context) -> AgentSpec | None:
+    if not context.positionals:
         return None
-    if positionals[0] in BY_SELECTOR:
-        return BY_SELECTOR[positionals[0]]
-    config = _config_for(preceding, load)
-    if config is None or positionals[0] in config.workflows:
+    if context.positionals[0] in BY_SELECTOR:
+        return BY_SELECTOR[context.positionals[0]]
+    config = _config_for(context)
+    if config is None or context.positionals[0] in config.workflows:
         return None
-    profile = config.profiles.get(positionals[0])
+    profile = config.profiles.get(context.positionals[0])
     return BY_NAME[profile.agent] if profile is not None else None
 
 
-def _selectors(preceding: list[str], load: Loader, *, management: bool) -> list[Candidate]:
+def _selectors(context: _Context, *, management: bool) -> list[Candidate]:
     candidates = [
         (selector, agent.label) for agent in AGENTS for selector in (agent.name, *agent.aliases)
     ]
-    config = _config_for(preceding, load)
+    config = _config_for(context)
     if config is not None:
         candidates.extend(
             (name, f"profile: {profile.agent}") for name, profile in config.profiles.items()
@@ -303,13 +314,11 @@ def _selectors(preceding: list[str], load: Loader, *, management: bool) -> list[
     return candidates
 
 
-def _management(
-    command: str, rest: list[str], current: str, preceding: list[str], load: Loader
-) -> _Completion:
+def _management(command: str, rest: list[str], current: str, context: _Context) -> _Completion:
     if current.startswith("-"):
         return _words(current, _management_flags(command, rest).items())
     if not rest and command == "help":
-        return _words(current, _selectors(preceding, load, management=True))
+        return _words(current, _selectors(context, management=True))
     if (not rest and command == "config") or (command == "help" and rest == ["config"]):
         return _words(current, _CONFIG_COMMAND_HELP.items())
     if not rest and command == "list":
@@ -334,23 +343,26 @@ def _parser_flags(path: tuple[str, ...]) -> dict[str, str]:
     }
 
 
-def _config_for(preceding: list[str], load: Loader) -> Config | None:
+def _config_for(context: _Context) -> Config | None:
     explicit = next(
         (
             token.value
-            for token in reversed(_scan_run(preceding).tokens)
+            for token in reversed(context.scan.tokens)
             if token.name == "--config" and token.value is not None
         ),
         None,
     )
     try:
-        return load(_config_value(explicit) if explicit is not None else None)
+        return context.load(_config_value(explicit) if explicit is not None else None)
     except Exception:  # noqa: BLE001 - an unreadable config only hides its names
         return None
 
 
 def _config_value(explicit: str) -> str:
-    return explicit if Path(explicit).exists() else shlex.split(explicit)[0]
+    if Path(explicit).exists():
+        return explicit
+    parts = shlex.split(explicit)
+    return parts[0] if parts else explicit
 
 
 def _run_flags(agent: AgentSpec | None = None) -> dict[str, str]:

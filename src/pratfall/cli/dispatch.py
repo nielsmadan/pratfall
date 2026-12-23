@@ -88,8 +88,8 @@ from pratfall.config import (
 )
 from pratfall.consumer import ByteConsumer, CapturingConsumer
 from pratfall.errors import PratError, did_you_mean, plain_reason
+from pratfall.fences import extract_code
 from pratfall.instructions import read_instructions
-from pratfall.limits import DEFAULT_MAX_PROMPT, workflow_spec_bytes
 from pratfall.models import (
     AgentSpec,
     Config,
@@ -102,7 +102,7 @@ from pratfall.models import (
     ResolvedProfile,
     ResultError,
 )
-from pratfall.notify import encode, notification_for, send, should_notify
+from pratfall.notify import encode, format_duration, notification_for, send, should_notify
 from pratfall.option_paths import (
     expand_path,
     prepare_attachments,
@@ -110,8 +110,6 @@ from pratfall.option_paths import (
     resolve_path,
 )
 from pratfall.output import (
-    extract_code,
-    format_duration,
     normalize,
     result_dict,
     validation_error,
@@ -146,9 +144,11 @@ def _config_view(config: Config, files: tuple[ConfigFile, ...], notes: tuple[str
     return (
         _validation(files, (), notes),
         [
-            f"Valid config: {', '.join(str(path) for path in config.sources)}"
-            if config.exists
-            else f"No config at {config.path}; using built-in defaults."
+            _escape_controls(
+                f"Valid config: {', '.join(str(path) for path in config.sources)}"
+                if config.exists
+                else f"No config at {config.path}; using built-in defaults."
+            )
         ],
     )
 
@@ -201,102 +201,107 @@ def _validate_labelled(
 
 
 def _validate_profile_native_arguments(
-    config: Config, name: str, adapter: Adapter | None = None
+    config: Config,
+    name: str,
+    adapter: Adapter | None = None,
+    *,
+    resolved: ResolvedProfile | None = None,
 ) -> None:
-    resolved = resolve_profile(config, name)
+    resolved = resolve_profile(config, name) if resolved is None else resolved
     source = config.profiles[name].source or config.path
     fallback = OptionOrigin(f"{source}: profiles.{name}.native_args")
     origins = option_origins(config, name)
     labels = _NativeLabels(origins.get("native_args", fallback).label)
-    if adapter is None:
-        _validate_native_arguments(resolved, labels, origins)
-    else:
-        _validate_adapter_arguments(adapter, resolved, labels, origins)
+    _validate_adapter_arguments(
+        ADAPTERS[resolved.agent.name] if adapter is None else adapter,
+        resolved,
+        labels,
+        origins,
+    )
 
 
-def _variant_notes(config: Config) -> tuple[str, ...]:
+def _audit_config(config: Config) -> tuple[tuple[PratError, ...], tuple[str, ...]]:
+    found: list[PratError] = [PratError(text) for text in config.shadowed.values()]
     notes: list[str] = []
-    for name in config.profiles:
-        if _profile_problem(config, name) is not None:
+    for name in config.profile_layers:
+        if name in config.blocked:
+            found.append(PratError(config.blocked[name]))
             continue
-        agent = resolve_profile(config, name).agent
-        for version, adapter in ADAPTER_VARIANTS.get(agent.name, {}).items():
+        problem = capability_problem(config, name)
+        if problem is not None:
+            found.append(problem)
+            continue
+        resolved = resolve_profile(config, name)
+        try:
+            _validate_profile_native_arguments(config, name, resolved=resolved)
+        except PratError as error:
+            found.append(error)
+            continue
+        for version, adapter in ADAPTER_VARIANTS.get(resolved.agent.name, {}).items():
             try:
-                _validate_profile_native_arguments(config, name, adapter)
+                _validate_profile_native_arguments(config, name, adapter, resolved=resolved)
             except PratError as error:
-                notes.append(f"{agent.label} {version} would refuse profile {name!r}: {error}")
-    return tuple(notes)
+                notes.append(
+                    f"{resolved.agent.label} {version} would refuse profile {name!r}: {error}"
+                )
+    found.extend(
+        PratError(config.blocked[name]) for name in config.workflows if name in config.blocked
+    )
+    messages = {str(problem): problem for problem in found}
+    return tuple(messages.values()), tuple(notes)
 
 
 def _validate_selected_native_arguments(config: Config, selector: str) -> None:
-    workflow = config.workflows.get(selector)
-    if workflow is None:
-        if selector in config.profiles:
-            _validate_profile_native_arguments(config, selector)
-        return
-    reject_blocked(config, selector)
-
-
-def _profile_problem(config: Config, name: str) -> PratError | None:
-    if name in config.blocked:
-        return PratError(config.blocked[name])
-    problem = capability_problem(config, name)
-    if problem is not None:
-        return problem
-    try:
-        _validate_profile_native_arguments(config, name)
-    except PratError as error:
-        return error
-    return None
-
-
-def _config_problems(config: Config) -> tuple[PratError, ...]:
-    found = [
-        *(PratError(text) for text in config.shadowed.values()),
-        *(problem for name in config.profile_layers if (problem := _profile_problem(config, name))),
-        *(PratError(config.blocked[name]) for name in config.workflows if name in config.blocked),
-    ]
-    messages = {str(problem): problem for problem in found}
-    return tuple(messages.values())
+    if selector in config.workflows:
+        reject_blocked(config, selector)
+    elif selector in config.profiles:
+        _validate_profile_native_arguments(config, selector)
 
 
 def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> int:
-    if args.command == "completion":
-        if args.json:
-            raise PratError(
-                "completion prints shell code; --json is not supported", code="invalid_arguments"
+    match (args.command, getattr(args, "config_command", None)):
+        case ("completion", _):
+            if args.json:
+                raise PratError(
+                    "completion prints shell code; --json is not supported",
+                    code="invalid_arguments",
+                )
+            sys.stdout.write(_completion_script(args.shell, environ))
+        case ("config", "path"):
+            files = config_files(args.config, cwd=cwd, env=environ)
+            _emit(
+                {"files": [_file_record(file) for file in files]},
+                [_file_line(file, cwd, environ) for file in files],
+                json_mode=args.json,
             )
-        sys.stdout.write(_completion_script(args.shell, environ))
-    elif args.command == "config" and args.config_command == "path":
-        files = config_files(args.config, cwd=cwd, env=environ)
-        _emit(
-            {"files": [_file_record(file) for file in files]},
-            [_file_line(file, cwd, environ) for file in files],
-            json_mode=args.json,
-        )
-    elif args.command == "config" and args.config_command == "init":
-        path, trust_hint = _init_config(args, cwd, environ)
-        _emit({"path": str(path), "created": True}, [f"Created {path}"], json_mode=args.json)
-        if trust_hint is not None:
-            _print_diagnostic(trust_hint, "plain")
-    elif args.command == "trust":
-        _trust(args, cwd, environ)
-    elif args.command == "version":
-        _emit({"version": prat_version()}, [f"prat {prat_version()}"], json_mode=args.json)
-    elif args.command == "help":
-        _help_command(args.topic, HelpRequest(None, args.config, args.json), cwd, environ)
-    elif args.command == "config":
-        return _validate_config(args, cwd, environ)
-    elif args.command == "doctor":
-        return _doctor_command(args, cwd, environ)
-    else:
-        if args.command == "list":
+        case ("config", "init"):
+            path, trust_hint = _init_config(args, cwd, environ)
+            _emit(
+                {"path": str(path), "created": True},
+                [_escape_controls(f"Created {path}")],
+                json_mode=args.json,
+            )
+            if trust_hint is not None:
+                _print_diagnostic(trust_hint, "plain")
+        case ("config", "validate"):
+            return _validate_config(args, cwd, environ)
+        case ("trust", _):
+            _trust(args, cwd, environ)
+        case ("version", _):
+            _emit({"version": prat_version()}, [f"prat {prat_version()}"], json_mode=args.json)
+        case ("help", _):
+            _help_command(args.topic, HelpRequest(None, args.config, args.json), cwd, environ)
+        case ("doctor", _):
+            return _doctor_command(args, cwd, environ)
+        case ("list", _):
             check_list_section(args.section)
-        config = load_config(args.config, cwd=cwd, env=environ)
-        _config_warnings(config, _StreamDiagnostics())
-        width = shutil.get_terminal_size().columns if _stdout_is_tty() else None
-        payload, lines = list_view(config, args.section, width=width, which=shutil.which)
-        _emit(payload, lines, json_mode=args.json)
+            config = load_config(args.config, cwd=cwd, env=environ)
+            _config_warnings(config, _StreamDiagnostics())
+            width = shutil.get_terminal_size().columns if _stdout_is_tty() else None
+            payload, lines = list_view(config, args.section, width=width, which=shutil.which)
+            _emit(payload, lines, json_mode=args.json)
+        case _:
+            raise PratError(f"unexpected command {args.command!r}", code=INTERNAL_ERROR)
     return 0
 
 
@@ -312,8 +317,8 @@ def _validate_config(args: argparse.Namespace, cwd: Path, environ: Mapping[str, 
                 _print_diagnostic(problem)
             return error.exit_code
         return _emit_problems(files, problems, ())
-    notes = (*replacement_warnings(config), *_variant_notes(config))
-    problems = _config_problems(config)
+    problems, variant_notes = _audit_config(config)
+    notes = (*replacement_warnings(config), *variant_notes)
     if problems:
         return _report_problems(config, files, problems, notes, json_mode=args.json)
     _config_warnings(config, _StreamDiagnostics())
@@ -333,7 +338,9 @@ def _doctor_command(args: argparse.Namespace, cwd: Path, environ: Mapping[str, s
         )
     else:
         checked = _check_config(args.config, files, cwd, environ)
-    return _doctor(checked, args.json, versions=args.versions, cwd=cwd, which=shutil.which)
+    return _doctor(
+        checked, json_mode=args.json, versions=args.versions, cwd=cwd, which=shutil.which
+    )
 
 
 def _check_config(
@@ -357,12 +364,13 @@ def _check_config(
             config=fallback, files=records, file_lines=file_lines, problems=problems, notes=notes
         )
     _warn_except_collisions(config)
+    problems, variant_notes = _audit_config(config)
     return ConfigCheck(
         config=config,
         files=records,
         file_lines=file_lines,
-        problems=_config_problems(config),
-        notes=_variant_notes(config),
+        problems=problems,
+        notes=variant_notes,
     )
 
 
@@ -372,7 +380,7 @@ def _load_failure(
     loaded = (file.path for file in files if file.loaded)
     fallback, failures = load_config_files(loaded, base=files[0].path, env=environ)
     others = tuple(problem for _, problem in failures if str(problem) != str(error))
-    problems = (error, *others, *_config_problems(fallback))
+    problems = (error, *others, *_audit_config(fallback)[0])
     return fallback, problems, tuple(path for path, _ in failures)
 
 
@@ -438,23 +446,29 @@ def _trust(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> N
                     {"path": str(path), "exists": exists} for path, exists in directories
                 ]
             },
-            [f"{path}{'' if exists else ' (missing)'}" for path, exists in directories],
+            [
+                _escape_controls(f"{path}{'' if exists else ' (missing)'}")
+                for path, exists in directories
+            ],
             json_mode=args.json,
         )
     elif args.revoke:
         path, revoked = revoke_directory(args.directory or ".", cwd=cwd, env=environ)
         _emit(
             {"path": str(path), "trusted": False},
-            [f"Revoked {path}" if revoked else f"{path} was not trusted"],
+            [_escape_controls(f"Revoked {path}" if revoked else f"{path} was not trusted")],
             json_mode=args.json,
         )
     else:
         path = trust_directory(args.directory or ".", cwd=cwd, env=environ)
         _emit(
             {"path": str(path), "trusted": True},
-            [f"Trusted {path} and everything under it"],
+            [_escape_controls(f"Trusted {path} and everything under it")],
             json_mode=args.json,
         )
+
+
+_VersionKey = tuple[tuple[str, ...], tuple[tuple[str, str], ...], Path]
 
 
 def _run_adapter(
@@ -463,16 +477,25 @@ def _run_adapter(
     labels: _NativeLabels,
     origins: Mapping[str, OptionOrigin],
     env: tuple[tuple[str, str], ...],
+    version_cache: dict[_VersionKey, str] | None = None,
 ) -> Adapter:
     adapter = ADAPTERS[resolved.agent.name]
     if adapter.for_version is None:
         return adapter
-    selected = adapter.for_version(_native_version(resolved, cwd, env))
+    selected = adapter.for_version(_native_version(resolved, cwd, env, version_cache))
     _validate_adapter_arguments(selected, resolved, labels, origins)
     return selected
 
 
-def _native_version(resolved: ResolvedProfile, cwd: Path, env: tuple[tuple[str, str], ...]) -> str:
+def _native_version(
+    resolved: ResolvedProfile,
+    cwd: Path,
+    env: tuple[tuple[str, str], ...],
+    version_cache: dict[_VersionKey, str] | None = None,
+) -> str:
+    key = (resolved.command, env, cwd)
+    if version_cache is not None and key in version_cache:
+        return version_cache[key]
     process, version, error = probe_version(
         resolved.command, resolved.agent, cwd, RUN_VERSION_TIMEOUT, env
     )
@@ -485,6 +508,8 @@ def _native_version(resolved: ResolvedProfile, cwd: Path, env: tuple[tuple[str, 
         raise PratError(
             f"{resolved.agent.label} version probe failed: {error}", code=_probe_code(process)
         )
+    if version_cache is not None:
+        version_cache[key] = version
     return version
 
 
@@ -496,28 +521,26 @@ def _probe_code(process: ProcessResult) -> Code:
     return "native_exit"
 
 
+def _decode_utf8(data: bytes, stream: str) -> tuple[str | None, ResultError | None]:
+    try:
+        return data.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return None, ResultError("output_encoding", f"agent {stream} is not valid UTF-8")
+
+
 def _decode_process(
     adapter: Adapter, process: ProcessResult
 ) -> tuple[DecodedOutput, str, ResultError | None]:
     capture = process.capture
     decoded = capture.decoded if isinstance(capture, ConsumedCapture) else None
     stdout: str | None = None
-    stderr = ""
-    encoding_error: ResultError | None = None
+    stdout_error: ResultError | None = None
     if decoded is None:
-        try:
-            stdout = raw_stdout(capture).decode("utf-8")
-        except UnicodeDecodeError:
-            encoding_error = ResultError("output_encoding", "agent stdout is not valid UTF-8")
-    try:
-        stderr = process.stderr.decode("utf-8")
-    except UnicodeDecodeError:
-        encoding_error = encoding_error or ResultError(
-            "output_encoding", "agent stderr is not valid UTF-8"
-        )
+        stdout, stdout_error = _decode_utf8(raw_stdout(capture), "stdout")
+    stderr, stderr_error = _decode_utf8(process.stderr, "stderr")
     if decoded is None:
         decoded = adapter.decode(stdout) if stdout is not None else DecodedOutput()
-    return decoded, stderr, encoding_error
+    return decoded, stderr or "", stdout_error or stderr_error
 
 
 def _with_decode_cleanup_failure(
@@ -571,7 +594,7 @@ class _RunPlan:
     status_lines: bool
 
 
-def _execute(plan: _RunPlan, diagnostics: _Diagnostics) -> tuple[ProcessResult, DecodedOutput]:
+def _execute(plan: _RunPlan, diagnostics: _Diagnostics) -> tuple[ProcessResult, NormalizedResult]:
     resolved = plan.resolved
     try:
         diagnostics.open()
@@ -580,10 +603,8 @@ def _execute(plan: _RunPlan, diagnostics: _Diagnostics) -> tuple[ProcessResult, 
         diagnostics.flush()
     except diagnostics.start_errors as error:
         diagnostics.fail()
-        return (
-            ProcessResult(RawCapture(), b"", None, 0, _presentation_error(error)),
-            DecodedOutput(),
-        )
+        failed = ProcessResult(RawCapture(), b"", None, 0, _presentation_error(error))
+        return failed, normalize(resolved, failed, DecodedOutput())
 
     process = run(
         plan.invocation,
@@ -592,10 +613,12 @@ def _execute(plan: _RunPlan, diagnostics: _Diagnostics) -> tuple[ProcessResult, 
         consumer=plan.consumer,
         progress=diagnostics.progress_callback(),
     )
-    return _guard(
-        lambda: _present_run(plan, diagnostics, process),
-        lambda error: (_after_run_internal_failure(process, error), DecodedOutput()),
-    )
+
+    def on_internal_error(error: Exception) -> tuple[ProcessResult, NormalizedResult]:
+        failed = _after_run_internal_failure(process, error)
+        return failed, normalize(resolved, failed, DecodedOutput())
+
+    return _guard(lambda: _present_run(plan, diagnostics, process), on_internal_error)
 
 
 def _after_run_internal_failure(process: ProcessResult, error: Exception) -> ProcessResult:
@@ -604,7 +627,7 @@ def _after_run_internal_failure(process: ProcessResult, error: Exception) -> Pro
 
 def _present_run(
     plan: _RunPlan, diagnostics: _Diagnostics, process: ProcessResult
-) -> tuple[ProcessResult, DecodedOutput]:
+) -> tuple[ProcessResult, NormalizedResult]:
     resolved = plan.resolved
     decoded, native_stderr, encoding_error = _decode_process(plan.adapter, process)
     if encoding_error is not None and process.error is None:
@@ -614,6 +637,7 @@ def _present_run(
             decoded, native_stderr, _cleanup_group(process)
         )
     result = normalize(resolved, process, decoded)
+    presentation_failed = False
     diagnostics.after_run()
     native_stdout = _trace_stdout(plan, process)
     if native_stdout:
@@ -624,12 +648,14 @@ def _present_run(
                 diagnostics.line(f"prat: trace truncated at the {limit} byte limit")
         except diagnostics.write_errors as error:
             process = _after_run_presentation_failure(process, error)
+            presentation_failed = True
             diagnostics.fail()
     if native_stderr:
         try:
             diagnostics.text(native_stderr + ("" if native_stderr.endswith("\n") else "\n"))
         except diagnostics.write_errors as error:
             process = _after_run_presentation_failure(process, error)
+            presentation_failed = True
             diagnostics.fail()
     try:
         if plan.status_lines and result.status == "success":
@@ -647,8 +673,11 @@ def _present_run(
         diagnostics.flush()
     except diagnostics.write_errors as error:
         process = _after_run_presentation_failure(process, error)
+        presentation_failed = True
         diagnostics.fail()
-    return process, decoded
+    if presentation_failed:
+        result = normalize(resolved, process, decoded)
+    return process, result
 
 
 def _trace_stdout(plan: _RunPlan, process: ProcessResult) -> bytes:
@@ -668,6 +697,7 @@ class _RunState:
     resolved: ResolvedProfile | None = None
     process: ProcessResult | None = None
     resources: ExitStack = field(default_factory=ExitStack)
+    version_cache: dict[_VersionKey, str] | None = None
 
 
 def _run_warnings(config: Config, parsed: RunArguments) -> Config:
@@ -745,7 +775,7 @@ def _run_command(
     if request is not None:
         return _guard(
             lambda: _show_help(request, invocation_cwd, environ),
-            lambda error: _internal_failure(error, _RunState(json_mode=False)),
+            lambda error: _internal_failure(error, _RunState(json_mode=request.json)),
         )
     state = _RunState(json_mode=step is not None or _json_requested(arguments))
     return _guard(
@@ -819,27 +849,24 @@ def _internal_payload(message: str, resolved: ResolvedProfile | None) -> dict[st
 def _resolve_run_paths(
     parsed: RunArguments, invocation_cwd: Path, environ: Mapping[str, str]
 ) -> RunArguments:
-    options = parsed.options
-    if options.add_dirs is not None:
-        origin = OptionOrigin("--add-dir", "invalid_arguments")
-        paths = tuple(
-            resolve_path(value, invocation_cwd, origin, environ) for value in options.add_dirs
-        )
-        options = replace(options, add_dirs=paths)
-    if options.attachments is not None:
-        origin = OptionOrigin("--attachment", "invalid_arguments")
-        paths = tuple(
-            resolve_path(value, invocation_cwd, origin, environ) for value in options.attachments
-        )
-        options = replace(options, attachments=paths)
-    if options.instructions_file is not None:
-        origin = OptionOrigin("--instructions-file", "invalid_arguments")
-        path = resolve_path(options.instructions_file, invocation_cwd, origin, environ)
-        options = replace(options, instructions_file=path)
-    if options.schema is not None:
-        origin = OptionOrigin("--schema", "invalid_arguments")
-        schema = resolve_path(options.schema, invocation_cwd, origin, environ)
-        options = replace(options, schema=schema)
+    def resolved_many(values: tuple[str, ...] | None, flag: str) -> tuple[str, ...] | None:
+        if values is None:
+            return None
+        origin = OptionOrigin(flag, "invalid_arguments")
+        return tuple(resolve_path(value, invocation_cwd, origin, environ) for value in values)
+
+    def resolved_one(value: str | None, flag: str) -> str | None:
+        if value is None:
+            return None
+        return resolve_path(value, invocation_cwd, OptionOrigin(flag, "invalid_arguments"), environ)
+
+    options = replace(
+        parsed.options,
+        add_dirs=resolved_many(parsed.options.add_dirs, "--add-dir"),
+        attachments=resolved_many(parsed.options.attachments, "--attachment"),
+        instructions_file=resolved_one(parsed.options.instructions_file, "--instructions-file"),
+        schema=resolved_one(parsed.options.schema, "--schema"),
+    )
     cwd = parsed.cwd
     if cwd is not None:
         cwd = str(expand_path(cwd, OptionOrigin("--cwd", "invalid_arguments"), environ))
@@ -1011,7 +1038,7 @@ def _prepare_run(
     config: Config,
     resolved: ResolvedProfile,
     invocation_cwd: Path,
-    resources: ExitStack,
+    state: _RunState,
     env: tuple[tuple[str, str], ...],
 ) -> _PreparedRun:
     _validate_schema_extraction(config, parsed, resolved)
@@ -1032,8 +1059,8 @@ def _prepare_run(
     _check_stdin_context(
         parsed, bound.source, absent=template is not None or parsed.edit is not None
     )
-    adapter = _run_adapter(resolved, cwd, labels, origins, env)
-    resolved = _prepare_run_schema(adapter, resolved, origins, resources)
+    adapter = _run_adapter(resolved, cwd, labels, origins, env, state.version_cache)
+    resolved = _prepare_run_schema(adapter, resolved, origins, state.resources)
     resolved = _prepare_run_instructions(resolved, origins)
     return _PreparedRun(resolved, adapter, template, bound, cwd)
 
@@ -1065,7 +1092,7 @@ def _build_run(
     state.resolved = resolved
     origins = option_origins(config, parsed.selector)
     env = expand_env(resolved.options.env or (), origins, environ)
-    prepared = _prepare_run(parsed, config, resolved, invocation_cwd, state.resources, env)
+    prepared = _prepare_run(parsed, config, resolved, invocation_cwd, state, env)
     _check_provider_key(
         prepared.resolved,
         option_origins(config, parsed.selector, parsed.options, option_flags(parsed.options)),
@@ -1093,6 +1120,8 @@ def _build_run(
 def _step_preparer(
     config: Config, invocation_cwd: Path, environ: Mapping[str, str]
 ) -> StepPreparer:
+    version_cache: dict[_VersionKey, str] = {}
+
     def prepare(
         arguments: tuple[str, ...], text: str | None, *, markers: tuple[str, ...]
     ) -> PreviewParts:
@@ -1100,10 +1129,15 @@ def _step_preparer(
             list(arguments), _StepRun(text, config.local_digest), invocation_cwd, environ
         )
         _validate_selected_native_arguments(config, parsed.selector)
-        state = _RunState()
+        state = _RunState(version_cache=version_cache)
         with _without_stdin(), state.resources:
             built = _build_run(
-                parsed, config, invocation_cwd, environ, state, check_limit=not markers
+                parsed,
+                config,
+                invocation_cwd,
+                environ,
+                state,
+                check_limit=not markers,
             )
             _check_marked_size(built.prompt, markers)
             parts = preview_parts(
@@ -1338,9 +1372,8 @@ def _run_selected(
             plan = _run_plan(
                 parsed, prepared, invocation, json_mode=state.json_mode, status_lines=status_lines
             )
-            process, decoded = _execute(plan, diagnostics)
+            process, result = _execute(plan, diagnostics)
             state.process = process
-        result = normalize(plan.resolved, process, decoded)
         if (
             plan.resolved.options.provider is not None
             and plan.resolved.agent.name in ESTIMATED_COST_AGENTS
@@ -1462,8 +1495,8 @@ def _step_command(
     stdin: BinaryIO,
     invocation_cwd: Path,
     environ: Mapping[str, str],
-    watch_parent: Callable[[int], None] = lambda _: None,
-    spec_bytes: int = workflow_spec_bytes(DEFAULT_MAX_PROMPT),
+    watch_parent: Callable[[int], None],
+    spec_bytes: int,
 ) -> int:
     try:
         arguments, step, parent = _read_step_spec(stdin, spec_bytes)
