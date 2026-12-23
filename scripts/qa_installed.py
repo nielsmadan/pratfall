@@ -9,6 +9,7 @@ import platform
 import re
 import selectors
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -139,6 +140,7 @@ _ATTACHMENT_TYPES = {
     "opencode": ["file"],
     "kilo": ["file"],
 }
+_ATTACHMENT_MAX_COUNT = {"hermes": 1}
 _SCHEMA = frozenset({"claude", "codex", "qwen"})
 _PROVIDER = frozenset({"claude", "codex", "opencode", "kilo", "pi", "openclaw", "goose", "hermes"})
 _INSTRUCTIONS = frozenset({"claude", "codex", "qwen", "droid"})
@@ -1038,6 +1040,23 @@ def _is_version_probe(agent: str, arguments: list[str]) -> bool:
     )
 
 
+def _wait_for_path(path: Path, timeout: float = HARNESS_TIMEOUT) -> None:
+    deadline = time.monotonic() + timeout
+    while not path.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"timed out waiting for {path}")
+        time.sleep(0.01)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        if written == 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[written:]
+
+
 def _fake_version_probe(agent: str, arguments: list[str], log_path: Path) -> int:
     assert sys.stdin.buffer.read() == b""
     _write_native_record(
@@ -1055,12 +1074,10 @@ def _fake_version_probe(agent: str, arguments: list[str], log_path: Path) -> int
                 str(ready_path),
             ]
         )
-        while not ready_path.exists():
-            time.sleep(0.01)
+        _wait_for_path(ready_path)
         if mode == "QA_VERSION_OVERFLOW":
-            while not go_path.exists():
-                time.sleep(0.01)
-            os.write(1, b"v" * (64 * 1024 + 1))
+            _wait_for_path(go_path)
+            _write_all(1, b"v" * (64 * 1024 + 1))
         time.sleep(30)
     if agent == "hermes":
         print("opaque version failure", file=sys.stderr)
@@ -1307,7 +1324,7 @@ def _fake_each_list(agent: str, prompt: str) -> int:
 def _fake_large_stream(agent: str, _prompt: str) -> int:
     event = (json.dumps({"type": "future", "discarded": "x" * (1024 * 1024)}) + "\n").encode()
     for _ in range(9):
-        os.write(1, event)
+        _write_all(1, event)
     _answer(agent, "STREAM_OK")
     return 0
 
@@ -1329,12 +1346,9 @@ def _fake_progress(_agent: str, prompt: str) -> int:
     )
     ready = controls.get("READY")
     release = controls.get("RELEASE")
-    if ready is not None and release is not None:
-        ready.write_text("ready\n", encoding="utf-8")
-        while not release.exists():
-            time.sleep(0.01)
-    else:
-        time.sleep(1.2)
+    assert ready is not None and release is not None
+    ready.write_text("ready\n", encoding="utf-8")
+    _wait_for_path(release)
     print(
         json.dumps(
             {
@@ -1361,17 +1375,15 @@ def _fake_pipe_holder(_go_path: Path) -> int:
 
 
 def _fake_stdout_limit(go_path: Path) -> int:
-    while not go_path.exists():
-        time.sleep(0.01)
-    os.write(1, b"x" * (8 * 1024 * 1024 + 1))
+    _wait_for_path(go_path)
+    _write_all(1, b"x" * (8 * 1024 * 1024 + 1))
     time.sleep(30)
     return 0
 
 
 def _fake_stderr_limit(go_path: Path) -> int:
-    while not go_path.exists():
-        time.sleep(0.01)
-    os.write(2, b"x" * (2 * 1024 * 1024 + 1))
+    _wait_for_path(go_path)
+    _write_all(2, b"x" * (2 * 1024 * 1024 + 1))
     time.sleep(30)
     return 0
 
@@ -1396,8 +1408,7 @@ def _fake_lifecycle(_agent: str, prompt: str) -> int:
             str(ready_path),
         ]
     )
-    while not ready_path.exists():
-        time.sleep(0.01)
+    _wait_for_path(ready_path)
     return _LIFECYCLE_HANDLERS[prompt.split(maxsplit=1)[0]](go_path)
 
 
@@ -1818,9 +1829,7 @@ def _async_run(prat: Path, root: Path, config: Path, prompt: str, timeout: str) 
     ready_path.unlink(missing_ok=True)
     go_path.unlink(missing_ok=True)
     full_prompt = f"{prompt} LOCK={lock_path} READY={ready_path} GO={go_path}"
-    env = os.environ.copy()
-    env["PRAT_QA_LOG"] = str(root / "native.jsonl")
-    env["XDG_CONFIG_HOME"] = str(root / "xdg")
+    env = _workflow_environment(root)
     env["PATH"] = f"{root / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin"
     command = [
         str(prat),
@@ -1863,9 +1872,7 @@ def _stdin_pending_run(  # noqa: PLR0913
     startup_delay: float = 0,
     readiness_timeout: float = INPUT_READINESS_TIMEOUT,
 ) -> tuple[subprocess.CompletedProcess[bytes], bool, int]:
-    env = os.environ.copy()
-    env["PRAT_QA_LOG"] = str(root / "native.jsonl")
-    env["XDG_CONFIG_HOME"] = str(root / "xdg")
+    env = _workflow_environment(root)
     env["PATH"] = f"{root / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin"
     ready_path = root / f"input-signal-{time.monotonic_ns()}.ready"
     command = [
@@ -1944,9 +1951,7 @@ def _progress_pending_run(
     ready.unlink(missing_ok=True)
     release.unlink(missing_ok=True)
     prompt = f"QA_PROGRESS READY={ready} RELEASE={release}"
-    env = os.environ.copy()
-    env["PRAT_QA_LOG"] = str(root / "native.jsonl")
-    env["XDG_CONFIG_HOME"] = str(root / "xdg")
+    env = _workflow_environment(root)
     env["PATH"] = f"{root / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin"
     command = [
         str(prat),
@@ -2032,9 +2037,7 @@ def _version_cleanup_run(
     ready.unlink(missing_ok=True)
     go.unlink(missing_ok=True)
     _write_version_config(config, python, script, mode, lock, ready, go)
-    env = os.environ.copy()
-    env["PRAT_QA_LOG"] = str(root / "native.jsonl")
-    env["XDG_CONFIG_HOME"] = str(root / "xdg")
+    env = _workflow_environment(root)
     env["PATH"] = f"{root / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin"
     command = [str(prat), "--config", str(config), "doctor", "--versions", "--json"]
     invocation = _start(command, root, env)
@@ -2099,14 +2102,15 @@ def _archive_runtime_manifest(path: Path) -> dict[str, str]:
     with tarfile.open(path, "r:gz") as archive:
         for member in sorted(archive.getmembers(), key=lambda item: item.name):
             parts = Path(member.name).parts
-            with suppress(ValueError):
-                package_index = parts.index("pratfall", parts.index("src") + 1)
-                if member.isfile() and member.name.endswith(".py"):
-                    stream = archive.extractfile(member)
-                    assert stream is not None
-                    manifest[str(Path(*parts[package_index + 1 :]))] = _content_sha256(
-                        stream.read()
-                    )
+            if (
+                member.isfile()
+                and member.name.endswith(".py")
+                and len(parts) >= 4
+                and parts[1:3] == ("src", "pratfall")
+            ):
+                stream = archive.extractfile(member)
+                assert stream is not None
+                manifest[str(Path(*parts[3:]))] = _content_sha256(stream.read())
     return manifest
 
 
@@ -2415,7 +2419,7 @@ def _exercise_a_inventory(prat: Path, root: Path, config: Path) -> dict[str, obj
             "add_dirs": name in _ADD_DIRS,
             "attachments": name in _ATTACHMENT_TYPES,
             "attachment_types": _ATTACHMENT_TYPES.get(name),
-            "attachment_max_count": 1 if name == "hermes" else None,
+            "attachment_max_count": _ATTACHMENT_MAX_COUNT.get(name),
             "session_id": name in _SESSION_IDS,
             "reports_session_id": name in _REPORTS_SESSION_IDS,
             "instructions": name in _INSTRUCTIONS,
@@ -2711,10 +2715,36 @@ def _exercise_completion(prat: Path, root: Path, config: Path) -> dict[str, obje
     assert syntax.returncode == 0, syntax.stderr
     zsh = _run(prat, root, ["completion", "zsh"])
     assert zsh.returncode == 0 and zsh.stdout.startswith(b"#compdef prat\n")
+    zsh_syntax_exit: int | None = None
+    zsh_bin = shutil.which("zsh")
+    if zsh_bin is not None:
+        zsh_script = root / "prat-completion.zsh"
+        zsh_script.write_bytes(zsh.stdout)
+        zsh_syntax = subprocess.run(
+            [zsh_bin, "-n", str(zsh_script)],
+            capture_output=True,
+            timeout=HARNESS_TIMEOUT,
+            check=False,
+        )
+        assert zsh_syntax.returncode == 0, zsh_syntax.stderr
+        zsh_syntax_exit = zsh_syntax.returncode
     fish = _run(prat, root, ["completion", "fish"])
     assert fish.returncode == 0 and b"complete -c prat -f -a '(__prat_complete)'" in fish.stdout
+    fish_syntax_exit: int | None = None
+    fish_bin = shutil.which("fish")
+    if fish_bin is not None:
+        fish_script = root / "prat-completion.fish"
+        fish_script.write_bytes(fish.stdout)
+        fish_syntax = subprocess.run(
+            [fish_bin, "--no-config", "-n", str(fish_script)],
+            capture_output=True,
+            timeout=HARNESS_TIMEOUT,
+            check=False,
+        )
+        assert fish_syntax.returncode == 0, fish_syntax.stderr
+        fish_syntax_exit = fish_syntax.returncode
     selectors = _completion_words(_run(prat, root, ["__complete", "--config", str(config), ""]))
-    management = {"list", "doctor", "config", "completion", "help", "version"}
+    management = {"list", "doctor", "config", "trust", "completion", "help", "version"}
     assert {*AGENTS, *ALIASES, *management, "simple", "override"} <= selectors
     missing = _run(prat, root, ["__complete", "--config", str(root / "missing.toml"), ""])
     assert "simple" not in _completion_words(missing)
@@ -2724,6 +2754,8 @@ def _exercise_completion(prat: Path, root: Path, config: Path) -> dict[str, obje
     return {
         "status": "Pass",
         "bash_syntax_exit": syntax.returncode,
+        "zsh_syntax_exit": zsh_syntax_exit,
+        "fish_syntax_exit": fish_syntax_exit,
         "fish_exit": fish.returncode,
         "selector_candidates": len(selectors),
         "native_launches": 0,
@@ -2872,7 +2904,10 @@ def _exercise_e03(context: _EnhancementContext) -> _ScenarioObservation:
         ),
         "oversize": (
             ["cx", "--file", str(oversized), "--json"],
-            "prompt is 4194305 bytes; the limit is 4 MiB (built-in default); raise max_prompt to send more",
+            (
+                "prompt is 4194305 bytes; the limit is 4 MiB (built-in default); "
+                "raise max_prompt to send more"
+            ),
         ),
         "argument_agent_oversize": (
             ["gm", "--file", str(argument_oversized), "--json"],
@@ -4848,7 +4883,8 @@ steps = [
   { name = "lines", profile = "e-lines", input = "none" },
   { name = "json", profile = "e-json", input = "none", after = [] },
   { name = "one", profile = "e-one", after = ["lines"], each = "lines", as = "file" },
-  { name = "two", profile = "e-two", after = ["json"], each = "json", split = "json", max_parallel = 2 },
+  { name = "two", profile = "e-two", after = ["json"], \
+each = "json", split = "json", max_parallel = 2 },
   { name = "merge", profile = "e-merge", after = ["one", "two"] },
 ]
 """
@@ -4926,22 +4962,37 @@ def _exercise_workflows(prat: Path, root: Path, artifact: str) -> dict[str, obje
     }
 
 
+def _artifact_root(root: Path, artifact: str, entry_point: Path, script: Path) -> tuple[Path, Path]:
+    directory = root / f"a-tier-{artifact}"
+    directory.mkdir(exist_ok=True)
+    for child in ("consumer", "xdg", "temp"):
+        (directory / child).mkdir(exist_ok=True)
+    python = entry_point.with_name("python")
+    _write_fakes(directory, python, script)
+    config = directory / "config.toml"
+    _write_config(config, python, script)
+    return directory, config
+
+
 def _exercise_artifact(
     context: _ExerciseContext, results: Mapping[str, object], artifact: str, entry_point: Path
 ) -> dict[str, object]:
+    artifact_root, artifact_config = _artifact_root(
+        context.root, artifact, entry_point, context.script
+    )
     return {
-        "A01.inventory": _exercise_a_inventory(entry_point, context.root, context.config),
+        "A01.inventory": _exercise_a_inventory(entry_point, artifact_root, artifact_config),
         "A02.routes": results["Q05"]
         if artifact == "wheel"
-        else _exercise_routes(entry_point, context.root, context.config),
-        "A03.profile": _exercise_a_profile(entry_point, context.root),
-        "A04.sources": _exercise_a_sources(entry_point, context.root, context.config),
-        "A05.session": _exercise_a_session(entry_point, context.root, context.config),
+        else _exercise_routes(entry_point, artifact_root, artifact_config),
+        "A03.profile": _exercise_a_profile(entry_point, artifact_root),
+        "A04.sources": _exercise_a_sources(entry_point, artifact_root, artifact_config),
+        "A05.session": _exercise_a_session(entry_point, artifact_root, artifact_config),
         "A08.versions": results["E06"]
         if artifact == "wheel"
-        else _exercise_versions(entry_point, context.root, context.config),
-        **_exercise_a_rejections(entry_point, context.root, context.config),
-        **_exercise_a_protocols(entry_point, context.root, context.config),
+        else _exercise_versions(entry_point, artifact_root, artifact_config),
+        **_exercise_a_rejections(entry_point, artifact_root, artifact_config),
+        **_exercise_a_protocols(entry_point, artifact_root, artifact_config),
         **_exercise_workflows(entry_point, context.root, artifact),
     }
 

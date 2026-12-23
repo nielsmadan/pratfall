@@ -1,17 +1,21 @@
 import ast
 import importlib.util
+import io
 import json
 import os
 import shlex
 import signal
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
 import pytest
 
 from pratfall import catalog
+from pratfall.adapters.registry import ADAPTERS
+from pratfall.prompt_input import argument_prompt_limit
 
 SCRIPT = Path(__file__).with_name("qa_installed.py")
 SPEC = importlib.util.spec_from_file_location("qa_installed", SCRIPT)
@@ -958,6 +962,102 @@ def test_a_tier_profile_and_rejections_through_source_entry_point(
     assert all(observation["status"] == "Pass" for observation in observations.values())
 
 
+def test_exercise_completion_checks_zsh_and_fish_syntax_when_present(
+    tmp_path: Path, source_entry_point: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prat, config = source_entry_point
+    checked: list[list[str]] = []
+    real_run = subprocess.run
+
+    def fake_which(name: str) -> str | None:
+        return f"/fake/bin/{name}" if name in {"zsh", "fish"} else None
+
+    def fake_run(
+        command: list[str],
+        *,
+        capture_output: bool = False,
+        timeout: float | None = None,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[bytes]:
+        if command[0].startswith("/fake/bin/"):
+            checked.append(command)
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+        return real_run(command, capture_output=capture_output, timeout=timeout, check=check)
+
+    monkeypatch.setattr(qa.shutil, "which", fake_which)
+    monkeypatch.setattr(qa.subprocess, "run", fake_run)
+    observation = qa._exercise_completion(prat, tmp_path, config)
+    assert observation["status"] == "Pass"
+    assert observation["zsh_syntax_exit"] == 0
+    assert observation["fish_syntax_exit"] == 0
+    assert checked == [
+        ["/fake/bin/zsh", "-n", str(tmp_path / "prat-completion.zsh")],
+        ["/fake/bin/fish", "--no-config", "-n", str(tmp_path / "prat-completion.fish")],
+    ]
+
+
+def test_exercise_completion_skips_missing_zsh_and_fish_and_requires_trust(
+    tmp_path: Path, source_entry_point: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prat, config = source_entry_point
+    monkeypatch.setattr(qa.shutil, "which", lambda _name: None)
+    observation = qa._exercise_completion(prat, tmp_path, config)
+    assert observation["status"] == "Pass"
+    assert observation["zsh_syntax_exit"] is None
+    assert observation["fish_syntax_exit"] is None
+
+    real_completion_words = qa._completion_words
+    monkeypatch.setattr(
+        qa, "_completion_words", lambda completed: real_completion_words(completed) - {"trust"}
+    )
+    with pytest.raises(AssertionError):
+        qa._exercise_completion(prat, tmp_path, config)
+
+
+def test_archive_runtime_manifest_anchors_sdist_package_path(tmp_path: Path) -> None:
+    archive_path = tmp_path / "pratfall-1.0.0.tar.gz"
+    entries = {
+        "pratfall-1.0.0/src/pratfall/__init__.py": b"__version__ = '1.0.0'\n",
+        "pratfall-1.0.0/src/pratfall/cli/main.py": b"def main() -> int:\n    return 0\n",
+        "pratfall-1.0.0/tests/fixtures/src/pratfall/nested.py": b"x = 1\n",
+        "pratfall-1.0.0/src/other/pratfall/decoy.py": b"y = 2\n",
+    }
+    with tarfile.open(archive_path, "w:gz") as archive:
+        for name, content in entries.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+
+    manifest = qa._archive_runtime_manifest(archive_path)
+    assert manifest == {
+        "__init__.py": qa._content_sha256(entries["pratfall-1.0.0/src/pratfall/__init__.py"]),
+        "cli/main.py": qa._content_sha256(entries["pratfall-1.0.0/src/pratfall/cli/main.py"]),
+    }
+
+
+def test_wait_for_path_times_out_when_file_never_appears(tmp_path: Path) -> None:
+    with pytest.raises(TimeoutError):
+        qa._wait_for_path(tmp_path / "missing", timeout=0.02)
+
+
+def test_write_all_loops_across_partial_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    chunks: list[bytes] = []
+
+    def fake_write(_fd: int, data: memoryview) -> int:
+        piece = bytes(data[:3])
+        chunks.append(piece)
+        return len(piece)
+
+    monkeypatch.setattr(qa.os, "write", fake_write)
+    qa._write_all(1, b"abcdefgh")
+    assert chunks == [b"abc", b"def", b"gh"]
+
+
+def test_fake_progress_requires_ready_and_release_paths() -> None:
+    with pytest.raises(AssertionError):
+        qa._fake_progress("codex", "QA_PROGRESS")
+
+
 def _harness_commands() -> dict[str, str]:
     commands: dict[str, str] = qa.AGENTS
     return commands
@@ -1163,6 +1263,60 @@ def test_workflow_environment_isolates_editor_and_temporary_paths(
     assert (tmp_path / "temp").is_dir()
 
 
+@pytest.mark.parametrize(
+    "helper",
+    [
+        "_async_run",
+        "_stdin_pending_run",
+        "_progress_pending_run",
+        "_version_cleanup_run",
+    ],
+)
+def test_qa_run_helpers_isolate_environment_via_workflow_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, helper: str
+) -> None:
+    for name in ("EDITOR", "VISUAL", "TMPDIR", "XDG_CONFIG_HOME", "PATH"):
+        monkeypatch.setenv(name, "outside-workspace")
+    captured: list[dict[str, str]] = []
+
+    class _CapturedEnv(Exception):
+        pass
+
+    def fake_start(
+        _command: list[str],
+        _root: Path,
+        env: dict[str, str],
+        *,
+        stdin: bytes | None = None,
+    ) -> object:
+        captured.append(env)
+        raise _CapturedEnv
+
+    monkeypatch.setattr(qa, "_start", fake_start)
+    prat = tmp_path / "prat"
+    config = tmp_path / "config.toml"
+    with pytest.raises(_CapturedEnv):
+        if helper == "_async_run":
+            qa._async_run(prat, tmp_path, config, "QA_TIMEOUT", "1")
+        elif helper == "_stdin_pending_run":
+            qa._stdin_pending_run(prat, tmp_path, config, ["-"], signal.SIGTERM)
+        elif helper == "_progress_pending_run":
+            qa._progress_pending_run(prat, tmp_path, config)
+        else:
+            qa._version_cleanup_run(
+                prat, tmp_path, Path(sys.executable), SCRIPT, "QA_VERSION_TIMEOUT"
+            )
+    assert len(captured) == 1
+    env = captured[0]
+    assert env["VISUAL"] == ""
+    assert env["EDITOR"] == str(tmp_path / "unconfigured-editor")
+    assert env["TMPDIR"] == str(tmp_path / "temp")
+    assert env["XDG_CONFIG_HOME"] == str(tmp_path / "xdg")
+    assert env["PRAT_QA_LOG"] == str(tmp_path / "native.jsonl")
+    assert env["PATH"] == f"{tmp_path / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    assert (tmp_path / "temp").is_dir()
+
+
 def test_harness_directory_capabilities_match_the_catalog() -> None:
     supported = frozenset(agent.name for agent in catalog.AGENTS if agent.capabilities.add_dirs)
     assert supported == qa._ADD_DIRS
@@ -1178,13 +1332,54 @@ def test_harness_attachment_capabilities_match_the_catalog() -> None:
         agent.name: agent.capabilities.attachment_max_count
         for agent in catalog.AGENTS
         if agent.capabilities.attachment_max_count is not None
-    } == {"hermes": 1}
+    } == qa._ATTACHMENT_MAX_COUNT
 
 
 def test_harness_schema_capabilities_match_the_catalog() -> None:
     assert (
         frozenset(agent.name for agent in catalog.AGENTS if agent.capabilities.schema) == qa._SCHEMA
     )
+
+
+def test_harness_provider_instructions_and_session_capabilities_match_the_catalog() -> None:
+    assert (
+        frozenset(agent.name for agent in catalog.AGENTS if agent.capabilities.provider)
+        == qa._PROVIDER
+    )
+    assert (
+        frozenset(agent.name for agent in catalog.AGENTS if agent.capabilities.instructions)
+        == qa._INSTRUCTIONS
+    )
+    assert (
+        frozenset(agent.name for agent in catalog.AGENTS if agent.capabilities.session_id)
+        == qa._SESSION_IDS
+    )
+    assert (
+        frozenset(agent.name for agent in catalog.AGENTS if agent.capabilities.reports_session_id)
+        == qa._REPORTS_SESSION_IDS
+    )
+
+
+def test_harness_argument_prompt_tables_match_adapters() -> None:
+    assert (
+        frozenset(
+            agent.name
+            for agent in catalog.AGENTS
+            if ADAPTERS[agent.name].prompt_delivery == "argument"
+        )
+        == qa._ARGUMENT_PROMPTS
+    )
+    assert {
+        agent.name: ADAPTERS[agent.name].prompt_prefix
+        for agent in catalog.AGENTS
+        if ADAPTERS[agent.name].prompt_prefix
+    } == qa._PROMPT_FLAGS
+    for agent in catalog.AGENTS:
+        adapter = ADAPTERS[agent.name]
+        if adapter.prompt_delivery == "argument":
+            assert qa._argument_limit(agent.name) == argument_prompt_limit(
+                sys.platform, adapter.prompt_prefix
+            )
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex", "qwen"])
