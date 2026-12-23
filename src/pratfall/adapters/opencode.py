@@ -5,7 +5,6 @@ from types import MappingProxyType
 from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.opencode_stream import consumer as stream_consumer
 from pratfall.adapters.opencode_stream import decode as decode_stream
-from pratfall.adapters.opencode_stream import unfinished_final_step_consumer
 from pratfall.adapters.providers import prefixed_model, require_model
 from pratfall.consumer import DEFAULT_CONSUMER_LIMITS, ConsumerLimits, JsonlConsumer
 from pratfall.errors import PratError
@@ -96,7 +95,12 @@ def major_version(version: str) -> int:
         raise PratError(
             f"OpenCode version output is not recognized: {version!r}", code="protocol_error"
         )
-    return int(match.group(1))
+    try:
+        return int(match.group(1))
+    except ValueError as error:
+        raise PratError(
+            f"OpenCode version output is not recognized: {version!r}", code="protocol_error"
+        ) from error
 
 
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
@@ -180,5 +184,5 @@ def consumer(limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> JsonlConsumer:
     return stream_consumer(limits)
 
 
-def v2_consumer(limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> JsonlConsumer:
-    return unfinished_final_step_consumer(limits)
+def consumer_v2(limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> JsonlConsumer:
+    return stream_consumer(limits, final_finish_optional=True)

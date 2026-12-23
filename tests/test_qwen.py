@@ -65,34 +65,34 @@ def test_qwen_literal_stdin_and_controls() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--prompt=x",),
-        ("-px",),
-        ("--input-format=stream-json",),
-        ("--output-format=json",),
-        ("-otext",),
-        ("--model=x",),
-        ("-mx",),
-        ("--max-session-turns=2",),
-        ("--continue",),
-        ("--resume=x",),
-        ("-rx",),
-        ("--session-id=x",),
-        ("--worktree=x",),
-        ("--cwd=x",),
-        ("--acp",),
-        ("--effort=high",),
-        ("serve",),
-        ("login",),
-        ("@args",),
-        ("--debug=true",),
-        ("--approval-mode",),
-        ("--json-schema={}",),
+        (("--prompt=x",), "controlled by prat"),
+        (("-px",), "controlled by prat"),
+        (("--input-format=stream-json",), "controlled by prat"),
+        (("--output-format=json",), "controlled by prat"),
+        (("-otext",), "controlled by prat"),
+        (("--model=x",), "controlled by prat"),
+        (("-mx",), "controlled by prat"),
+        (("--max-session-turns=2",), "controlled by prat"),
+        (("--continue",), "controlled by prat"),
+        (("--resume=x",), "controlled by prat"),
+        (("-rx",), "controlled by prat"),
+        (("--session-id=x",), "controlled by prat"),
+        (("--worktree=x",), "controlled by prat"),
+        (("--cwd=x",), "controlled by prat"),
+        (("--acp",), "controlled by prat"),
+        (("--effort=high",), "controlled by prat"),
+        (("serve",), "positional arguments are not accepted"),
+        (("login",), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--debug=true",), "this option does not take a value"),
+        (("--approval-mode",), "missing native option value"),
+        (("--json-schema={}",), "controlled by prat"),
     ],
 )
-def test_qwen_reserved_and_unknown_arguments(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError):
+def test_qwen_reserved_and_unknown_arguments(arguments: tuple[str, ...], reason: str) -> None:
+    with pytest.raises(PratError, match=reason):
         qwen.validate(resolved_profile("qwen", Options(native_args=arguments)))
 
 
@@ -505,3 +505,10 @@ def test_qwen_schema_transport_preserves_explicit_tool_denial() -> None:
         "--exclude-tools=structured_output",
     )
     assert invocation.stdin == b"task"
+
+
+def test_qwen_preserves_original_consumer_failure_when_usage_retention_also_fails() -> None:
+    consumer = qwen.consumer(ConsumerLimits(state_bytes=4, numeric_bytes=2))
+    payload = stream(result(result="12345", usage={"input_tokens": 123, "output_tokens": 1}))
+    with pytest.raises(ConsumerFailure, match="retained output state exceeded 4 bytes"):
+        consumer.feed(payload.encode())

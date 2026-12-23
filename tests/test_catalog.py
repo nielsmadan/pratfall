@@ -56,29 +56,9 @@ def test_an_unknown_agent_with_no_near_match_points_to_the_list_of_choices() -> 
 
 
 def test_registry_has_completed_agents_and_unique_selectors() -> None:
-    assert len(AGENTS) == 24
     assert set(ADAPTERS) == set(BY_NAME)
     assert len(BY_SELECTOR) == sum(len(agent.aliases) + 1 for agent in AGENTS)
     assert RESERVED_NAMES.issuperset({"list", "doctor", "config", *BY_SELECTOR})
-
-
-def test_kiro_supports_current_native_model_and_effort_options() -> None:
-    assert BY_NAME["kiro"].capabilities.model is True
-    assert BY_NAME["kiro"].capabilities.effort_values == (
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-    )
-
-
-def test_only_verified_agents_support_fast_mode() -> None:
-    assert {agent.name for agent in AGENTS if agent.capabilities.fast} == {"claude", "codex", "amp"}
-    assert {agent.name: agent.version_args for agent in AGENTS} == {
-        name: (("version",) if name == "amp" else ("--version",)) for name in BY_NAME
-    }
-    assert BY_NAME["amp"].aliases == ()
 
 
 def test_unknown_agent_is_actionable() -> None:

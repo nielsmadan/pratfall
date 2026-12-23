@@ -386,3 +386,31 @@ def test_copilot_passes_the_native_credit_limit(native_args: tuple[str, ...]) ->
     copilot.validate(resolved("copilot", options))
     argv = copilot.build(resolved("copilot", options), b"task").argv
     assert argv[-1 - len(native_args) : -1] == native_args
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [
+        "assistant.reasoning",
+        "assistant.reasoning_delta",
+        "tool.execution_start",
+        "tool.execution_complete",
+    ],
+)
+def test_copilot_recognizes_reasoning_and_tool_events(event_type: str) -> None:
+    decoded = copilot.decode(codex_stream({"type": event_type}))
+    assert decoded.error == ResultError(
+        "protocol_error", "Copilot stream ended without a successful result event"
+    )
+
+
+def test_copilot_rejects_duplicate_result_event() -> None:
+    decoded = copilot.decode(
+        codex_stream(
+            {"type": "assistant.message", "data": {"messageId": "1", "content": "answer"}},
+            copilot_result(),
+            copilot_result(),
+        )
+    )
+    assert decoded.output == "answer"
+    assert decoded.error == ResultError("protocol_error", "Copilot result event is malformed")

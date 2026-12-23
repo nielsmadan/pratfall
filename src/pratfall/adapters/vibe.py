@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from pratfall.adapters.native_args import Flag, validate_flags
-from pratfall.adapters.whole_json import document_error, encoding_error, parse
+from pratfall.adapters.whole_json import document_error, parse, utf8_text
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError
 
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
@@ -95,11 +95,10 @@ def _content_text(content: object) -> str | ResultError:
             text = block.get("text")
             if not isinstance(text, str):
                 return _protocol("Mistral Vibe text block is malformed")
-            try:
-                text.encode("utf-8")
-            except UnicodeEncodeError:
-                return encoding_error()
-            texts.append(text)
+            encoded, text_error = utf8_text(text)
+            if text_error is not None:
+                return text_error
+            texts.append(encoded)
     return "\n\n".join(texts)
 
 

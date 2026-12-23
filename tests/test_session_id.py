@@ -354,6 +354,10 @@ SURROGATE = "sess-\ud800-x"
             "cursor",
             {"type": "result", "subtype": "success", "is_error": False, "result": "answer"},
         ),
+        (
+            "droid",
+            {"type": "result", "subtype": "success", "is_error": False, "result": "answer"},
+        ),
         ("grok", {"text": "answer", "stopReason": "end_turn", "requestId": "request"}),
     ],
 )
@@ -364,13 +368,13 @@ def test_an_unusable_reported_session_is_dropped_not_emitted(
     """A session id that cannot survive `json.dumps(..., ensure_ascii=False)` + print must
     never reach the envelope: it destroys the whole result at the output boundary."""
     key = "sessionId" if agent == "grok" else "session_id"
-    decoder = {"claude": claude, "cursor": cursor, "grok": grok}[agent]
+    decoder = {"claude": claude, "cursor": cursor, "droid": droid, "grok": grok}[agent]
     decoded = decoder.decode(json.dumps(document | {key: reported}))
     assert decoded.session_id is None
     json.dumps(decoded.session_id, ensure_ascii=False).encode("utf-8")
 
 
-@pytest.mark.parametrize("agent", ["codex", "copilot"])
+@pytest.mark.parametrize("agent", ["codex", "copilot", "kimi"])
 @pytest.mark.parametrize("reported", [SURROGATE, "a\0b"])
 def test_streaming_reported_session_is_dropped_when_unusable(agent: str, reported: str) -> None:
     if agent == "codex":
@@ -383,13 +387,18 @@ def test_streaming_reported_session_is_dropped_when_unusable(agent: str, reporte
             },
             {"type": "turn.completed", "usage": codex_usage()},
         )
-    else:
+    elif agent == "copilot":
         events = (
             {"type": "assistant.message", "data": {"messageId": "1", "content": "answer"}},
             copilot_result() | {"sessionId": reported},
         )
+    else:
+        events = (
+            {"role": "meta", "type": "session.resume_hint", "session_id": reported},
+            {"role": "assistant", "content": "answer"},
+        )
     stream = "\n".join(json.dumps(event) for event in events) + "\n"
-    decoder = {"codex": codex, "copilot": copilot}[agent]
+    decoder = {"codex": codex, "copilot": copilot, "kimi": kimi}[agent]
     decoded = decoder.decode(stream)
     assert decoded.error is None
     assert decoded.output == "answer"

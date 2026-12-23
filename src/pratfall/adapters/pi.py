@@ -3,6 +3,7 @@ from types import MappingProxyType
 
 from pratfall.adapters.accounting import cost as native_cost
 from pratfall.adapters.accounting import model as native_model
+from pratfall.adapters.accounting import token_count
 from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.providers import prefixed_model, require_model
 from pratfall.consumer import (
@@ -125,15 +126,16 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     return Invocation(tuple(argv), prompt)
 
 
+_PI_NORMALIZED_SPACES = (
+    "\u00a0\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
+)
+
+
 def validate(resolved: ResolvedProfile) -> None:
     options = resolved.options
     require_model(options, "Pi")
     for path in options.attachments or ():
-        if any(
-            char
-            in "\u00a0\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
-            for char in path
-        ):
+        if any(char in _PI_NORMALIZED_SPACES for char in path):
             raise PratError(
                 "Pi attachment paths cannot contain Unicode spaces that Pi normalizes",
                 code="invalid_arguments",
@@ -244,12 +246,19 @@ class _Consumer(JsonlConsumer):
         elif usage is None:
             self.usage_complete = False
         elif self.usage_complete:
-            old = self.usage or Usage(0, 0, 0, 0)
+            old = self.usage or Usage(
+                input_tokens=0,
+                cached_input_tokens=0,
+                cache_write_input_tokens=0,
+                output_tokens=0,
+            )
             total_usage = Usage(
-                (old.input_tokens or 0) + (usage.input_tokens or 0),
-                (old.cached_input_tokens or 0) + (usage.cached_input_tokens or 0),
-                (old.cache_write_input_tokens or 0) + (usage.cache_write_input_tokens or 0),
-                (old.output_tokens or 0) + (usage.output_tokens or 0),
+                input_tokens=(old.input_tokens or 0) + (usage.input_tokens or 0),
+                cached_input_tokens=(old.cached_input_tokens or 0)
+                + (usage.cached_input_tokens or 0),
+                cache_write_input_tokens=(old.cache_write_input_tokens or 0)
+                + (usage.cache_write_input_tokens or 0),
+                output_tokens=(old.output_tokens or 0) + (usage.output_tokens or 0),
             )
             self.retain.usage("usage", total_usage)
             self.usage = total_usage
@@ -282,13 +291,18 @@ def _usage(value: object) -> Usage | ResultError | None:
     if value is None:
         return None
     if isinstance(value, dict):
-        counts: list[int] = []
+        counts: dict[str, int] = {}
         fields = ("input", "cacheRead", "cacheWrite", "output")
         for key in fields:
             count = value.get(key)
-            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            if not token_count(count):
                 break
-            counts.append(count)
+            counts[key] = count
         if len(counts) == len(fields):
-            return Usage(*counts)
+            return Usage(
+                input_tokens=counts["input"],
+                cached_input_tokens=counts["cacheRead"],
+                cache_write_input_tokens=counts["cacheWrite"],
+                output_tokens=counts["output"],
+            )
     return ResultError("protocol_error", "Pi usage is malformed")

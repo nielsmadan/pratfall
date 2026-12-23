@@ -22,9 +22,7 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
             "--final-message-only",
             "--plan",
             "--continue",
-            "--version",
             "-V",
-            "--help",
         )
     }
     | {
@@ -77,8 +75,8 @@ def consumer(limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> JsonlConsumer:
 class _Consumer(JsonlConsumer):
     def __init__(self, limits: ConsumerLimits) -> None:
         super().__init__("Kimi Code", limits)
-        self._text = b""
-        self._session: str | None = None
+        self.output = b""
+        self.session_id: str | None = None
 
     @property
     def type_field(self) -> str:
@@ -97,7 +95,7 @@ class _Consumer(JsonlConsumer):
             if not isinstance(text, str):
                 self.malformed("Kimi Code assistant content is malformed")
             elif text:
-                self._text = self.retain.text("answer", text)
+                self.output = self.retain.text("answer", text)
             return "answering"
         if role == "tool":
             return "tool"
@@ -114,7 +112,7 @@ class _Consumer(JsonlConsumer):
                 self.malformed("Kimi Code session id is malformed")
             elif session_text(session) is not None:
                 self.retain.text("session", session)
-                self._session = session
+                self.session_id = session
         elif kind == "turn.step.retrying":
             return "working"
         elif not isinstance(kind, str) or kind not in {"system.version", "goal.summary"}:
@@ -123,5 +121,7 @@ class _Consumer(JsonlConsumer):
 
     def result(self) -> DecodedOutput:
         return DecodedOutput(
-            output=self._text.decode("utf-8"), session_id=self._session, error=self.protocol_error
+            output=self.output.decode("utf-8"),
+            session_id=self.session_id,
+            error=self.protocol_error,
         )

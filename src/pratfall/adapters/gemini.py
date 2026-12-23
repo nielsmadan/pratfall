@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from pratfall.adapters.accounting import model_map, split_error
+from pratfall.adapters.accounting import model_map, split_error, token_count
 from pratfall.adapters.native_args import Flag, validate_directory_values, validate_flags
 from pratfall.adapters.whole_json import document_error, encodable_text, parse
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError, Usage
@@ -193,7 +193,7 @@ def _usage(value: object) -> Usage | ResultError | None:
         tokens = model["tokens"]
         for name in ("input", "prompt", "candidates", "cached", "thoughts", "tool", "total"):
             count = tokens.get(name)
-            if not _token_count(count):
+            if not token_count(count):
                 return ResultError("protocol_error", f"Gemini token field {name!r} is malformed")
             if name in totals:
                 totals[name] += count
@@ -203,10 +203,6 @@ def _usage(value: object) -> Usage | ResultError | None:
         output_tokens=totals["candidates"],
         reasoning_output_tokens=totals["thoughts"],
     )
-
-
-def _token_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _protocol(message: str) -> DecodedOutput:

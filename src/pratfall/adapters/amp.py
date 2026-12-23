@@ -1,9 +1,12 @@
 from collections.abc import Mapping
+from contextlib import suppress
 from types import MappingProxyType
 
+from pratfall.adapters.accounting import token_count
 from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.consumer import (
     DEFAULT_CONSUMER_LIMITS,
+    ConsumerFailure,
     ConsumerLimits,
     JsonlConsumer,
     decode_with,
@@ -54,7 +57,7 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
         )
     }
 )
-_AMP_SYSTEM_ERRORS = {"error_during_execution", "error_max_turns"}
+_AMP_SYSTEM_ERRORS = frozenset({"error_during_execution", "error_max_turns"})
 
 
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
@@ -161,10 +164,14 @@ class _Consumer(JsonlConsumer):
                 text = event.get("result")
                 if not isinstance(text, str):
                     self.malformed("Amp result text is malformed")
+                    self._retain_usage(event.get("usage"))
                     return
                 self._text(text)
-            finally:
-                self._retain_usage(event.get("usage"))
+            except ConsumerFailure:
+                with suppress(ConsumerFailure):
+                    self._retain_usage(event.get("usage"))
+                raise
+            self._retain_usage(event.get("usage"))
         elif (
             isinstance(subtype, str)
             and subtype in _AMP_SYSTEM_ERRORS
@@ -207,7 +214,7 @@ def _usage(value: object) -> Usage | ResultError | None:
         count = value.get(field)
         if field.startswith("cache_") and field not in value:
             continue
-        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        if not token_count(count):
             return ResultError("protocol_error", f"Amp usage {field} is malformed")
     return Usage(
         input_tokens=value["input_tokens"],

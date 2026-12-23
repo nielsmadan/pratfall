@@ -1,10 +1,11 @@
 import math
 from collections.abc import Mapping
+from dataclasses import replace
 from types import MappingProxyType
 
-from pratfall.adapters.accounting import cost, model_map
+from pratfall.adapters.accounting import cost, model_map, split_error, token_count
 from pratfall.adapters.native_args import Flag, validate_flags
-from pratfall.adapters.whole_json import document_error, encoding_error, parse, session_text
+from pratfall.adapters.whole_json import document_error, parse, session_text, utf8_text
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError, Usage
 
 PROMPT_PREFIX = "--single="
@@ -136,21 +137,11 @@ def decode(stdout: str) -> DecodedOutput:
         return _decode_error(value)
 
     usage, reported_models, cost_usd, accounting_error = _accounting(value)
+    base = DecodedOutput(usage=usage, reported_models=reported_models, cost_usd=cost_usd)
     output = value.get("text")
     if not isinstance(output, str):
-        return DecodedOutput(
-            usage=usage,
-            reported_models=reported_models,
-            cost_usd=cost_usd,
-            error=_protocol("Grok Build result envelope is malformed"),
-        )
-    try:
-        output.encode("utf-8")
-    except UnicodeEncodeError:
-        output = ""
-        output_error: ResultError | None = encoding_error()
-    else:
-        output_error = None
+        return replace(base, error=_protocol("Grok Build result envelope is malformed"))
+    output, output_error = utf8_text(output)
     stop_reason = value.get("stopReason")
     session = value.get("sessionId")
     if (
@@ -160,30 +151,24 @@ def decode(stdout: str) -> DecodedOutput:
         or not isinstance(session, str)
         or not isinstance(value.get("requestId"), str)
     ):
-        return DecodedOutput(
+        return replace(
+            base,
             output=output,
-            usage=usage,
-            reported_models=reported_models,
-            cost_usd=cost_usd,
             error=output_error or _protocol("Grok Build result envelope is malformed"),
         )
 
     session_id = session_text(session)
     if stop_reason != "end_turn":
-        return DecodedOutput(
+        return replace(
+            base,
             output=output,
             session_id=session_id,
-            usage=usage,
-            reported_models=reported_models,
-            cost_usd=cost_usd,
             error=ResultError("provider_error", f"Grok Build run ended with {stop_reason}"),
         )
-    return DecodedOutput(
+    return replace(
+        base,
         output=output,
         session_id=session_id,
-        usage=usage,
-        reported_models=reported_models,
-        cost_usd=cost_usd,
         error=output_error or accounting_error or document_error(value, "Grok Build"),
     )
 
@@ -192,10 +177,9 @@ def _decode_error(value: dict[str, object]) -> DecodedOutput:
     message = value.get("message")
     if not isinstance(message, str) or not message:
         return DecodedOutput(error=_protocol("Grok Build error result is missing a string message"))
-    try:
-        message.encode("utf-8")
-    except UnicodeEncodeError:
-        return DecodedOutput(error=encoding_error())
+    message, error = utf8_text(message)
+    if error is not None:
+        return DecodedOutput(error=error)
     usage, reported_models, cost_usd, _ = _accounting(value)
     return DecodedOutput(
         usage=usage,
@@ -208,7 +192,7 @@ def _decode_error(value: dict[str, object]) -> DecodedOutput:
 def _accounting(
     value: dict[str, object],
 ) -> tuple[Usage | None, tuple[str, ...] | None, int | float | None, ResultError | None]:
-    usage, usage_error = _usage(value.get("usage"))
+    usage, usage_error = split_error(_usage(value.get("usage")))
     reported_models, model_error = model_map(value.get("modelUsage"), "Grok Build modelUsage")
     cost_usd, cost_error = cost(value.get("total_cost_usd"), "Grok Build total_cost_usd")
     metadata_error = _accounting_metadata(value, cost_usd)
@@ -225,29 +209,26 @@ def _accounting(
     )
 
 
-def _usage(value: object) -> tuple[Usage | None, ResultError | None]:
+def _usage(value: object) -> Usage | ResultError | None:
     if value is None:
-        return None, None
+        return None
     if not isinstance(value, dict):
-        return None, _protocol("Grok Build usage must be a JSON object")
+        return _protocol("Grok Build usage must be a JSON object")
     counts: dict[str, int] = {}
     for field in _USAGE_FIELDS:
         item = value.get(field)
-        if not isinstance(item, int) or isinstance(item, bool) or item < 0:
-            return None, _protocol(f"Grok Build usage field {field!r} is malformed")
+        if not token_count(item):
+            return _protocol(f"Grok Build usage field {field!r} is malformed")
         counts[field] = item
     expected_total = sum(counts[field] for field in _USAGE_FIELDS[:4])
     if counts["total_tokens"] != expected_total:
-        return None, _protocol("Grok Build usage total_tokens is inconsistent")
-    return (
-        Usage(
-            input_tokens=counts["input_tokens"],
-            cached_input_tokens=counts["cache_read_input_tokens"],
-            cache_write_input_tokens=counts["cache_creation_input_tokens"],
-            output_tokens=counts["output_tokens"],
-            reasoning_output_tokens=counts["reasoning_tokens"],
-        ),
-        None,
+        return _protocol("Grok Build usage total_tokens is inconsistent")
+    return Usage(
+        input_tokens=counts["input_tokens"],
+        cached_input_tokens=counts["cache_read_input_tokens"],
+        cache_write_input_tokens=counts["cache_creation_input_tokens"],
+        output_tokens=counts["output_tokens"],
+        reasoning_output_tokens=counts["reasoning_tokens"],
     )
 
 
@@ -259,10 +240,10 @@ def _accounting_metadata(
         if item is not None and not isinstance(item, bool):
             return _protocol(f"Grok Build {field} is malformed")
     turns = value.get("num_turns")
-    if turns is not None and (not isinstance(turns, int) or isinstance(turns, bool) or turns < 0):
+    if turns is not None and not token_count(turns):
         return _protocol("Grok Build num_turns is malformed")
     ticks = value.get("total_cost_usd_ticks")
-    if ticks is not None and (not isinstance(ticks, int) or isinstance(ticks, bool) or ticks < 0):
+    if ticks is not None and not token_count(ticks):
         return _protocol("Grok Build total_cost_usd_ticks is malformed")
     if value.get("cost_is_partial") is True and (cost_usd is not None or ticks is not None):
         return _protocol("Grok Build partial cost includes a total")

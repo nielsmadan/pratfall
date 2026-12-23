@@ -150,9 +150,9 @@ _TERMINAL_WARNINGS = frozenset({"compaction_static_context_blocked", "policy_blo
 
 
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
-    arguments = resolved.options.native_args or ()
-    argv = [*resolved.command, "--output-format=json"]
     options = resolved.options
+    arguments = options.native_args or ()
+    argv = [*resolved.command, "--output-format=json"]
     if options.model is not None:
         argv.append(f"--model={options.model}")
     if options.effort is not None:
@@ -256,8 +256,10 @@ def _apply_event(consumer: _Consumer, event: dict[str, object]) -> Activity | No
         _result(consumer, event)
         return "finishing"
     if event_type in {"assistant.reasoning", "assistant.reasoning_delta"}:
+        state.recognized = True
         return "reasoning"
     if event_type in {"tool.execution_start", "tool.execution_complete"}:
+        state.recognized = True
         return "tool"
     return None
 

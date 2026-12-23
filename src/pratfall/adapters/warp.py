@@ -52,12 +52,9 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
         )
     }
 )
-_IGNORED = frozenset(
+_TOOL_EVENTS = frozenset({"tool_result", "tool_canceled", "tool_error", "tool_call"})
+_IGNORED = _TOOL_EVENTS | frozenset(
     {
-        "tool_result",
-        "tool_canceled",
-        "tool_error",
-        "tool_call",
         "agent_reasoning",
         "update_todos",
         "complete_todos",
@@ -95,7 +92,7 @@ def consumer(limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> JsonlConsumer:
 class _Consumer(JsonlConsumer):
     def __init__(self, limits: ConsumerLimits) -> None:
         super().__init__("Warp", limits)
-        self._texts: list[bytes] = []
+        self.texts: list[bytes] = []
 
     def apply(self, event: dict[str, object]) -> Activity | None:
         event_type = event["type"]
@@ -104,19 +101,19 @@ class _Consumer(JsonlConsumer):
             if not isinstance(text, str):
                 self.malformed("Warp agent text is malformed")
                 return None
-            slot = f"answer:{len(self._texts)}"
-            separator = int(bool(self._texts))
-            self._texts.append(self.retain.text(slot, text, extra=separator, record=True))
+            slot = f"answer:{len(self.texts)}"
+            separator = int(bool(self.texts))
+            self.texts.append(self.retain.text(slot, text, extra=separator, record=True))
             return "answering"
         if event_type not in _IGNORED:
             self.malformed("unknown Warp event type")
         if event_type == "agent_reasoning":
             return "reasoning"
-        if event_type in {"tool_result", "tool_canceled", "tool_error", "tool_call"}:
+        if event_type in _TOOL_EVENTS:
             return "tool"
         return None
 
     def result(self) -> DecodedOutput:
         return DecodedOutput(
-            output=b"\n".join(self._texts).decode("utf-8"), error=self.protocol_error
+            output=b"\n".join(self.texts).decode("utf-8"), error=self.protocol_error
         )

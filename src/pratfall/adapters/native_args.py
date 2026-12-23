@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 from pratfall.errors import PratError
 
@@ -14,7 +14,7 @@ _ECMASCRIPT_TRIM_CHARACTERS = (
 
 @dataclass(frozen=True)
 class Flag:
-    arity: int
+    arity: Literal[0, 1]
     joined: bool = False
     variadic: bool = False
 

@@ -1,8 +1,9 @@
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from pratfall.adapters.accounting import token_count
 from pratfall.adapters.native_args import Flag, validate_flags
-from pratfall.adapters.whole_json import document_error, encoding_error, parse
+from pratfall.adapters.whole_json import document_error, parse, utf8_text
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError, Usage
 
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
@@ -28,13 +29,15 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
         )
     }
 )
-_COMPLETIONS = {
-    "success": False,
-    "incomplete_read": False,
-    "recovery_paused": False,
-    "completion_uncertain": False,
-    "error_during_execution": True,
-}
+_COMPLETIONS: Mapping[str, bool] = MappingProxyType(
+    {
+        "success": False,
+        "incomplete_read": False,
+        "recovery_paused": False,
+        "completion_uncertain": False,
+        "error_during_execution": True,
+    }
+)
 
 
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
@@ -57,19 +60,14 @@ def decode(stdout: str) -> DecodedOutput:
         return DecodedOutput(error=value)
     if not isinstance(value, dict):
         return DecodedOutput(error=_protocol("Reasonix result must be a JSON object"))
-    output = value.get("result")
-    output_error = None
-    if not isinstance(output, str):
-        output = ""
-        output_error = _protocol("Reasonix result text is malformed")
-    try:
-        output.encode("utf-8")
-    except UnicodeEncodeError:
-        output = ""
-        output_error = encoding_error()
+    raw_output = value.get("result")
+    if isinstance(raw_output, str):
+        output, output_error = utf8_text(raw_output)
+    else:
+        output, output_error = "", _protocol("Reasonix result text is malformed")
     usage = _usage(value.get("usage"))
     usage_error = usage if isinstance(usage, ResultError) else None
-    error = output_error or _completion(value) or document_error(value, "Reasonix") or usage_error
+    error = _completion(value) or output_error or document_error(value, "Reasonix") or usage_error
     return DecodedOutput(
         output=output,
         usage=usage if isinstance(usage, Usage) else None,
@@ -100,7 +98,7 @@ def _usage(value: object) -> Usage | ResultError | None:
         count = value.get(field)
         if field == "cache_read_input_tokens" and field not in value:
             continue
-        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        if not token_count(count):
             return _protocol(f"Reasonix usage {field} is malformed")
     return Usage(
         input_tokens=value["input_tokens"],

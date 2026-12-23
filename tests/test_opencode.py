@@ -204,7 +204,7 @@ def test_opencode_two_error_without_string_message_is_malformed(error: dict[str,
 
 
 def test_opencode_two_accepts_answer_whose_final_step_finish_was_dropped() -> None:
-    decoded = decode_with(opencode.v2_consumer, _unfinished_final_step(_FINAL_TEXT))
+    decoded = decode_with(opencode.consumer_v2, _unfinished_final_step(_FINAL_TEXT))
     assert decoded.output == "PRAT_OK"
     assert decoded.error is None
     assert decoded.usage is None
@@ -222,7 +222,7 @@ def test_opencode_two_reports_usage_when_final_step_finish_arrives() -> None:
             "tokens": opencode_usage(output=4),
         },
     }
-    decoded = decode_with(opencode.v2_consumer, _unfinished_final_step(_FINAL_TEXT, final))
+    decoded = decode_with(opencode.consumer_v2, _unfinished_final_step(_FINAL_TEXT, final))
     assert decoded.error is None
     assert decoded.usage is not None
     assert decoded.usage.output_tokens == 7
@@ -232,9 +232,9 @@ def test_opencode_two_reports_usage_when_final_step_finish_arrives() -> None:
 @pytest.mark.parametrize(
     ("factory", "first", "final"),
     [
-        (opencode.v2_consumer, (_TOOL,), ()),
-        (opencode.v2_consumer, (_TOOL, _PREAMBLE), ()),
-        (opencode.v2_consumer, (_TOOL,), (_FINAL_TEXT, _TOOL)),
+        (opencode.consumer_v2, (_TOOL,), ()),
+        (opencode.consumer_v2, (_TOOL, _PREAMBLE), ()),
+        (opencode.consumer_v2, (_TOOL,), (_FINAL_TEXT, _TOOL)),
         (opencode.consumer, (_TOOL,), (_FINAL_TEXT,)),
     ],
 )
@@ -254,13 +254,14 @@ def test_opencode_two_provider_error_outranks_dropped_final_step_finish() -> Non
         "type": "error",
         "error": {"type": "unknown", "message": "UnexpectedStatus: 500"},
     }
-    decoded = decode_with(opencode.v2_consumer, _unfinished_final_step(_FINAL_TEXT, error))
+    decoded = decode_with(opencode.consumer_v2, _unfinished_final_step(_FINAL_TEXT, error))
     assert decoded.output == "PRAT_OK"
     assert decoded.error == ResultError("provider_error", "UnexpectedStatus: 500")
 
 
-def test_opencode_tool_use_reports_tool_activity() -> None:
-    assert opencode.consumer().apply({"type": "tool_use", "part": {}}) == "tool"
+@pytest.mark.parametrize("event_type", ["tool_use", "tool_call", "tool_result"])
+def test_opencode_tool_events_report_tool_activity(event_type: str) -> None:
+    assert opencode.consumer().apply({"type": event_type, "part": {}}) == "tool"
 
 
 def test_opencode_deduplicates_parts_aggregates_steps_and_omits_other_events() -> None:
@@ -802,3 +803,17 @@ def test_opencode_real_zero_usage_snapshot_is_reported() -> None:
     )
     assert decoded.usage == Usage(0, 0, 0, 0, 0)
     assert decoded.error is None
+
+
+def test_opencode_major_version_rejects_oversized_integer() -> None:
+    with pytest.raises(PratError) as raised:
+        opencode.major_version(f"{'9' * 5000}.0")
+    assert raised.value.code == "protocol_error"
+
+
+@pytest.mark.parametrize("event_type", ["tool_use", "tool_call", "tool_result", "reasoning"])
+def test_opencode_recognizes_tool_and_reasoning_events(event_type: str) -> None:
+    decoded = opencode.decode(codex_stream({"type": event_type}))
+    assert decoded.error == ResultError(
+        "protocol_error", "OpenCode stream ended without a stop finish"
+    )

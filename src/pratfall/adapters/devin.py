@@ -6,7 +6,7 @@ from pratfall.models import DecodedOutput, Invocation, ResolvedProfile
 
 _ALLOWED: Mapping[str, Flag] = MappingProxyType({"--permission-mode": Flag(1)})
 _RESERVED: Mapping[str, Flag] = MappingProxyType(
-    {name: Flag(0) for name in ("--print", "-p", "--continue", "-c", "--help", "--version")}
+    {name: Flag(0) for name in ("--print", "-p", "--continue", "-c")}
     | {
         name: Flag(1, joined=name == "-r")
         for name in (

@@ -641,7 +641,7 @@ _OPENCODE = _Canonical(
     1,
     DecodedOutput(output="hi", usage=Usage(1, 4, 5, 2, 3), cost_usd=0),
 )
-_OPENCODE_V2 = replace(_OPENCODE, name="opencode@2", factory=opencode.v2_consumer)
+_OPENCODE_V2 = replace(_OPENCODE, name="opencode@2", factory=opencode.consumer_v2)
 _KILO = replace(_OPENCODE, name="kilo", factory=kilo.consumer)
 _KIMI = _Canonical(
     "kimi",

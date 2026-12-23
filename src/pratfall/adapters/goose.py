@@ -1,11 +1,14 @@
+from collections.abc import Mapping
+from types import MappingProxyType
+
 from pratfall.adapters.accounting import cost
 from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.providers import native_provider
-from pratfall.adapters.whole_json import document_error, encoding_error, parse
+from pratfall.adapters.whole_json import document_error, parse, utf8_text
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError
 
-_ALLOWED = {"--provider": Flag(1)}
-_RESERVED = (
+_ALLOWED: Mapping[str, Flag] = MappingProxyType({"--provider": Flag(1)})
+_RESERVED: Mapping[str, Flag] = MappingProxyType(
     {
         name: Flag(0)
         for name in ("--quiet", "-q", "--no-session", "--resume", "-r", "--interactive", "-s")
@@ -69,7 +72,11 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
 
 
 def validate(resolved: ResolvedProfile) -> None:
-    reserved = _RESERVED | (_ALLOWED if resolved.options.provider is not None else {})
+    reserved = (
+        {**_RESERVED, "--provider": _ALLOWED["--provider"]}
+        if resolved.options.provider is not None
+        else _RESERVED
+    )
     validate_flags("Goose", resolved.options.native_args or (), _ALLOWED, reserved)
 
 
@@ -84,14 +91,9 @@ def decode(stdout: str) -> DecodedOutput:
     messages, metadata = value.get("messages"), value.get("metadata")
     if not isinstance(messages, list) or not isinstance(metadata, dict):
         return DecodedOutput(error=_protocol("Goose messages or metadata are malformed"))
-    output = ""
-    error = None
-    for message in messages:
-        text = _assistant_text(message)
-        if isinstance(text, ResultError):
-            error = error or text
-        elif text:
-            output = text
+    texts = [_assistant_text(message) for message in messages]
+    error = next((text for text in texts if isinstance(text, ResultError)), None)
+    output = next((text for text in reversed(texts) if isinstance(text, str) and text), "")
     status = metadata.get("status")
     if status == "error":
         error = ResultError("provider_error", "Goose reported a failed run")
@@ -121,11 +123,10 @@ def _assistant_text(message: object) -> str | ResultError | None:
             text = block.get("text")
             if not isinstance(text, str):
                 return _protocol("Goose text block is malformed")
-            try:
-                text.encode("utf-8")
-            except UnicodeEncodeError:
-                return encoding_error()
-            texts.append(text)
+            encoded, text_error = utf8_text(text)
+            if text_error is not None:
+                return text_error
+            texts.append(encoded)
     return "\n\n".join(texts)
 
 

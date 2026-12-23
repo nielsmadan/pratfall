@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from pratfall.adapters.native_args import Flag, validate_flags
-from pratfall.adapters.whole_json import document_error, encoding_error, parse, session_text
+from pratfall.adapters.whole_json import document_error, parse, session_text, utf8_text
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError
 
 _ALLOWED: Mapping[str, Flag] = MappingProxyType(
@@ -69,16 +69,11 @@ def decode(stdout: str) -> DecodedOutput:
         return DecodedOutput(error=value)
     if not isinstance(value, dict):
         return DecodedOutput(error=_protocol("Droid result must be a JSON object"))
-    output = value.get("result")
-    output_error = None
-    if not isinstance(output, str):
-        output = ""
-        output_error = _protocol("Droid result text is malformed")
-    try:
-        output.encode("utf-8")
-    except UnicodeEncodeError:
-        output = ""
-        output_error = encoding_error()
+    raw_output = value.get("result")
+    if isinstance(raw_output, str):
+        output, output_error = utf8_text(raw_output)
+    else:
+        output, output_error = "", _protocol("Droid result text is malformed")
     return DecodedOutput(
         output=output,
         session_id=session_text(value.get("session_id")),

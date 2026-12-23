@@ -423,3 +423,56 @@ def test_openclaw_error_payload_with_other_text_keeps_the_final_answer(
         "partial answer",
         {"code": "provider_error", "message": "Rate limit reached"},
     )
+
+
+def test_openclaw_keeps_final_when_native_error_matches_final_alongside_payload_error() -> None:
+    decoded = openclaw.decode(
+        json.dumps(
+            openclaw_result(
+                ok=False,
+                status="error",
+                final="same text",
+                payloads=[{"text": "other payload error", "isError": True}],
+                error={"message": "same text", "kind": "model_error"},
+            )
+        )
+    )
+    assert decoded.output == "same text"
+    assert decoded.error == ResultError("provider_error", "same text")
+
+
+def test_openclaw_timeout_suppresses_output_when_payload_error_repeats_final() -> None:
+    decoded = openclaw.decode(
+        json.dumps(
+            openclaw_result(
+                ok=False,
+                status="timeout",
+                final="Rate limit reached\n",
+                payloads=[{"text": "Rate limit reached", "isError": True}],
+            )
+        )
+    )
+    assert decoded.output == ""
+    assert decoded.timed_out is True
+    assert decoded.error == ResultError("timeout", "Rate limit reached")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"ok": False, "status": "error", "error": {"message": "\ud800", "kind": "model_error"}},
+        {"ok": False, "status": "error", "error": {"message": "", "kind": "\ud800"}},
+        {
+            "ok": False,
+            "status": "error",
+            "payloads": [{"text": "\ud800", "isError": True}],
+        },
+    ],
+)
+def test_openclaw_rejects_lone_surrogate_in_error_messages(changes: dict[str, object]) -> None:
+    raw = json.dumps(openclaw_result(**changes), ensure_ascii=True)
+    decoded = openclaw.decode(raw)
+    assert decoded.error == ResultError(
+        "output_encoding", "agent output contains invalid Unicode text"
+    )
+    json.dumps({"error": decoded.error.message}, ensure_ascii=False).encode("utf-8")

@@ -70,6 +70,14 @@ def encodable_text(text: str) -> str:
     return text
 
 
+def utf8_text(text: str) -> tuple[str, ResultError | None]:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return "", encoding_error()
+    return text, None
+
+
 def encoding_error() -> ResultError:
     return ResultError("output_encoding", "agent output contains invalid Unicode text")
 

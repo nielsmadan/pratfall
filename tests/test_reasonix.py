@@ -285,6 +285,15 @@ def test_reasonix_native_failure_outranks_malformed_optional_usage() -> None:
     assert decoded.error.message == "Reasonix run ended with recovery_paused"
 
 
+def test_reasonix_provider_error_outranks_surrogate_in_result() -> None:
+    decoded = reasonix.decode(
+        json.dumps(result(subtype="error_during_execution", is_error=True, result="\ud800"))
+    )
+    assert decoded.output == ""
+    assert decoded.error is not None and decoded.error.code == "provider_error"
+    assert decoded.error.message == "Reasonix run ended with error_during_execution"
+
+
 def test_reasonix_current_readiness_preserves_native_completion() -> None:
     decoded = reasonix.decode(
         json.dumps(result(readiness={"unverified": True}, permission_denials=["write"]))

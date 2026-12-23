@@ -75,29 +75,47 @@ _FAST_MARKERS: Mapping[str, str] = {
 }
 _CAPABILITY_CASES: tuple[tuple[str, Options, str | Mapping[str, str]], ...] = (
     ("model", Options(timeout=_TIMEOUT, model="conformance-model"), "conformance-model"),
+    ("provider", Options(timeout=_TIMEOUT, provider="openrouter"), "openrouter"),
     ("effort", Options(timeout=_TIMEOUT, effort="conformance-effort"), "conformance-effort"),
     ("max_budget_usd", Options(timeout=_TIMEOUT, max_budget_usd=12.5), "12.5"),
     ("max_turns", Options(timeout=_TIMEOUT, max_turns=97), "97"),
     ("fast", Options(timeout=_TIMEOUT, fast=True), _FAST_MARKERS),
+    ("add_dirs", Options(timeout=_TIMEOUT, add_dirs=("/conformance-dir",)), "/conformance-dir"),
+    (
+        "attachments",
+        Options(timeout=_TIMEOUT, attachments=("/conformance-attachment.png",)),
+        "/conformance-attachment.png",
+    ),
+    (
+        "instructions",
+        Options(timeout=_TIMEOUT, instructions="conformance-instructions"),
+        "conformance-instructions",
+    ),
+    (
+        "session_id",
+        Options(timeout=_TIMEOUT, session_id="4ebf82be-4b4b-4642-9e5a-654c4cd58642"),
+        "4ebf82be-4b4b-4642-9e5a-654c4cd58642",
+    ),
 )
 _EVERY_CAPABILITY = Options(
     timeout=_TIMEOUT,
     model="conformance-model",
+    provider="openrouter",
     effort="conformance-effort",
     max_budget_usd=12.5,
     max_turns=97,
     fast=True,
+    add_dirs=("/conformance-dir",),
+    attachments=("/conformance-attachment.png",),
+    instructions="conformance-instructions",
+    session_id="4ebf82be-4b4b-4642-9e5a-654c4cd58642",
 )
 
 
 def _declares(capabilities: Capabilities, option: str) -> bool:
-    if option == "model":
-        return capabilities.model
-    if option == "effort":
-        return capabilities.effort
-    if option == "fast":
-        return capabilities.fast
-    return option in capabilities.budgets
+    if option in {"max_budget_usd", "max_turns"}:
+        return option in capabilities.budgets
+    return bool(getattr(capabilities, option))
 
 
 def _reserved(agent: str) -> Mapping[str, Flag]:
@@ -110,15 +128,7 @@ def _marker(agent: str, marker: str | Mapping[str, str]) -> str | None:
 
 
 def _without(option: str) -> Options:
-    if option == "model":
-        return replace(_EVERY_CAPABILITY, model=None)
-    if option == "effort":
-        return replace(_EVERY_CAPABILITY, effort=None)
-    if option == "max_budget_usd":
-        return replace(_EVERY_CAPABILITY, max_budget_usd=None)
-    if option == "max_turns":
-        return replace(_EVERY_CAPABILITY, max_turns=None)
-    return replace(_EVERY_CAPABILITY, fast=None)
+    return replace(_EVERY_CAPABILITY, **{option: None})
 
 
 def _added_positions(baseline: tuple[str, ...], variant: tuple[str, ...]) -> frozenset[int]:
@@ -193,6 +203,12 @@ def test_the_prompt_argument_is_the_declared_prefix_and_the_prompt(name: str) ->
 
 
 @pytest.mark.parametrize("name", sorted(_NAMED_ADAPTERS))
+def test_declared_schema_capability_matches_adapter_schema_transport(name: str) -> None:
+    agent, adapter = _NAMED_ADAPTERS[name]
+    assert BY_NAME[agent].capabilities.schema == (adapter.schema_transport is not None)
+
+
+@pytest.mark.parametrize("name", sorted(_NAMED_ADAPTERS))
 @pytest.mark.parametrize(("option", "options", "marker"), _CAPABILITY_CASES)
 def test_build_emits_exactly_the_capabilities_the_catalog_declares(
     name: str, option: str, options: Options, marker: str | Mapping[str, str]
@@ -205,21 +221,26 @@ def test_build_emits_exactly_the_capabilities_the_catalog_declares(
         assert rejected.option == option
         return
     build = adapter.build
-    baseline = build(resolved(agent, Options(timeout=_TIMEOUT)), b"prompt").argv
-    variant = build(resolved(agent, options), b"prompt").argv
+    baseline_inv = build(resolved(agent, Options(timeout=_TIMEOUT)), b"prompt")
+    variant_inv = build(resolved(agent, options), b"prompt")
     if not _declares(BY_NAME[agent].capabilities, option):
-        assert variant == baseline
+        assert (variant_inv.argv, variant_inv.env) == (baseline_inv.argv, baseline_inv.env)
         return
-    assert variant != baseline
+    assert (variant_inv.argv, variant_inv.env) != (baseline_inv.argv, baseline_inv.env)
     text = _marker(agent, marker)
     assert text is not None
+    if variant_inv.argv == baseline_inv.argv:
+        assert any(text in value for _, value in variant_inv.env)
+        return
+    baseline = baseline_inv.argv
+    variant = variant_inv.argv
     added = _added_positions(baseline, variant)
     carriers = tuple(index for index, argument in enumerate(variant) if text in argument)
     assert carriers
     for index in carriers:
         assert index in added
         flag = _owning_flag(variant, index)
-        if flag in _reserved(agent):
+        if not flag.startswith("-") or flag in _reserved(agent):
             continue
         supplied = replace(options, native_args=(flag, variant[index]))
         with pytest.raises(PratError, match="controlled by prat"):
@@ -231,14 +252,16 @@ def test_build_ignores_undeclared_capabilities_when_every_option_is_set(name: st
     agent, adapter = _NAMED_ADAPTERS[name]
     build = adapter.build
     capabilities = BY_NAME[agent].capabilities
-    everything = build(resolved(agent, _EVERY_CAPABILITY), b"prompt").argv
+    everything = build(resolved(agent, _EVERY_CAPABILITY), b"prompt")
     for option, _, marker in _CAPABILITY_CASES:
         if _declares(capabilities, option):
             continue
-        assert everything == build(resolved(agent, _without(option)), b"prompt").argv
+        without = build(resolved(agent, _without(option)), b"prompt")
+        assert (everything.argv, everything.env) == (without.argv, without.env)
         text = _marker(agent, marker)
         if text is not None:
-            assert not any(text in argument for argument in everything)
+            assert not any(text in argument for argument in everything.argv)
+            assert not any(text in value for _, value in everything.env)
 
 
 @pytest.mark.parametrize(("name", "flag"), _RESERVED_CASES)

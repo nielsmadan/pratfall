@@ -13,8 +13,6 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
             "--private",
             "--plan",
             "--no-workspace",
-            "--help",
-            "--version",
             "-V",
         )
     }
@@ -59,7 +57,7 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
         )
     }
     | {
-        name: Flag(1, joined=name in {"-o"})
+        name: Flag(1)
         for name in (
             "--channels",
             "--fork",

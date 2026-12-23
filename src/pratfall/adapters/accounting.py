@@ -1,5 +1,5 @@
 import math
-from typing import TypeGuard
+from typing import TypeGuard, TypeIs
 
 from pratfall.models import ResultError
 
@@ -35,6 +35,10 @@ def cost(value: object, label: str) -> tuple[int | float | None, ResultError | N
     if not finite:
         return None, _malformed(label)
     return value, None
+
+
+def token_count(value: object) -> TypeIs[int]:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def split_error[T](value: T | ResultError | None) -> tuple[T | None, ResultError | None]:

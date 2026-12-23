@@ -390,3 +390,10 @@ def test_amp_passes_native_fast_and_turns_without_a_public_option(argument: str)
     options = Options(native_args=(argument,))
     amp.validate(resolved_profile("amp", options))
     assert amp.build(resolved_profile("amp", options), b"task").argv[-1] == argument
+
+
+def test_amp_preserves_original_consumer_failure_when_usage_retention_also_fails() -> None:
+    consumer = amp.consumer(ConsumerLimits(state_bytes=4, numeric_bytes=2))
+    payload = stream(result(result="12345", usage={"input_tokens": 123, "output_tokens": 1}))
+    with pytest.raises(ConsumerFailure, match="retained output state exceeded 4 bytes"):
+        consumer.feed(payload.encode())

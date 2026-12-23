@@ -3,10 +3,11 @@ from collections.abc import Mapping
 from dataclasses import replace
 from types import MappingProxyType
 
-from pratfall.adapters.accounting import cost, model, split_error
+from pratfall.adapters.accounting import cost, split_error, token_count
+from pratfall.adapters.accounting import model as native_model
 from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.providers import prefixed_model, require_model
-from pratfall.adapters.whole_json import document_error, encodable_text, parse
+from pratfall.adapters.whole_json import document_error, encodable_text, parse, utf8_text
 from pratfall.errors import PratError
 from pratfall.models import DecodedOutput, Invocation, ResolvedProfile, ResultError, Usage
 
@@ -121,48 +122,55 @@ def _decode_envelope(value: dict[str, object]) -> DecodedOutput:
     native_error = _error(value["error"]) if "error" in value else None
     payload_error = _payload_error(payloads)
     provider_error = _provider_error(native_error, payload_error)
+    error, timed_out = _failure(
+        status=status,
+        ok=ok,
+        provider_error=provider_error,
+        native_error=native_error,
+        detail_error=detail_error,
+    )
+    from_payload = payload_error is not None and provider_error is payload_error
+    output = "" if _repeats_answer(error, final, from_payload=from_payload) else final
+    return replace(decoded, output=output, error=error, timed_out=timed_out)
+
+
+def _failure(
+    *,
+    status: str,
+    ok: bool,
+    provider_error: ResultError | None,
+    native_error: ResultError | None,
+    detail_error: ResultError | None,
+) -> tuple[ResultError | None, bool]:
     if status == "timeout":
         failure = provider_error or native_error or detail_error
         if failure is None:
-            decoded = replace(decoded, error=_missing_error())
-        elif failure.code != "provider_error":
-            decoded = replace(decoded, error=failure)
-        else:
-            decoded = replace(
-                decoded,
-                error=ResultError("timeout", failure.message),
-                timed_out=True,
-            )
-    elif provider_error is not None:
-        decoded = replace(decoded, error=provider_error)
-    elif native_error is not None or detail_error is not None:
-        decoded = replace(decoded, error=native_error or detail_error)
-    elif status == "ok" and ok:
-        pass
-    elif status != "ok" and not ok:
-        decoded = replace(decoded, error=_missing_error())
-    else:
-        decoded = replace(decoded, error=_envelope_mismatch())
-    if _repeats_answer(decoded.error, payload_error, final):
-        decoded = replace(decoded, output="")
-    return decoded
+            return _missing_error(), False
+        if failure.code != "provider_error":
+            return failure, False
+        return ResultError("timeout", failure.message), True
+    if provider_error is not None:
+        return provider_error, False
+    if native_error is not None or detail_error is not None:
+        return native_error or detail_error, False
+    if status == "ok" and ok:
+        return None, False
+    if status != "ok" and not ok:
+        return _missing_error(), False
+    return _envelope_mismatch(), False
 
 
-def _repeats_answer(
-    error: ResultError | None, payload_error: ResultError | None, final: str
-) -> bool:
+def _repeats_answer(error: ResultError | None, final: str, *, from_payload: bool) -> bool:
     return (
-        error is not None
-        and payload_error is not None
-        and error.message.rstrip("\r\n") == final.rstrip("\r\n")
+        from_payload and error is not None and error.message.rstrip("\r\n") == final.rstrip("\r\n")
     )
 
 
 def _accounting(
     value: dict[str, object],
 ) -> tuple[tuple[str, ...] | None, int | float | None, ResultError | None]:
-    reported_model, model_error = model(value.get("model"), "OpenClaw model")
-    reported_provider, provider_error = model(value.get("provider"), "OpenClaw provider")
+    reported_model, model_error = native_model(value.get("model"), "OpenClaw model")
+    reported_provider, provider_error = native_model(value.get("provider"), "OpenClaw provider")
     if reported_model is None or provider_error is not None:
         reported_models = None
     else:
@@ -191,10 +199,7 @@ def _usage(value: object) -> Usage | ResultError:
     if not isinstance(value, dict):
         return ResultError("protocol_error", "OpenClaw usage is malformed")
     counts = {name: value.get(name) for name in ("input", "output", "total")}
-    if any(
-        not isinstance(count, int) or isinstance(count, bool) or count < 0
-        for count in counts.values()
-    ):
+    if any(not token_count(count) for count in counts.values()):
         return ResultError("protocol_error", "OpenClaw usage is malformed")
     return Usage(input_tokens=counts["input"], output_tokens=counts["output"])
 
@@ -230,7 +235,8 @@ def _payload_error(payloads: tuple[dict[str, object], ...]) -> ResultError | Non
         if payload.get("isError") is True:
             message = payload.get("text")
             if isinstance(message, str) and message.strip():
-                return ResultError("provider_error", message)
+                text, error = utf8_text(message)
+                return error or ResultError("provider_error", text)
             return ResultError("provider_error", "OpenClaw reported an error payload")
     return None
 
@@ -242,7 +248,8 @@ def _error(value: object) -> ResultError:
     kind = value.get("kind")
     if not isinstance(message, str) or not isinstance(kind, str):
         return ResultError("protocol_error", "OpenClaw error is malformed")
-    return ResultError("provider_error", message or f"OpenClaw reported {kind}")
+    text, error = utf8_text(message or f"OpenClaw reported {kind}")
+    return error or ResultError("provider_error", text)
 
 
 def _provider_error(*errors: ResultError | None) -> ResultError | None:

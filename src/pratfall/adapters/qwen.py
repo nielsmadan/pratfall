@@ -1,11 +1,13 @@
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import replace
 from types import MappingProxyType
 
-from pratfall.adapters.accounting import model
+from pratfall.adapters.accounting import model, token_count
 from pratfall.adapters.native_args import Flag, validate_directory_values, validate_flags
 from pratfall.consumer import (
     DEFAULT_CONSUMER_LIMITS,
+    ConsumerFailure,
     ConsumerLimits,
     JsonlConsumer,
     decode_with,
@@ -141,7 +143,7 @@ class _Consumer(JsonlConsumer):
         super().__init__("Qwen Code", limits)
         self.output = b""
         self.usage: Usage | None = None
-        self.models: list[str] = []
+        self.models: dict[str, None] = {}
         self.provider_error: ResultError | None = None
         self.completed = False
         self.result_last = False
@@ -185,7 +187,7 @@ class _Consumer(JsonlConsumer):
             self.malformed(error.message)
         elif reported is not None and reported not in self.models:
             self.retain.text(f"model:{reported}", reported, record=True)
-            self.models.append(reported)
+            self.models[reported] = None
         texts: list[str] = []
         for block in message["content"]:
             if (
@@ -226,15 +228,15 @@ class _Consumer(JsonlConsumer):
         else:
             self.malformed("Qwen Code result subtype or error flag is malformed")
             return
-        valid_result = False
         try:
             if failure is None and not self._success(event):
+                self._retain_result(event.get("usage"), self.provider_error)
                 return
-            valid_result = True
-        finally:
-            self._retain_result(
-                event.get("usage"), failure if valid_result else self.provider_error
-            )
+        except ConsumerFailure:
+            with suppress(ConsumerFailure):
+                self._retain_result(event.get("usage"), self.provider_error)
+            raise
+        self._retain_result(event.get("usage"), failure)
         self.completed = failure is None
 
     def _success(self, event: dict[str, object]) -> bool:
@@ -279,7 +281,7 @@ def _usage(value: object) -> Usage | ResultError | None:
         count = value.get(field)
         if field == "cache_read_input_tokens" and field not in value:
             continue
-        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        if not token_count(count):
             return ResultError("protocol_error", f"Qwen Code usage {field} is malformed")
     return Usage(
         input_tokens=value["input_tokens"],

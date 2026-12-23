@@ -3,7 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import partial
 
-from pratfall.adapters.accounting import cost
+from pratfall.adapters.accounting import cost, token_count
 from pratfall.consumer import (
     DEFAULT_CONSUMER_LIMITS,
     ConsumerLimits,
@@ -35,15 +35,12 @@ def decode(stdout: str, label: str = "OpenCode") -> DecodedOutput:
 
 
 def consumer(
-    limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS, label: str = "OpenCode"
-) -> JsonlConsumer:
-    return _Consumer(limits, label, final_finish_optional=False)
-
-
-def unfinished_final_step_consumer(
     limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS,
+    label: str = "OpenCode",
+    *,
+    final_finish_optional: bool = False,
 ) -> JsonlConsumer:
-    return _Consumer(limits, "OpenCode", final_finish_optional=True)
+    return _Consumer(limits, label, final_finish_optional=final_finish_optional)
 
 
 class _Consumer(JsonlConsumer):
@@ -99,9 +96,11 @@ def _apply_event(consumer: _Consumer, event: dict[str, object]) -> Activity | No
         _error(consumer, event.get("error"))
         return "finishing"
     if event_type in {"tool_use", "tool_call", "tool_result"}:
+        state.recognized = True
         state.text_since_finish = False
         return "tool"
     if event_type == "reasoning":
+        state.recognized = True
         return "reasoning"
     return None
 
@@ -223,9 +222,9 @@ def _usage(value: object, label: str) -> Usage | ResultError:
         "output": value.get("output"),
         "reasoning": value.get("reasoning"),
     }
-    if any(not _token_count(item) for item in sources.values()):
+    if any(not token_count(item) for item in sources.values()):
         return ResultError("protocol_error", f"{label} token statistics are malformed")
-    if "total" in value and not _token_count(value["total"]):
+    if "total" in value and not token_count(value["total"]):
         return ResultError("protocol_error", f"{label} token statistics are malformed")
     return Usage(
         input_tokens=sources["input"],
@@ -234,10 +233,6 @@ def _usage(value: object, label: str) -> Usage | ResultError:
         output_tokens=sources["output"],
         reasoning_output_tokens=sources["reasoning"],
     )
-
-
-def _token_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _total_usage(parts: Iterable[Usage], label: str) -> tuple[Usage | None, ResultError | None]:

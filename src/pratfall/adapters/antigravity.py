@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from pratfall.adapters.accounting import split_error
+from pratfall.adapters.accounting import split_error, token_count
 from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.consumer import (
     DEFAULT_CONSUMER_LIMITS,
@@ -116,12 +116,6 @@ class _Consumer(JsonlConsumer):
             return DecodedOutput(
                 output=decoded.output, usage=decoded.usage, error=self.protocol_error
             )
-        if not state.initialized:
-            return DecodedOutput(
-                output=decoded.output,
-                usage=decoded.usage,
-                error=ResultError("protocol_error", "Antigravity stream is missing its init event"),
-            )
         return decoded
 
 
@@ -147,10 +141,10 @@ def _apply_event(consumer: _Consumer, event: dict[str, object]) -> Activity | No
         value = event.get("result")
         if state.result is not None or not isinstance(value, dict):
             consumer.malformed("Antigravity result event is malformed")
-            if isinstance(value, dict):
+            if state.result is not None and isinstance(value, dict):
                 later = _decode_result(value)
                 if later.error is not None and later.error.code == "provider_error":
-                    _retain_provider(consumer, later.error)
+                    _retain_provider(consumer, state.result, later.error)
         else:
             if not state.initialized:
                 consumer.malformed("Antigravity result event is malformed")
@@ -168,18 +162,14 @@ def _retain_result(consumer: _Consumer, decoded: DecodedOutput) -> None:
     consumer.retain.usage("usage", decoded.usage)
 
 
-def _retain_provider(consumer: _Consumer, error: ResultError) -> None:
-    current = consumer.state.result
-    if current is None or current.error is None or current.error.code != "provider_error":
+def _retain_provider(consumer: _Consumer, current: DecodedOutput, error: ResultError) -> None:
+    if current.error is None or current.error.code != "provider_error":
         consumer.retain.text("diagnostic", error.message)
-        if current is None:
-            consumer.state.result = DecodedOutput(error=error)
-        else:
-            consumer.state.result = DecodedOutput(
-                output=current.output,
-                usage=current.usage,
-                error=error,
-            )
+        consumer.state.result = DecodedOutput(
+            output=current.output,
+            usage=current.usage,
+            error=error,
+        )
 
 
 def _decode_result(value: dict[str, object]) -> DecodedOutput:
@@ -230,11 +220,11 @@ def _usage(value: object) -> Usage | ResultError:
     counts: dict[str, int] = {}
     for source, target in fields.items():
         count = value.get(source)
-        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        if not token_count(count):
             return _protocol_error(f"usage field {source!r} is malformed")
         counts[target] = count
     total = value.get("total_tokens")
-    if not isinstance(total, int) or isinstance(total, bool) or total < 0:
+    if not token_count(total):
         return _protocol_error("usage field 'total_tokens' is malformed")
     return Usage(**counts)
 

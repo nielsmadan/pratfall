@@ -71,35 +71,35 @@ def test_grok_literal_argv_prompt_and_native_controls() -> None:
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "reason"),
     [
-        ("--single=x",),
-        ("-px",),
-        ("--prompt-json=[]",),
-        ("--prompt-file=x",),
-        ("--output-format=plain",),
-        ("--model=x",),
-        ("-mx",),
-        ("--effort=high",),
-        ("--reasoning-effort=high",),
-        ("--max-turns=2",),
-        ("--cwd=x",),
-        ("--continue",),
-        ("--resume=x",),
-        ("-rx",),
-        ("--session-id=x",),
-        ("--fork-session",),
-        ("--worktree=x",),
-        ("--no-auto-update",),
-        ("--version",),
-        ("agent",),
-        ("@args",),
-        ("--rules",),
-        ("--yolo=true",),
+        (("--single=x",), "controlled by prat"),
+        (("-px",), "controlled by prat"),
+        (("--prompt-json=[]",), "controlled by prat"),
+        (("--prompt-file=x",), "controlled by prat"),
+        (("--output-format=plain",), "controlled by prat"),
+        (("--model=x",), "controlled by prat"),
+        (("-mx",), "controlled by prat"),
+        (("--effort=high",), "controlled by prat"),
+        (("--reasoning-effort=high",), "controlled by prat"),
+        (("--max-turns=2",), "controlled by prat"),
+        (("--cwd=x",), "controlled by prat"),
+        (("--continue",), "controlled by prat"),
+        (("--resume=x",), "controlled by prat"),
+        (("-rx",), "controlled by prat"),
+        (("--session-id=x",), "controlled by prat"),
+        (("--fork-session",), "controlled by prat"),
+        (("--worktree=x",), "controlled by prat"),
+        (("--no-auto-update",), "controlled by prat"),
+        (("--version",), "controlled by prat"),
+        (("agent",), "positional arguments are not accepted"),
+        (("@args",), "response files are not accepted"),
+        (("--rules",), "missing native option value"),
+        (("--yolo=true",), "this option does not take a value"),
     ],
 )
-def test_grok_rejects_contract_overrides(arguments: tuple[str, ...]) -> None:
-    with pytest.raises(PratError):
+def test_grok_rejects_contract_overrides(arguments: tuple[str, ...], reason: str) -> None:
+    with pytest.raises(PratError, match=reason):
         grok.validate(resolved_profile("grok", Options(native_args=arguments)))
 
 

@@ -74,14 +74,16 @@ class Adapter:
 
 
 def _opencode_for_version(version: str) -> Adapter:
-    return _OPENCODE_V2 if opencode.major_version(version) >= opencode.V2_MAJOR else _OPENCODE
+    if opencode.major_version(version) >= opencode.V2_MAJOR:
+        return ADAPTER_VARIANTS["opencode"]["2"]
+    return _OPENCODE
 
 
 _OPENCODE_V2 = Adapter(
     build=opencode.build_v2,
     validate=opencode.validate_v2,
     prompt_delivery="stdin",
-    consumer=opencode.v2_consumer,
+    consumer=opencode.consumer_v2,
 )
 _OPENCODE = Adapter(
     build=opencode.build,

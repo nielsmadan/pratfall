@@ -3,6 +3,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from pratfall.adapters.accounting import token_count
 from pratfall.adapters.native_args import Flag, fail_native_argument, validate_flags
 from pratfall.adapters.providers import OPENROUTER_KEY
 from pratfall.adapters.whole_json import session_text
@@ -88,9 +89,9 @@ _OPENROUTER_CONFIG = (
 
 
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
-    arguments = resolved.options.native_args or ()
-    argv = [*resolved.command, "exec", "--json", "-"]
     options = resolved.options
+    arguments = options.native_args or ()
+    argv = [*resolved.command, "exec", "--json", "-"]
     if options.instructions is not None:
         value = json.dumps(options.instructions, ensure_ascii=False).replace("\x7f", "\\u007f")
         argv.extend(("-c", f"developer_instructions={value}"))
@@ -104,9 +105,9 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
     if options.fast is not None:
         service_tier = "priority" if options.fast else "default"
         argv.extend(("-c", f"service_tier={json.dumps(service_tier)}"))
-    for directory in resolved.options.add_dirs or ():
+    for directory in options.add_dirs or ():
         argv.extend(("--add-dir", directory))
-    argv.extend(f"--image={attachment}" for attachment in resolved.options.attachments or ())
+    argv.extend(f"--image={attachment}" for attachment in options.attachments or ())
     if resolved.prepared_schema is not None:
         if resolved.prepared_schema.path is None:
             raise ValueError("prepared schema requires a file snapshot")
@@ -292,7 +293,7 @@ def _apply_item(
         if not isinstance(text, str):
             consumer.malformed("Codex agent_message item is malformed")
         else:
-            # the join byte outlives same-identifier answer replacement
+            # Reserve the "\n" join byte once per turn; same-id answer updates reuse this slot.
             if state.current_answer is None and state.answers:
                 consumer.retain.payload("join", 1)
             state.current_answer = consumer.retain.text("answer", text)
@@ -327,7 +328,7 @@ def _usage(value: object) -> Usage | ResultError:
         if name in optional and item is None:
             values[name] = None
             continue
-        if not isinstance(item, int) or isinstance(item, bool) or item < 0:
+        if not token_count(item):
             return ResultError("protocol_error", f"Codex usage field {name!r} is malformed")
         values[name] = item
     return Usage(**values)

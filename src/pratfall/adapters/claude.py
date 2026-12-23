@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from types import MappingProxyType
 
-from pratfall.adapters.accounting import cost, model_map
+from pratfall.adapters.accounting import cost, model_map, split_error, token_count
 from pratfall.adapters.native_args import Flag, validate_flags
 from pratfall.adapters.providers import OPENROUTER_KEY
 from pratfall.adapters.whole_json import (
@@ -144,11 +144,11 @@ _RESERVED: Mapping[str, Flag] = MappingProxyType(
 
 
 def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
-    arguments = resolved.options.native_args or ()
-    argv = [*resolved.command, "-p", "--output-format", "json"]
-    if resolved.options.instructions is not None:
-        argv.append(f"--append-system-prompt={resolved.options.instructions}")
     options = resolved.options
+    arguments = options.native_args or ()
+    argv = [*resolved.command, "-p", "--output-format", "json"]
+    if options.instructions is not None:
+        argv.append(f"--append-system-prompt={options.instructions}")
     if options.model is not None:
         argv.extend(("--model", options.model))
     if options.effort is not None:
@@ -159,7 +159,7 @@ def build(resolved: ResolvedProfile, prompt: bytes) -> Invocation:
         argv.extend(("--max-turns", str(options.max_turns)))
     if options.fast is not None:
         argv.extend(("--settings", json.dumps({"fastMode": options.fast})))
-    for directory in resolved.options.add_dirs or ():
+    for directory in options.add_dirs or ():
         argv.extend(("--add-dir", directory))
     if options.session_id is not None:
         argv.append(f"--session-id={options.session_id}")
@@ -219,40 +219,22 @@ def _decode_document(value: dict[str, object], *, schema: bool) -> DecodedOutput
             cost_usd=cost_usd,
             error=ResultError("protocol_error", "Claude Code result envelope is malformed"),
         )
-    decoded_usage = _usage(value.get("usage"))
-    usage = None if isinstance(decoded_usage, ResultError) else decoded_usage
-    usage_error = decoded_usage if isinstance(decoded_usage, ResultError) else None
+    usage, usage_error = split_error(_usage(value.get("usage")))
+    base = DecodedOutput(usage=usage, reported_models=reported_models, cost_usd=cost_usd)
+    protocol_error = usage_error or accounting_error
     if subtype == "success":
         if schema and not is_error:
-            return _structured_success(
-                value, usage, reported_models, cost_usd, usage_error or accounting_error
-            )
-        return _decode_success(
-            value,
-            is_error,
-            usage,
-            reported_models,
-            cost_usd,
-            usage_error or accounting_error,
-        )
+            return _structured_success(value, base, protocol_error)
+        return _decode_success(value, is_error, base, protocol_error)
     if subtype in {
         "error_max_turns",
         "error_during_execution",
         "error_max_budget_usd",
         "error_max_structured_output_retries",
     }:
-        return _decode_failure(
-            value,
-            subtype,
-            usage,
-            reported_models,
-            cost_usd,
-            usage_error or accounting_error,
-        )
-    return DecodedOutput(
-        usage=usage,
-        reported_models=reported_models,
-        cost_usd=cost_usd,
+        return _decode_failure(value, subtype, base, protocol_error)
+    return replace(
+        base,
         error=ResultError("protocol_error", f"Claude Code result has unknown subtype {subtype!r}"),
     )
 
@@ -260,17 +242,13 @@ def _decode_document(value: dict[str, object], *, schema: bool) -> DecodedOutput
 def _decode_success(
     value: dict[str, object],
     is_error: bool,
-    usage: Usage | None,
-    reported_models: tuple[str, ...] | None,
-    cost_usd: int | float | None,
+    base: DecodedOutput,
     protocol_error: ResultError | None,
 ) -> DecodedOutput:
     output = value.get("result")
     if not isinstance(output, str):
-        return DecodedOutput(
-            usage=usage,
-            reported_models=reported_models,
-            cost_usd=cost_usd,
+        return replace(
+            base,
             error=protocol_error
             or ResultError(
                 "protocol_error", "Claude Code success result is missing a string result field"
@@ -279,47 +257,27 @@ def _decode_success(
     output = encodable_text(output)
     if is_error:
         message = output.strip() or "Claude Code reported an error"
-        return DecodedOutput(
-            usage=usage,
-            reported_models=reported_models,
-            cost_usd=cost_usd,
-            error=ResultError("provider_error", message),
-        )
-    return DecodedOutput(
-        output=output,
-        usage=usage,
-        reported_models=reported_models,
-        cost_usd=cost_usd,
-        error=protocol_error,
-    )
+        return replace(base, error=ResultError("provider_error", message))
+    return replace(base, output=output, error=protocol_error)
 
 
 def _decode_failure(
     value: dict[str, object],
     subtype: str,
-    usage: Usage | None,
-    reported_models: tuple[str, ...] | None,
-    cost_usd: int | float | None,
+    base: DecodedOutput,
     protocol_error: ResultError | None,
 ) -> DecodedOutput:
     errors = value.get("errors")
     if not isinstance(errors, list) or any(not isinstance(item, str) for item in errors):
-        return DecodedOutput(
-            usage=usage,
-            reported_models=reported_models,
-            cost_usd=cost_usd,
+        return replace(
+            base,
             error=protocol_error
             or ResultError(
                 "protocol_error", "Claude Code error result is missing a string array errors field"
             ),
         )
     message = "\n".join(errors) or f"Claude Code reported {subtype}"
-    return DecodedOutput(
-        usage=usage,
-        reported_models=reported_models,
-        cost_usd=cost_usd,
-        error=ResultError("provider_error", message),
-    )
+    return replace(base, error=ResultError("provider_error", message))
 
 
 def _usage(value: object) -> Usage | ResultError:
@@ -336,7 +294,7 @@ def _usage(value: object) -> Usage | ResultError:
         item = value.get(source)
         if source in {"input_tokens", "output_tokens"} and item is None:
             return ResultError("protocol_error", f"Claude Code usage is missing {source!r}")
-        if item is not None and (not isinstance(item, int) or isinstance(item, bool) or item < 0):
+        if item is not None and not token_count(item):
             return ResultError("protocol_error", f"Claude Code usage field {source!r} is malformed")
         numbers[target] = item
     return Usage(**numbers)
@@ -348,17 +306,13 @@ def _protocol(message: str) -> DecodedOutput:
 
 def _structured_success(
     value: dict[str, object],
-    usage: Usage | None,
-    reported_models: tuple[str, ...] | None,
-    cost_usd: int | float | None,
+    base: DecodedOutput,
     protocol_error: ResultError | None,
 ) -> DecodedOutput:
     output = value.get("result")
-    decoded = DecodedOutput(
+    decoded = replace(
+        base,
         output=encodable_text(output) if isinstance(output, str) else "",
-        usage=usage,
-        reported_models=reported_models,
-        cost_usd=cost_usd,
         error=protocol_error,
     )
     if "structured_output" not in value:
@@ -373,11 +327,11 @@ def _structured_success(
     retained_models: list[str] = []
     retained_error = None
     try:
-        retain.usage("usage", usage)
-        retained_usage = usage
-        retain.numbers("cost", (cost_usd,))
-        retained_cost = cost_usd
-        for index, model in enumerate(reported_models or ()):
+        retain.usage("usage", base.usage)
+        retained_usage = base.usage
+        retain.numbers("cost", (base.cost_usd,))
+        retained_cost = base.cost_usd
+        for index, model in enumerate(base.reported_models or ()):
             retain.text(f"model:{index}", model, record=True)
             retained_models.append(model)
         if protocol_error is not None:
