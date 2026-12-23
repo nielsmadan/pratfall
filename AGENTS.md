@@ -38,13 +38,14 @@ Local tool installation is an explicit `just install` action.
 ## Architecture
 
 Start with [execution and adapter boundaries](docs/execution.md). Internal modules import concrete
-seams rather than the package root; adapters own native protocols and the runner owns process
-lifecycle.
+seams rather than the package root; `_`-prefixed imports inside `pratfall.cli` are package-private;
+adapters own native protocols and the runner owns process lifecycle.
 
 Keep the runtime standard-library only. Preserve argv-based subprocess execution, inherited native
-authentication (unless a profile sets `provider` or `env`) and permissions, bounded output, process-group cleanup, and normalized error exit
-codes. Do not add retries, agent or model fallback, implicit login/install, shell interpolation, or
-native config changes.
+authentication (unless a profile sets `provider` or `env`) and permissions, bounded output,
+process-group cleanup, and normalized error exit codes. Do not add retries, agent or model
+fallback, implicit login/install, shell interpolation, or native config changes. Settled product
+promises and architectural boundaries are recorded in ADRs 0001–0014 under `docs/decisions/`.
 
 ## Conventions
 

@@ -13,15 +13,18 @@ just setup
 just check
 just coverage
 just build
+just check-dist
 ```
 
 `just setup` installs repository dependencies and Lefthook hooks, then runs `just doctor`. It does
-not install `prat` as a global command. Tests use fake executables and must not invoke paid agent
-inference.
+not install `prat` as a global command; run `just install-editable` to install a local editable
+command. `just check-dist` installs the built wheel and sdist offline and runs the installed-command
+QA. Tests use fake executables and must not invoke paid agent inference.
 
 Runtime code lives in `src/pratfall/`; tests mirror its modules under `tests/`. Release script tests
-live under `scripts/` and are part of `just test` and `just check`. Keep the runtime standard-library
-only unless a dependency has a demonstrated need.
+live under `scripts/` and are part of `just test` and `just check`. The runtime is standard-library
+only ([ADR 0003](docs/decisions/0003-keep-the-runtime-standard-library-only.md)), and
+`tests/test_layering.py` enforces both the stdlib-only runtime and the module layering contract.
 
 Update the [README](README.md) and linked [Markdown guides](docs/overview.md) when changing public
 behavior. Keep relative links valid when moving documentation.

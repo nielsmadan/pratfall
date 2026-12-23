@@ -9,7 +9,6 @@ the [agent references](reference/overview.md).
 - [Bounded output](#bounded-output)
 - [Completion and accounting](#completion-and-accounting)
 - [Deadline, cleanup and diagnostics](#deadline-cleanup-and-diagnostics)
-- [Known limitations](#known-limitations)
 - [Extending an adapter](#extending-an-adapter)
 - [Test isolation and evidence](#test-isolation-and-evidence)
 
@@ -26,29 +25,34 @@ the [agent references](reference/overview.md).
   [workflow_run.py](../src/pratfall/cli/workflow_run.py) prepares and reports workflow runs, and the
   internal `__step` entry in [cli/__init__.py](../src/pratfall/cli/__init__.py) runs one workflow
   step, intercepted beside the completion callback.
-  [shell_completion.py](../src/pratfall/cli/shell_completion.py) owns the bash, zsh and fish scripts and
-  the hidden `prat __complete WORD…` callback they run on every Tab. The callback is intercepted
-  before management or run parsing, reads config only for profile, template and workflow names and
-  a workflow's parameters, never reaches adapters or the runner, and always exits 0 with a mode line
-  (`words`, `files` or `dirs`) followed by `word<TAB>description` candidates.
+  [shell_completion.py](../src/pratfall/cli/shell_completion.py) owns the bash, zsh and fish
+  scripts and the hidden `prat __complete WORD…` callback they run on every Tab. The callback is
+  intercepted before management or run parsing, reads config only for profile, template and
+  workflow names and a workflow's parameters, never reaches adapters or the runner, and always
+  exits 0 with a mode line (`words`, `files` or `dirs`) followed by `word<TAB>description`
+  candidates.
   [dispatch.py](../src/pratfall/cli/dispatch.py) validates configuration, selected
   native options, and the child working directory before acquiring the prompt.
   [config.py](../src/pratfall/config.py) merges
   the global file with the nearest `.pratfile` in the invocation directory or a parent, or the
   local file selected by `--config`. Each file is read once as a regular file of at most
-  `CONFIG_BYTES`; those exact bytes are parsed and hashed. An automatically discovered `.pratfile`
-  loads only when [local_trust.py](../src/pratfall/local_trust.py) finds the real path of its
-  directory, or of a directory above it, in the trust store written by `prat trust`; otherwise
-  loading fails, except in shell completion, which skips it. Local profiles replace global profiles by name. A profile naming a parent with
+  `CONFIG_BYTES`; only the local config's exact bytes are hashed into `local_digest`. An
+  automatically discovered `.pratfile` loads only when `_foreign_owner` confirms it is owned by
+  the current user or root and [local_trust.py](../src/pratfall/local_trust.py) finds the real
+  path of its directory, or of a directory above it, in the trust store written by `prat trust`
+  (`trust_directory` refuses shared-writable or foreign-owned directories); otherwise loading
+  fails, except in shell completion, which skips it. Local profiles replace global profiles by
+  name. A profile naming a parent with
   `extends` is flattened once after that merge, so a `.pratfile` child can extend a base defined
   in the global config; chains resolve nearest-ancestor-first and a cycle is an error. Invocation
   options override profile options, the profile's inherited options, local defaults, global
   defaults, and built-in defaults. A profile or workflow that fails to resolve is recorded in
   `Config.blocked` with its error instead of failing the load; the error is raised only when a
   command selects that name, while `config validate` and `doctor` report every entry. Command
-  paths, profile fields, and inherited defaults retain their defining file's location. Aliases
-  of the global file load once through the selected local path, preserving that path's command
-  base. The CLI selects one diagnostics writer per invocation and sends a warning (a note in
+  paths, profile fields, and inherited defaults retain their defining file's location. An explicit
+  `--config` aliasing the global file loads once through that selected local path, preserving its
+  command base; a discovered `.pratfile` aliasing the global file keeps the global path's base.
+  The CLI selects one diagnostics writer per invocation and sends a warning (a note in
   `config validate`) that a local profile, workflow or template replaces a global one through it,
   only on runs that use that name, before reading the prompt or launching an agent.
 - [instructions.py](../src/pratfall/instructions.py) validates instruction text and reads only the
@@ -81,14 +85,16 @@ the [agent references](reference/overview.md).
   Regular files are sized with `fstat` before reading, so an oversized file is reported with its
   size and never read.
   `--context -` reads stdin as one of those blocks under the same budget; an explicit prompt source
-  never reads or inspects stdin. Preserve filesystem resolution of `..` through directory symlinks: lexical
-  normalization such as `abspath` can select a different file.
+  never reads or inspects stdin. Preserve filesystem resolution of `..` through directory symlinks:
+  lexical normalization such as `abspath` can select a different file.
 - [prompt_editor.py](../src/pratfall/prompt_editor.py) edits the fully composed draft only when
   requested. It uses a private temporary directory and Markdown file, reopens the saved path for
   bounded validation, and runs the configured editor with argv in the invocation directory.
   The editor gets `/dev/tty` for all streams and a process group in the current session. Foreground
   ownership transfers in a small Python launcher before it executes the editor, under scoped
-  SIGTTOU suppression. Later SIGTTIN/SIGTTOU stops resume under the same owned foreground group.
+  SIGTTOU suppression. Later SIGTTIN/SIGTTOU stops resume under the same owned foreground group,
+  and SIGTSTP/SIGSTOP job-control suspension restores foreground ownership and suspends Pratfall
+  until resumed.
   Foreground ownership, terminal attributes and handlers restore on every exit. Editor interruption
   and descendant cleanup use bounded TERM/KILL escalation before the native agent deadline begins.
   Cleanup removes the entire temporary directory, including atomic-save sidecars, and terminates
@@ -138,9 +144,8 @@ the [agent references](reference/overview.md).
   mapping. codes.py also maps a native exit status and names signals; `normalize` chooses among
   interruption, timeout, signal and native exit.
   Extraction changes only `NormalizedResult.output` after normalization and before serialization;
-  failed runs retain their status, exit code, accounting and raw trace. Success and validation
-  payload constructors keep separate field lists to preserve their emitted key order; update both
-  when adding result fields.
+  failed runs retain their status, exit code, accounting and raw trace. `validation_error()`
+  delegates to `result_dict()`, so success and validation envelopes share one payload constructor.
 - [notify.py](../src/pratfall/notify.py) is pure: terminal detection, sequence encoding and gating
   take `Options` and an `env`/status snapshot and return data, with no I/O. `send` is the one edge
   function, writing the encoded payload to `/dev/tty` under scoped `SIGTTOU` suppression; it never
@@ -155,8 +160,8 @@ The dependency boundary is acyclic, and runtime code uses only the standard libr
 [test_layering.py](../tests/test_layering.py) machine-enforces that contract: the layer order, each
 module's stated import allowances, absolute internal imports, and the stdlib-only runtime.
 The allow-lists cover every module and import edge; a new module or dependency needs an explicit
-entry even if it points down the layer order. Keep [models.py](../src/pratfall/models.py) a data-only
-kernel, with presentation wording and behavior in the CLI.
+entry even if it points down the layer order. Keep [models.py](../src/pratfall/models.py) a
+data-only kernel, with presentation wording and behavior in the CLI.
 Invocation builders preserve argv execution and inherited native authentication and permissions,
 except where a profile sets `provider` or `env`.
 Native-agent stdin contains explicit bytes, including an empty input when appropriate; it never
@@ -167,10 +172,12 @@ inherits the terminal.
 [workflow_plan.py](../src/pratfall/workflow_plan.py) holds the pure part: a workflow's parameters,
 ready-work selection, item splitting and labeling, output joining, per-step and per-instance
 arguments and the aggregate result, all over data passed in.
-[fences.py](../src/pratfall/fences.py) (fenced-block extraction, shared with code extraction) and
-[nonblocking.py](../src/pratfall/nonblocking.py) (the nonblocking sink) sit below it as small
-shared modules.
-[workflow_supervisor.py](../src/pratfall/workflow_supervisor.py) owns child processes: spawning, the selector loop, signal forwarding, teardown, stderr relay and result validation.
+[fences.py](../src/pratfall/fences.py) (fenced-block extraction, shared with code extraction) sits
+below it, while [nonblocking.py](../src/pratfall/nonblocking.py) (the nonblocking sink) sits below
+[workflow_supervisor.py](../src/pratfall/workflow_supervisor.py) and
+[cli/presentation.py](../src/pratfall/cli/presentation.py).
+[workflow_supervisor.py](../src/pratfall/workflow_supervisor.py) owns child processes: spawning,
+the selector loop, signal forwarding, teardown, stderr relay and result validation.
 [workflow_run.py](../src/pratfall/cli/workflow_run.py) is the edge: flag rejection, preparation,
 dry run, emission and notification. Dispatch hands a selector that names a workflow to
 `run_workflow` after configuration loads, with a `WorkflowSetup` carrying a step preparer: a
@@ -198,17 +205,19 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   the step before any instance starts.
 - **The `__step` protocol.** The hidden `__step` command is intercepted like `__complete`. With a
   terminal on stdin it fails at once with `'__step' is internal; workflows run it` (exit 2), since
-  only a person typing it leaves stdin a terminal. The parent writes a JSON spec to an unlinked temporary file that becomes the child's stdin: `version`
+  only a person typing it leaves stdin a terminal. The parent writes a JSON spec to an unlinked
+  temporary file that becomes the child's stdin: `version`
   (1), `parent` (the workflow process's pid), `arguments` (a list of strings), `input` (a string
   or null), `config_digest` (the SHA-256 of the local config the parent loaded, or null) and
   `status_lines` (whether the child prints its launch and closing lines; the parent decides once
   from its own stderr being a terminal or `--progress`, because a child's stderr is a pipe). A
   child whose loaded local config has a different digest fails with `invalid_config` before
-  validating native options. The spec is bounded by `workflow_spec_bytes` of the largest `max_prompt` among the workflow's
-  steps, which the parent passes in `PRAT_STEP_SPEC_BYTES` and the child removes from its
-  environment before reading. The parent raises its own soft `RLIMIT_NOFILE` for the run (on
-  macOS up to `kern.maxfilesperproc`, read through `ctypes`; every command imports the supervisor,
-  so Pratfall needs a Python built with `_ctypes`, as standard builds are) and
+  validating native options. The spec is bounded by `workflow_spec_bytes` of the largest
+  `max_prompt` among the workflow's steps, which the parent passes in `PRAT_STEP_SPEC_BYTES` and
+  the child removes from its environment before reading. The parent raises its own soft
+  `RLIMIT_NOFILE` for the run (on macOS up to `kern.maxfilesperproc`, read through `ctypes`;
+  `workflow_supervisor` is imported lazily on workflow and `__step` paths rather than on every
+  command, so `_ctypes` is only needed for workflow runs, as standard Python builds provide) and
   passes the soft limit it started with in `PRAT_STEP_OPEN_FILES`; the child removes it and
   restores that limit first, so the agent inherits it. The child moves the spec off fd 0, points
   fd 0 and `sys.stdin` at nothing, runs the ordinary run path with the step's input as its base
@@ -236,7 +245,8 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   probes a group after reaping. A child terminates itself with SIGTERM when its parent pid no
   longer matches the spec's `parent`.
 - **Bounds.** Spec size, relayed line length and bound-output size are bounded; the prompt limit
-  applies to each step's input plus bound values before launch. `WORKFLOW_RESULT_BYTES` is one
+  applies to each step's `input`, `as` item and bound values before launch (unbound user
+  parameters are not counted there). `WORKFLOW_RESULT_BYTES` is one
   budget over the stdout of every child in the workflow, buffered or retained, so parent memory and
   the emitted result stay a constant multiple of it whatever the instance count: each text can
   appear in `items[]`, the `each` step's joined output and the top-level output. The child whose
@@ -244,7 +254,8 @@ closure over dispatch's own run preparation, passed in so that workflow_run neve
   checked against the same constant.
 
 [ADR 0006](decisions/0006-run-workflows-as-one-prat-process-per-step.md) records why steps are
-separate processes, and how it relates to [ADR 0004](decisions/0004-no-retries-fallback-or-implicit-install.md).
+separate processes, and how it relates to
+[ADR 0004](decisions/0004-no-retries-fallback-or-implicit-install.md).
 
 ## Bounded output
 
@@ -271,7 +282,8 @@ which adapters use incremental consumption.
   retains an answer it never charged fails the cross-adapter bound
   [conformance](../tests/test_adapter_contracts.py).
 - Whole-document JSON and text adapters use the runner's 8 MiB complete stdout capture; native
-  stderr is capped at 2 MiB. [`parse`](../src/pratfall/adapters/whole_json.py) re-checks
+  stderr is capped at 2 MiB, and exceeding it fails with `stderr_limit_exceeded` and terminates
+  the agent process. [`parse`](../src/pratfall/adapters/whole_json.py) re-checks
   that same `STDOUT_BYTES` document cap and supplies shared framing, Unicode, duplicate-key and
   numeric guards for every whole-document JSON adapter. The cap bounds input bytes, not the
   decoded object graph; a compact document expands severalfold in memory, and that transitive
@@ -281,17 +293,18 @@ which adapters use incremental consumption.
   `TERMINATE_GRACE` and `FINAL_DRAIN_GRACE` cleanup windows.
 
 All nine whole-document JSON adapters share one strictness rule: Claude, Cursor, Droid, Gemini,
-Goose, Grok, OpenClaw, Reasonix and Vibe reject a duplicate object key, a nonfinite number, a numeric literal
-wider than `NUMERIC_BYTES`, nesting deep enough to exhaust the parser, and an unpaired surrogate
-anywhere in the document, including in fields that adapter never reads. The duplicate-key, numeric
-and nesting guards run inside `parse`, while the nonfinite and unpaired-surrogate walk applies to a
-successfully-shaped document, so a provider or protocol failure detected earlier takes precedence.
-Claude, Cursor, Gemini and OpenClaw accepted all of those before 2026-09-14; one shared rule was chosen over four divergent ones, and the tightening is deliberate rather than a
-compatibility guarantee. Rejections name the underlying reason: `parse` reports the
-standard-library decoder message, lowercased with its line and column, a duplicate object key, an
-over-wide numeric literal or excessive nesting behind each agent's own message prefix.
-`JsonlConsumer` reports a decoder message the same way with the column only, after the record's
-`on line N`.
+Goose, Grok, OpenClaw, Reasonix and Vibe reject a duplicate object key, a nonfinite number, a
+numeric literal wider than `NUMERIC_BYTES`, nesting deep enough to exhaust the parser, and an
+unpaired surrogate anywhere in the document, including in fields that adapter never reads. The
+duplicate-key, numeric and nesting guards run inside `parse`, while the nonfinite and
+unpaired-surrogate walk applies to a successfully-shaped document, so a provider or protocol
+failure detected earlier takes precedence. Claude, Cursor, Gemini and OpenClaw accepted all of
+those before 2026-09-14; one shared rule was chosen over four divergent ones, and the tightening is
+deliberate rather than a compatibility guarantee. Rejections name the underlying reason: `parse`
+reports the standard-library decoder message, lowercased with its line and column, a duplicate
+object key, an over-wide numeric literal or excessive nesting behind each agent's own message
+prefix. `JsonlConsumer` reports a decoder message the same way with the column only, after the
+record's `on line N`.
 
 Preserve `ConsumerFailure.decoded` when changing consumer error handling: it carries the usable
 partial answer and accounting. Whole-document adapters clear an unencodable answer so the result
@@ -302,9 +315,8 @@ Schema input is limited to `SCHEMA_BYTES` (1 MiB); input and retained answers ar
 rejects duplicates, nonfinite/over-wide numbers and invalid Unicode. `retain_answer` charges the
 encoded structured representation and independently retained output string in one replaceable
 retention slot; replacing a value refunds both. Claude also charges usage, models, cost and errors.
-`JsonValue` represents recursive JSON in decoded and normalized results. An internal presence flag
-separates missing output from JSON null and is removed before JSON emission. All run/error
-envelopes carry nullable `structured_output`, while `output` stays a string and schema version is 1.
+`JsonValue` represents recursive JSON in decoded and normalized results. All run/error envelopes
+carry nullable `structured_output`, while `output` stays a string and schema version is 1.
 
 ## Completion and accounting
 
@@ -312,13 +324,13 @@ Structured adapters require their own native completion contract and recognize v
 provider failures even after process exit zero. Normalization removes only terminal CR/LF from
 every agent's output; text decoders keep native banners and progress in the returned answer.
 
-Do not share terminal rules by schema resemblance: [Qwen](reference/qwen.md) and [Amp](reference/amp.md)
-differ on repeated results. Native success alone can be insufficient, while empty text can be valid;
-the [agent references](reference/overview.md) establish each contract.
+Do not share terminal rules by schema resemblance: [Qwen](reference/qwen.md) and
+[Amp](reference/amp.md) differ on repeated results. Native success alone can be insufficient, while
+empty text can be valid; the [agent references](reference/overview.md) establish each contract.
 
 [`normalize`](../src/pratfall/output.py) applies precedence in this order: interruption, runner
-timeout, runner error, decoded native timeout, native signal or nonzero exit, decoder error, success.
-Consequently, native nonzero exit takes precedence over ordinary protocol errors.
+timeout, runner error, decoded native timeout, native signal or nonzero exit, decoder error,
+success. Consequently, native nonzero exit takes precedence over ordinary protocol errors.
 Its `native_exit` message includes captured stderr followed by a recognized provider error,
 with identical diagnostics included once,
 bounded to 4,096 diagnostic characters plus a truncation marker. The native status remains the
@@ -348,7 +360,8 @@ passed to `install` and `handling`, and restore the previous ones after successf
 `install` leaves a signal that is already ignored alone, so a signal inherited as ignored stays
 ignored. The runner, the workflow parent, prompt input and the editor pass SIGHUP as well; the
 runner stops the agent's process group with SIGTERM for any of the three, so closing the terminal
-does not orphan the agent, and prompt input and the editor remove their temporary draft.
+does not orphan the agent, prompt input aborts reading, the editor removes its temporary draft, and
+file-transport schema snapshots unwind during execution cleanup.
 The runner, prompt input, editor and version probes share this seam.
 
 Cleanup covers the owned POSIX process group. Deliberately detached descendants and externally
@@ -396,8 +409,8 @@ Opt-in progress uses the static [`Activity`](../src/pratfall/models.py) category
 labels live in `ACTIVITY_LABELS`, through the
 [`_ProgressDiagnostics`](../src/pratfall/cli/presentation.py) sink. It and the workflow stderr
 relay write through [`write_nonblocking`](../src/pratfall/nonblocking.py), which never changes
-stderr's descriptor flags: `O_NONBLOCK` belongs to the open file description, which stdout shares under
-`2>&1` or on a terminal, so setting it would make result writes fail with `BlockingIOError`.
+stderr's descriptor flags: `O_NONBLOCK` belongs to the open file description, which stdout shares
+under `2>&1` or on a terminal, so setting it would make result writes fail with `BlockingIOError`.
 Instead each write of at most `PIPE_BUF` bytes waits for `select` to report the descriptor
 writable, and a full descriptor drops the write. Backpressure therefore drops progress writes
 while the agent runs rather than delaying the run; the workflow relay instead holds what the
@@ -418,16 +431,10 @@ after the cheap configuration checks and before reading the prompt, then validat
 adapter through the same option-origin labelling, so version-dependent rejections never consume
 input. The selected adapter then serves the build, the consumer and the decode fallback for that
 run. Probe failures raise before launch with the probe's error code, and an interrupted probe exits
-like an interrupted prompt read. Nothing is cached: each workflow step is its own `prat __step`
-process and probes again, which costs one short native start per OpenCode step.
-
-## Known limitations
-
-- The last-resort `internal_error` guard covers run dispatch. Management dispatch catches only
-  `PratError`, so unexpected management errors can still produce tracebacks. The final stdout
-  flush in `main()` handles `BrokenPipeError`; other flush failures can escape normalization.
-- Runner signal-handler installation precedes its restoring `try/finally`. A failure partway
-  through installation can leave a changed handler installed.
+like an interrupted prompt read. Within a workflow parent's pre-flight check, probes are memoized
+by `(command, env, cwd)` so steps sharing an OpenCode command probe once; each launched workflow
+step is its own `prat __step` process and probes again, which costs one short native start per
+OpenCode step.
 
 ## Extending an adapter
 
@@ -437,23 +444,25 @@ an [`Adapter`](../src/pratfall/adapters/registry.py) record with exactly one of 
 `validate` takes the resolved profile, so cross-field native rules stay in the adapter that owns
 them; `build` assumes the CLI already validated at the trust boundary and never revalidates.
 A version-specific record returned by `for_version` must also be listed in `ADAPTER_VARIANTS`, so
-the cross-adapter contract and retention suites exercise it alongside the base records.
-Use [`validate_flags`](../src/pratfall/adapters/native_args.py) with an allowlist of documented
-flags and their arity, and a reserved list. Any other dash token passes as a single token, so the
-reserved list is the safety boundary. It holds a native flag only if the flag breaks Pratfall's
-run: (a) output format, streaming or verbosity that changes what Pratfall parses; (b) prompt
-transport and input files; (c) interactive or TUI, background, remote and server modes; (d)
+`config validate`, `doctor`, and the cross-adapter contract and retention suites exercise it
+alongside the base records.
+Use [`validate_flags`](../src/pratfall/adapters/native_args.py) with a known-flag table of
+documented flags and their arity, and a reserved list. Any other dash token passes as a single
+token, so the reserved list is the safety boundary. It holds a native flag only if the flag breaks
+Pratfall's run: (a) output format, streaming or verbosity that changes what Pratfall parses; (b)
+prompt transport and input files; (c) interactive or TUI, background, remote and server modes; (d)
 session, resume and fork flags, and flags that move the session store; (e) help and version; (f)
 flags a public option sets, including the working directory behind `--cwd`. Flags that persist
 native settings, select a config file or profile (unless it also moves the session store (d)),
 change permissions or retry are the user's choice, as when they type the agent's command, and pass.
-Native CLIs change faster than an allowlist can follow, so unknown flags pass rather
-than wait for a release. Pratfall still controls arity without knowing the flag: it never treats the next word as an
-unknown flag's value, and a bare word that is not a known flag's value is rejected, since the
-agent could read it as prompt text. Where a native parser could take a token Pratfall owns as a
-flag's value, that token goes before the native arguments, so a forgotten value reaches the end of
-argv and the agent's own parser reports it: Kimi's `--prompt=TEXT` (commander takes any next
-token), Codex's stdin marker `-` (clap takes a lone `-`), and Cursor's `agent` subcommand.
+Native CLIs change faster than a known-flag table can follow, so unknown flags pass rather than
+wait for a release. Pratfall still controls arity without knowing the flag: it never treats the
+next word as an unknown flag's value, and a bare word that is not a known flag's value is rejected,
+since the agent could read it as prompt text. Where a native parser could take a token Pratfall owns
+as a flag's value, that token goes before the native arguments, so a forgotten value reaches the end
+of argv and the agent's own parser reports it: Kimi's `--prompt=TEXT` (commander takes any next
+token), Codex's stdin marker `-` (clap takes a lone `-`), and Cursor's `agent` subcommand. Cortex
+is the exception, placing `exec` after native arguments.
 Cursor's prompt must still follow `--`, which commander would take as a forgotten value. The other
 adapters' trailing prompt tokens start with a dash or follow `--`, which their parsers do not take
 as a value. An unknown long flag that is a prefix of a reserved one, or a
@@ -472,9 +481,10 @@ runs routinely override, as `--model` is. Everything else is a native argument;
 flags it removed.
 
 Check the relevant [native evidence](reference/overview.md) before exposing capabilities or
-accounting; the [fast-mode mappings](reference/overview.md#shared-controls-and-accounting) show why native
-config flags may need reserving. Exercise native completion, replacement budgets, malformed output
-and cleanup through fake commands in the matching tests; those tests must not spend inference credits.
+accounting; the [fast-mode mappings](reference/overview.md#shared-controls-and-accounting) show why
+native config flags may need reserving. Exercise native completion, replacement budgets, malformed
+output and cleanup through fake commands in the matching tests; those tests must not spend
+inference credits.
 
 ## Test isolation and evidence
 
@@ -538,8 +548,11 @@ invocation's `KILO_NO_DAEMON=1` through immutable `Invocation.env` overrides mer
 child environment by the runner, preventing implicit daemon attachment. The configured executable
 remains the directly spawned command, preserving startup-error classification.
 
-An adapter that needs a credential writes `${NAME}` placeholders into `Invocation.env` and lists
-those names in `private_env`. It never writes the value. Dispatch expands them after build, after
-`_check_provider_key`, and appends the profile's `env`. A name the adapter already sets is a
-conflict error. Previews show only `private_env` names. Shared provider helpers live in
+An adapter that needs a credential sets `Adapter.provider_key` on its registry record, writes
+`${NAME}` placeholders into `Invocation.env`, and lists those names in `private_env`. It never
+writes the value. Dispatch expands them after build, after `_check_provider_key`, and appends the
+profile's `env`. A name the adapter already sets is a conflict error. Previews hide `private_env`
+values and show only their names. Adapters whose provider-routed cost is an estimate set
+`Adapter.estimated_cost = True` on their registry record so normalization clears `cost_usd` when
+routing through a provider. Shared provider helpers live in
 [adapters/providers.py](../src/pratfall/adapters/providers.py).
