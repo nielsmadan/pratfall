@@ -123,3 +123,17 @@ def test_attachment_changed_to_nonregular_file_is_rejected_and_closed(
     assert len(descriptors) == 1
     with pytest.raises(OSError):
         fstat(descriptors[0])
+
+
+@pytest.mark.parametrize("kind", ["broken_symlink", "symlink_loop"])
+def test_attachment_rejects_broken_and_looping_symlinks(tmp_path: Path, kind: str) -> None:
+    target = tmp_path / "link"
+    if kind == "broken_symlink":
+        target.symlink_to(tmp_path / "missing")
+    else:
+        other = tmp_path / "other"
+        target.symlink_to(other)
+        other.symlink_to(target)
+    with pytest.raises(PratError, match=r"attachments: cannot read attachment") as caught:
+        option_paths.prepare_attachments((str(target),), OptionOrigin("attachments"))
+    assert caught.value.code == "invalid_config"

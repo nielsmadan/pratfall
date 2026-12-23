@@ -298,9 +298,7 @@ def test_context_order_duplicates_and_symlinks(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("kind", ["context", "prompt"])
-def test_file_parent_traversal_follows_directory_symlink(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
-) -> None:
+def test_file_parent_traversal_follows_directory_symlink(tmp_path: Path, kind: str) -> None:
     (tmp_path / "target" / "sub").mkdir(parents=True)
     (tmp_path / "link").symlink_to(tmp_path / "target" / "sub", target_is_directory=True)
     (tmp_path / "notes.md").write_bytes(b"root notes")
@@ -549,4 +547,13 @@ def test_context_limit_follows_the_agent(tmp_path: Path) -> None:
     assert str(caught.value) == (
         f"prompt is {ARGUMENT_PROMPT_LIMIT + len(CONTEXT_A) + len(b'task')} bytes; the limit is 1 MiB "
         "(Gemini takes the prompt as an argument)"
+    )
+
+
+def test_inline_prompt_rejects_lone_surrogate(tmp_path: Path) -> None:
+    with pytest.raises(PratError) as caught:
+        acquire_prompt(PromptSource("inline", "\ud800"), tmp_path, io.BytesIO(b""))
+    assert (str(caught.value), caught.value.code) == (
+        "prompt is not valid UTF-8",
+        "invalid_arguments",
     )

@@ -15,7 +15,13 @@ from pratfall.models import JsonValue, OptionOrigin, PreparedSchema, ResultError
 from pratfall.prompt_input import read_bounded_file
 
 
-def validate_json(value: object, *, max_depth: int = JSON_DEPTH) -> JsonValue:
+def _check_utf8(text: str) -> None:
+    text.encode("utf-8")
+
+
+def validate_json(
+    value: object, *, max_depth: int = JSON_DEPTH, numeric_bytes: int = NUMERIC_BYTES
+) -> JsonValue:
     pending = [(value, 0)]
     while pending:
         item, depth = pending.pop()
@@ -26,19 +32,19 @@ def validate_json(value: object, *, max_depth: int = JSON_DEPTH) -> JsonValue:
                 for key, child in item.items():
                     if not isinstance(key, str):
                         raise ValueError("JSON object keys must be strings")
-                    key.encode("utf-8")
+                    _check_utf8(key)
                     pending.append((child, depth + 1))
             else:
                 pending.extend((child, depth + 1) for child in item)
         elif isinstance(item, str):
-            item.encode("utf-8")
+            _check_utf8(item)
         elif isinstance(item, bool) or item is None:
             continue
         elif isinstance(item, int | float):
             if isinstance(item, float) and not math.isfinite(item):
                 raise ValueError("JSON contains a nonfinite number")
-            if len(str(item)) > NUMERIC_BYTES:
-                raise ValueError(f"JSON numeric value exceeds {NUMERIC_BYTES} bytes")
+            if len(str(item)) > numeric_bytes:
+                raise ValueError(f"JSON numeric value exceeds {numeric_bytes} bytes")
         else:
             raise ValueError("JSON contains an unsupported value")
     return cast(JsonValue, value)
@@ -57,11 +63,15 @@ def parse_json(
         )
     except RecursionError as error:
         raise ValueError("JSON nesting is excessive") from error
-    return validate_json(value, max_depth=max_depth)
+    return validate_json(value, max_depth=max_depth, numeric_bytes=numeric_bytes)
 
 
-def encode_json(value: object) -> str:
-    return json.dumps(validate_json(value), ensure_ascii=False, separators=(",", ":"))
+def encode_json(value: object, *, numeric_bytes: int = NUMERIC_BYTES) -> str:
+    return json.dumps(
+        validate_json(value, numeric_bytes=numeric_bytes),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 def _object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
@@ -139,15 +149,16 @@ class StructuredAnswer:
     output: str
 
 
-def retain_answer(value: object, retain: Retention, slot: str = "structured") -> StructuredAnswer:
+def retain_answer(
+    value: object, retain: Retention, *, numeric_bytes: int = NUMERIC_BYTES
+) -> StructuredAnswer:
     try:
-        typed = validate_json(value)
-        output = json.dumps(typed, ensure_ascii=False, separators=(",", ":"))
+        output = encode_json(value, numeric_bytes=numeric_bytes)
     except UnicodeEncodeError as error:
         raise ConsumerFailure(
             ResultError("output_encoding", "structured answer contains invalid Unicode text")
         ) from error
     except ValueError as error:
         raise ConsumerFailure(ResultError("protocol_error", str(error))) from error
-    retain.payload(slot, 2 * len(output.encode("utf-8")), record=True)
-    return StructuredAnswer(typed, output)
+    retain.payload("structured", 2 * len(output.encode("utf-8")), record=True)
+    return StructuredAnswer(cast(JsonValue, value), output)

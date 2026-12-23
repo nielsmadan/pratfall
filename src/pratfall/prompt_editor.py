@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from pratfall.errors import PratError, reason_with_path
-from pratfall.interruption import RUN_SIGNALS, InterruptionState, handler_for, handling
+from pratfall.interruption import InterruptionState
 from pratfall.limits import FINAL_DRAIN_GRACE, TERMINATE_GRACE
-from pratfall.prompt_input import MAX_PROMPT, InputInterrupted, PromptLimit, read_edited_prompt
+from pratfall.prompt_input import MAX_PROMPT, PromptLimit, input_signal_handlers, read_edited_prompt
 
 _EDITOR_LAUNCH = """
 import os, signal, sys
@@ -45,7 +45,7 @@ def edit_prompt(
     flag: str = "-e",
 ) -> bytes:
     state = InterruptionState()
-    with handling(handler_for(state), RUN_SIGNALS):
+    with input_signal_handlers(state):
         try:
             command = _editor_command(environ)
             with tempfile.TemporaryDirectory(prefix="prat-edit-") as directory:
@@ -58,9 +58,6 @@ def edit_prompt(
             raise PratError(
                 f"cannot edit prompt: {reason_with_path(error)}", code="invalid_arguments"
             ) from error
-        finally:
-            if state.received is not None:
-                raise InputInterrupted(state.received)
 
 
 def _editor_command(environ: Mapping[str, str]) -> list[str]:
@@ -149,17 +146,27 @@ def _run_editor(
             code = _wait_editor(process, state, terminal)
             if code is None:
                 return True
-            if state.received is None:
-                detail = errors.read(4096).decode("utf-8", errors="replace")
-                if detail:
-                    raise PratError(f"cannot edit prompt: {detail}", code="invalid_arguments")
-            if code in (-signal.SIGINT, -signal.SIGTERM, -signal.SIGHUP):
-                state.received = state.received or -code
-            elif code != 0 and state.received is None:
-                raise PratError(f"editor exited with status {code}", code="invalid_arguments")
+            detail = (
+                errors.read(4096).decode("utf-8", errors="replace")
+                if state.received is None
+                else ""
+            )
+            state.received = _editor_outcome(code, detail, state.received)
         finally:
             _cleanup(process, state)
     return False
+
+
+def _editor_outcome(code: int, detail: str, received: int | None) -> int | None:
+    if received is not None:
+        return received
+    if detail:
+        raise PratError(f"cannot edit prompt: {detail}", code="invalid_arguments")
+    if code in (-signal.SIGINT, -signal.SIGTERM, -signal.SIGHUP):
+        return -code
+    if code != 0:
+        raise PratError(f"editor exited with status {code}", code="invalid_arguments")
+    return None
 
 
 def _wait_editor(

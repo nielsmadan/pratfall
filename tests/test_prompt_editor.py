@@ -625,3 +625,35 @@ assert child.stdout.readline() == b'ready\\n'
         assert "status 7" in report["error"]
     else:
         assert report["value"] == "draft"
+
+
+@pytest.mark.parametrize(
+    ("code", "detail", "received", "expected"),
+    [
+        (0, "", None, None),
+        (-signal.SIGINT, "", None, int(signal.SIGINT)),
+        (-signal.SIGTERM, "", None, int(signal.SIGTERM)),
+        (-signal.SIGHUP, "", None, int(signal.SIGHUP)),
+        (7, "boom", int(signal.SIGTERM), int(signal.SIGTERM)),
+    ],
+)
+def test_editor_outcome_returns_signal_or_none(
+    code: int, detail: str, received: int | None, expected: int | None
+) -> None:
+    assert prompt_editor._editor_outcome(code, detail, received) == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "detail", "message"),
+    [
+        (127, "vi: no such file or directory", "cannot edit prompt: vi: no such file or directory"),
+        (7, "", "editor exited with status 7"),
+        (-signal.SIGKILL, "", f"editor exited with status {-signal.SIGKILL}"),
+    ],
+)
+def test_editor_outcome_raises_on_error_or_nonzero_exit(
+    code: int, detail: str, message: str
+) -> None:
+    with pytest.raises(PratError) as caught:
+        prompt_editor._editor_outcome(code, detail, None)
+    assert (str(caught.value), caught.value.code) == (message, "invalid_arguments")

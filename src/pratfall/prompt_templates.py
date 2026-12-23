@@ -10,6 +10,7 @@ from pratfall.prompt_input import (
     MAX_PROMPT,
     PromptLimit,
     PromptSource,
+    _argument_error,
     prompt_too_large,
 )
 
@@ -93,13 +94,17 @@ def render_template(
         size += 2 + len(base)
     if size > limit.size:
         raise prompt_too_large(size, limit)
-    values[_INPUT] = base.decode("utf-8")
-    rendered = Template(prompt).substitute(values).encode("utf-8")
-    if not interpolated and base:
-        rendered += b"\n\n" + base
-    if not allow_blank and not rendered.decode("utf-8").strip():
+    if interpolated:
+        values[_INPUT] = base.decode("utf-8")
+    body = Template(prompt).substitute(values)
+    if (
+        not allow_blank
+        and _is_blank(body)
+        and (interpolated or not base or _is_blank(base.decode("utf-8")))
+    ):
         raise _argument_error("prompt is empty or whitespace-only")
-    return rendered
+    encoded = body.encode("utf-8")
+    return b"".join((encoded, b"\n\n", base)) if not interpolated and base else encoded
 
 
 def _size_change(match: Match[str], base: int, lengths: Mapping[str, int]) -> int:
@@ -197,16 +202,26 @@ def _split_named(raw: str, names: tuple[str, ...], label: str) -> tuple[str, str
     return name, value
 
 
-def _check_value(value: str, name: str, label: str) -> None:
+def _is_blank(text: str) -> bool:
+    return not text or text.isspace()
+
+
+def _validate_text(
+    value: str,
+    subject: str,
+    *,
+    blank_message: str,
+) -> None:
     try:
         value.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise _argument_error(f"{label}: parameter '{name}' is not valid UTF-8") from error
+        raise _argument_error(f"{subject} is not valid UTF-8") from error
     if "\0" in value:
-        raise _argument_error(f"{label}: parameter '{name}' must not contain NUL bytes")
-    if not value.strip():
-        raise _argument_error(f"{label}: parameter '{name}' must not be empty or whitespace-only")
+        raise _argument_error(f"{subject} must not contain NUL bytes")
+    if _is_blank(value):
+        raise _argument_error(blank_message)
 
 
-def _argument_error(message: str) -> PratError:
-    return PratError(message, code="invalid_arguments")
+def _check_value(value: str, name: str, label: str) -> None:
+    subject = f"{label}: parameter '{name}'"
+    _validate_text(value, subject, blank_message=f"{subject} must not be empty or whitespace-only")

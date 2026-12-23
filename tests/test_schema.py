@@ -253,7 +253,7 @@ def test_a_schema_snapshot_file_that_cannot_be_created_names_its_path(
 
 @pytest.mark.usefixtures("installed_agents")
 def test_schema_inheritance_listing_override_and_extract_rejection(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     global_path = config_path(cwd=Path.cwd(), env=os.environ)
     global_path.parent.mkdir(parents=True)
@@ -450,6 +450,17 @@ def test_schema_inventory(capsys: pytest.CaptureFixture[str]) -> None:
 def test_parse_json_preserves_boundary_depth_and_escaped_brackets() -> None:
     text = "[" * JSON_DEPTH + '"[\\"{"' + "]" * JSON_DEPTH
     assert encode_json(parse_json(text)) == text
+
+
+def test_parse_json_and_retain_answer_respect_larger_numeric_bytes() -> None:
+    number = 10**199
+    text = f"[{number}]"
+    parsed = parse_json(text, numeric_bytes=200)
+    assert parsed == [number]
+    answer = retain_answer(parsed, Retention(StateBudget(ConsumerLimits())), numeric_bytes=200)
+    assert answer.output == text
+    with pytest.raises(ValueError, match="200 bytes"):
+        parse_json(f"[{10**200}]", numeric_bytes=200)
 
 
 def _fake_claude(tmp_path: Path, body: str) -> Path:

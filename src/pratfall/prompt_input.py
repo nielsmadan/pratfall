@@ -74,13 +74,17 @@ def size_text(size: int) -> str:
     return f"{size} bytes" if unit is None else f"{size // unit[1]} {unit[0]}"
 
 
+def _argument_error(message: str) -> PratError:
+    return PratError(message, code="invalid_arguments")
+
+
 def prompt_too_large(size: int | None, limit: PromptLimit) -> PratError:
     amount = f"more than {limit.size}" if size is None else str(size)
     if limit.agent is None:
         text = f"{size_text(limit.size)} ({limit.origin}); raise max_prompt to send more"
     else:
         text = argument_limit_text(limit)
-    return PratError(f"prompt is {amount} bytes; the limit is {text}", code="invalid_arguments")
+    return _argument_error(f"prompt is {amount} bytes; the limit is {text}")
 
 
 class InputInterrupted(Exception):
@@ -105,13 +109,12 @@ def acquire_prompt(
         if _stdin_is_terminal(stdin):
             if allow_absent:
                 return b""
-            raise PratError(
-                "provide exactly one prompt as text, --prompt TEXT, --file PATH, or redirected standard input",
-                code="invalid_arguments",
+            raise _argument_error(
+                "provide exactly one prompt as text, --prompt TEXT, --file PATH, or redirected standard input"
             )
         source = PromptSource("stdin")
     state = InterruptionState()
-    with _input_signal_handlers(state):
+    with input_signal_handlers(state):
         if source.kind == "inline":
             value = _encode_inline(cast(str, source.value))
             _check_size(len(value), limit)
@@ -151,7 +154,7 @@ def _encode_inline(value: str) -> bytes:
     try:
         return value.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise PratError("prompt is not valid UTF-8", code="invalid_arguments") from error
+        raise _argument_error("prompt is not valid UTF-8") from error
 
 
 def prepend_contexts(
@@ -165,7 +168,7 @@ def prepend_contexts(
     if not paths:
         return prompt
     state = InterruptionState()
-    with _input_signal_handlers(state):
+    with input_signal_handlers(state):
         consumed = len(prompt)
         headers: list[bytes] = []
         for path in paths:
@@ -234,22 +237,16 @@ def _read_file(
     try:
         descriptor = os.open(path, flags)
     except OSError as error:
-        raise PratError(
-            f"{lead}cannot open {label} {path}: {plain_reason(error)}",
-            code="invalid_arguments",
-        ) from error
+        raise _argument_error(f"{lead}cannot open {label} {path}: {plain_reason(error)}") from error
     try:
         try:
             info = os.fstat(descriptor)
         except OSError as error:
-            raise PratError(
-                f"{lead}cannot inspect {label} {path}: {plain_reason(error)}",
-                code="invalid_arguments",
+            raise _argument_error(
+                f"{lead}cannot inspect {label} {path}: {plain_reason(error)}"
             ) from error
         if not stat.S_ISREG(info.st_mode):
-            raise PratError(
-                f"{lead}{label} is not a regular file: {path}", code="invalid_arguments"
-            )
+            raise _argument_error(f"{lead}{label} is not a regular file: {path}")
         sized(info.st_size)
         try:
             return _read_descriptor(
@@ -270,7 +267,7 @@ def _read_stdin(
 ) -> bytes:
     stream = cast(BinaryIO | TextIO, getattr(stdin, "buffer", stdin))
     if stream is None:
-        raise PratError(f"cannot read standard input{advice}", code="invalid_arguments")
+        raise _argument_error(f"cannot read standard input{advice}")
     try:
         descriptor = stream.fileno()
     except (AttributeError, OSError, ValueError):
@@ -289,14 +286,14 @@ def _read_stream(
     try:
         value = stream.read(limit + 1)
     except (OSError, ValueError) as error:
-        raise PratError(
-            f"cannot read standard input{advice}: {plain_reason(error)}", code="invalid_arguments"
+        raise _argument_error(
+            f"cannot read standard input{advice}: {plain_reason(error)}"
         ) from error
     _raise_if_interrupted(state)
     if isinstance(value, str):
         return _encode_inline(value)
     if not isinstance(value, bytes):
-        raise PratError("cannot read standard input as bytes", code="invalid_arguments")
+        raise _argument_error("cannot read standard input as bytes")
     return value
 
 
@@ -315,9 +312,7 @@ def _read_descriptor(
             try:
                 readable, _, _ = select.select([descriptor], [], [], 0.05)
             except (OSError, ValueError) as error:
-                raise PratError(
-                    f"cannot read {label}: {plain_reason(error)}", code="invalid_arguments"
-                ) from error
+                raise _argument_error(f"cannot read {label}: {plain_reason(error)}") from error
             if not readable:
                 continue
         try:
@@ -327,9 +322,7 @@ def _read_descriptor(
         except OSError as error:
             if error.errno == errno.EINTR:
                 continue
-            raise PratError(
-                f"cannot read {label}: {plain_reason(error)}", code="invalid_arguments"
-            ) from error
+            raise _argument_error(f"cannot read {label}: {plain_reason(error)}") from error
         if not chunk:
             break
         value.extend(chunk)
@@ -338,13 +331,13 @@ def _read_descriptor(
 
 def _validate(value: bytes, label: str, *, allow_empty: bool = False) -> bytes:
     if b"\0" in value:
-        raise PratError(f"{label} must not contain NUL bytes", code="invalid_arguments")
+        raise _argument_error(f"{label} must not contain NUL bytes")
     try:
         text = value.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise PratError(f"{label} is not valid UTF-8", code="invalid_arguments") from error
-    if not allow_empty and not text.strip():
-        raise PratError(f"{label} is empty or whitespace-only", code="invalid_arguments")
+        raise _argument_error(f"{label} is not valid UTF-8") from error
+    if not allow_empty and (not text or text.isspace()):
+        raise _argument_error(f"{label} is empty or whitespace-only")
     return value
 
 
@@ -354,7 +347,7 @@ def _raise_if_interrupted(state: InterruptionState) -> None:
 
 
 @contextmanager
-def _input_signal_handlers(state: InterruptionState) -> Iterator[None]:
+def input_signal_handlers(state: InterruptionState) -> Iterator[None]:
     try:
         with handling(handler_for(state), RUN_SIGNALS):
             yield
@@ -377,5 +370,5 @@ def read_edited_prompt(path: Path, state: InterruptionState, limit: PromptLimit)
 
 def read_bounded_file(path: Path, *, limit: int, label: str) -> bytes:
     state = InterruptionState()
-    with _input_signal_handlers(state):
+    with input_signal_handlers(state):
         return _read_file(path, state, limit=limit, label=label)

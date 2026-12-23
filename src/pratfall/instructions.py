@@ -8,7 +8,7 @@ INSTRUCTIONS_LIMIT = 1024 * 1024
 
 
 def validate_instructions(value: object, origin: OptionOrigin) -> str:
-    if not isinstance(value, str) or not value.strip() or "\0" in value:
+    if not isinstance(value, str) or not value or value.isspace() or "\0" in value:
         raise PratError(
             f"{origin.label}: expected nonempty instructions without NUL bytes", code=origin.code
         )
