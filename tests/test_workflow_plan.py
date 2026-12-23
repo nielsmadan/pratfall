@@ -31,6 +31,7 @@ from pratfall.workflow_plan import (
     instance_input,
     item_labels,
     join_outputs,
+    parse_step_result,
     ready_work,
     step_arguments,
     step_input,
@@ -156,9 +157,9 @@ def test_step_arguments_pass_only_the_step_parameters() -> None:
     arguments = step_arguments(
         step,
         "Check $report in $folder, $folder",
-        {"report": "user", "folder": "src", "level": "3"},
-        {"a": "found 2\n"},
         ("--cwd", "repo", "--timeout", "60"),
+        values={"report": "user", "folder": "src", "level": "3"},
+        outputs={"a": "found 2\n"},
     )
     assert arguments == (
         "p-c",
@@ -183,7 +184,7 @@ def test_step_parameters_are_the_user_values_of_unbound_names() -> None:
 
 
 def test_early_result_has_the_workflow_shape_without_steps() -> None:
-    assert early_result("tidy", "error", "invalid_arguments", 2, "bad flag") == {
+    assert early_result("tidy", "error", "invalid_arguments", "bad flag", 2) == {
         "schema_version": 1,
         "workflow": "tidy",
         "status": "error",
@@ -195,7 +196,7 @@ def test_early_result_has_the_workflow_shape_without_steps() -> None:
         "error": {"code": "invalid_arguments", "message": "bad flag"},
         "steps": [],
     }
-    assert list(early_result("tidy", "error", "invalid_arguments", 2, "bad flag")) == [
+    assert list(early_result("tidy", "error", "invalid_arguments", "bad flag", 2)) == [
         "schema_version",
         "workflow",
         "status",
@@ -210,7 +211,7 @@ def test_early_result_has_the_workflow_shape_without_steps() -> None:
 
 
 def test_step_arguments_without_prompt_carry_no_parameters() -> None:
-    assert step_arguments(node("a"), None, {"folder": "src"}, {}, ()) == (
+    assert step_arguments(node("a"), None, (), values={"folder": "src"}, outputs={}) == (
         "p-a",
         "--json",
         "--no-notify",
@@ -228,11 +229,11 @@ def ready(
 ) -> tuple[tuple[str, int | None], ...]:
     pairs = ready_work(
         workflow,
-        items or {},
-        frozenset(succeeded),
-        frozenset(started),
-        launched or {},
-        running or {},
+        items=items or {},
+        succeeded=frozenset(succeeded),
+        started=frozenset(started),
+        launched=launched or {},
+        running=running or {},
     )
     return tuple((step.name, index) for step, index in pairs)
 
@@ -290,7 +291,14 @@ def outcome(step: str, result: Mapping[str, object] | StepResult) -> StepOutcome
 
 def test_success_with_one_final_step() -> None:
     outcomes = (outcome("a", child("A\n")), outcome("b", child("B\n")), outcome("c", child("C\n")))
-    result = workflow_result("tidy", CHAIN, outcomes, 1234, None, {})
+    built = workflow_result("tidy", CHAIN, outcomes, 1234, None, {})
+    result = built.payload
+    assert (built.status, built.exit_code, built.duration_ms, built.summary) == (
+        "success",
+        0,
+        1234,
+        None,
+    )
     assert list(result) == [
         "schema_version",
         "workflow",
@@ -317,12 +325,14 @@ def test_success_with_one_final_step() -> None:
 
 def test_success_with_two_final_steps_joins_in_declared_order() -> None:
     outcomes = (outcome("a", child("A")), outcome("c", child("C\n")), outcome("b", child("B\n")))
-    result = workflow_result("split", SPLIT, outcomes, 5, None, {})
+    result = workflow_result("split", SPLIT, outcomes, 5, None, {}).payload
     assert result["output"] == "## b\n\nB\n\n## c\n\nC"
 
 
 def test_blank_final_output_is_empty_text() -> None:
-    result = workflow_result("chain", CHAIN, tuple(outcome(n, child()) for n in "abc"), 5, None, {})
+    result = workflow_result(
+        "chain", CHAIN, tuple(outcome(n, child()) for n in "abc"), 5, None, {}
+    ).payload
     assert result["output"] == ""
 
 
@@ -334,7 +344,7 @@ def test_first_failure_by_completion_order_decides_the_result() -> None:
         status="error", exit_code=1, error={"code": "native_exit", "message": "Codex exited."}
     )
     outcomes = (outcome("a", child("A")), outcome("c", timeout), outcome("b", broken))
-    result = workflow_result("fan", FAN, outcomes, 9, None, {})
+    result = workflow_result("fan", FAN, outcomes, 9, None, {}).payload
     assert (result["status"], result["exit_code"], result["output"]) == ("timeout", 124, "")
     assert result["error"] == {"code": "timeout", "message": "step 'c': Timed out."}
     assert result["steps"] == [
@@ -347,7 +357,7 @@ def test_first_failure_by_completion_order_decides_the_result() -> None:
 
 def test_synthesized_failure_is_reported_like_a_child_failure() -> None:
     failure = synthesized_result("error", "internal_error", "Step result is not valid JSON.")
-    result = workflow_result("chain", CHAIN, (outcome("a", failure),), 3, None, {})
+    result = workflow_result("chain", CHAIN, (outcome("a", failure),), 3, None, {}).payload
     assert (result["status"], result["exit_code"]) == ("error", 1)
     assert result["error"] == {
         "code": "internal_error",
@@ -365,7 +375,7 @@ def test_synthesized_failure_is_reported_like_a_child_failure() -> None:
 def test_failure_without_error_report_is_an_internal_error() -> None:
     result = workflow_result(
         "chain", CHAIN, (outcome("a", child(status="error", exit_code=1)),), 3, None, {}
-    )
+    ).payload
     assert result["error"] == {
         "code": "internal_error",
         "message": "step 'a': failed without an error report",
@@ -374,14 +384,14 @@ def test_failure_without_error_report_is_an_internal_error() -> None:
 
 def test_interruption_overrides_a_failure() -> None:
     broken = child(status="error", exit_code=1, error={"code": "native_exit", "message": "x"})
-    result = workflow_result("chain", CHAIN, (outcome("a", broken),), 7, 2, {})
+    result = workflow_result("chain", CHAIN, (outcome("a", broken),), 7, 2, {}).payload
     assert (result["status"], result["exit_code"], result["output"]) == ("interrupted", 130, "")
     assert result["error"] == {"code": "interrupted", "message": "interrupted by SIGINT (signal 2)"}
 
 
 def test_interruption_overrides_a_success() -> None:
     outcomes = tuple(outcome(n, child(n.upper())) for n in "abc")
-    result = workflow_result("chain", CHAIN, outcomes, 7, 15, {})
+    result = workflow_result("chain", CHAIN, outcomes, 7, 15, {}).payload
     assert (result["status"], result["exit_code"], result["output"]) == ("interrupted", 143, "")
     assert result["error"] == {
         "code": "interrupted",
@@ -412,7 +422,7 @@ def test_usage_and_cost_sum_reported_values() -> None:
     )
     third = child(usage=None, cost_usd=0.5)
     outcomes = (outcome("a", first), outcome("b", second), outcome("c", third))
-    result = workflow_result("chain", CHAIN, outcomes, 1, None, {})
+    result = workflow_result("chain", CHAIN, outcomes, 1, None, {}).payload
     assert result["usage"] == {
         "input_tokens": 15,
         "cached_input_tokens": 2,
@@ -432,7 +442,7 @@ def test_workflow_cost_aggregation_stays_json_serializable(
         outcome("b", child("B", cost_usd=costs[1])),
         outcome("c", child("C")),
     )
-    result = workflow_result("chain", CHAIN, outcomes, 1, None, {})
+    result = workflow_result("chain", CHAIN, outcomes, 1, None, {}).payload
     assert (result["status"], result["output"], result["cost_usd"]) == ("success", "C", expected)
     assert result["steps"] == [{"step": entry.step, **entry.result.payload} for entry in outcomes]
     assert json.loads(json.dumps(result, allow_nan=False)) == result
@@ -442,12 +452,14 @@ def test_cost_sums_in_declared_order_whatever_the_completion_order() -> None:
     costs = {"a": 0.1, "b": 0.2, "c": 0.3}
     forward = tuple(outcome(name, child(cost_usd=costs[name])) for name in ("a", "b", "c"))
     backward = tuple(reversed(forward))
-    assert workflow_result("chain", CHAIN, forward, 1, None, {})["cost_usd"] == 0.6
-    assert workflow_result("chain", CHAIN, backward, 1, None, {})["cost_usd"] == 0.6
+    assert workflow_result("chain", CHAIN, forward, 1, None, {}).payload["cost_usd"] == 0.6
+    assert workflow_result("chain", CHAIN, backward, 1, None, {}).payload["cost_usd"] == 0.6
 
 
 def test_usage_and_cost_are_null_when_no_step_reports_them() -> None:
-    result = workflow_result("chain", CHAIN, tuple(outcome(n, child()) for n in "abc"), 1, None, {})
+    result = workflow_result(
+        "chain", CHAIN, tuple(outcome(n, child()) for n in "abc"), 1, None, {}
+    ).payload
     assert result["usage"] is None
     assert result["cost_usd"] is None
 
@@ -622,7 +634,12 @@ def test_instance_without_as_gets_the_item_as_its_whole_input() -> None:
 def test_instance_arguments_bind_the_item_to_the_as_parameter() -> None:
     step = fan("fix", "list", as_parameter="file")
     arguments = instance_arguments(
-        step, "Fix $file in $folder", "a.py", {"folder": "src"}, {"list": "a.py\n"}, ("--x",)
+        step,
+        "Fix $file in $folder",
+        "a.py",
+        ("--x",),
+        values={"folder": "src"},
+        outputs={"list": "a.py\n"},
     )
     assert arguments == (
         "p-fix",
@@ -638,7 +655,12 @@ def test_instance_arguments_bind_the_item_to_the_as_parameter() -> None:
 
 def test_instance_arguments_without_as_carry_only_the_user_parameters() -> None:
     arguments = instance_arguments(
-        fan("fix", "list"), "Fix in $folder", "a.py", {"folder": "src"}, {"list": "a.py"}, ()
+        fan("fix", "list"),
+        "Fix in $folder",
+        "a.py",
+        (),
+        values={"folder": "src"},
+        outputs={"list": "a.py"},
     )
     assert arguments == ("p-fix", "--json", "--no-notify", "--param", "folder=src")
 
@@ -740,7 +762,7 @@ def test_each_step_whose_items_failed_is_not_ready_again() -> None:
 def test_empty_item_list_launches_nothing_and_succeeds_with_empty_output() -> None:
     workflow = graph(node("list"), fan("fix", "list"), node("merge", "fix"))
     assert ready(workflow, LISTED, LISTED, items={"fix": ()}) == ()
-    result = each_result(workflow.steps[1], (), (), True, 0)
+    result = each_result(workflow.steps[1], EachItems((), 0), ())
     assert (result.status, result.exit_code, result.output, result.error) == (
         "success",
         0,
@@ -755,7 +777,7 @@ def instance(
     index: int, result: Mapping[str, object] | StepResult, step: str = "fix"
 ) -> StepOutcome:
     built = result if isinstance(result, StepResult) else step_result(result)
-    return StepOutcome(step=step, result=built, item=index)
+    return StepOutcome(step=step, result=built, index=index)
 
 
 def tokens(count: int) -> dict[str, int | None]:
@@ -779,7 +801,7 @@ def test_each_result_joins_outputs_in_item_order_with_labelled_headings() -> Non
         instance(0, timed("X\n", 10, usage=tokens(1), cost_usd=0.5)),
         instance(1, timed(" \n", 5)),
     )
-    result = each_result(fan("fix", "list"), items, instances, True, 0)
+    result = each_result(fan("fix", "list"), EachItems(items, 0), instances)
     assert result.payload == {
         "status": "success",
         "exit_code": 0,
@@ -816,7 +838,7 @@ def test_each_cost_aggregation_stays_json_serializable(
     instances = tuple(
         instance(index, child("answer", cost_usd=cost)) for index, cost in enumerate(costs)
     )
-    result = each_result(fan("fix", "list"), ("a", "b"), instances, True, 0)
+    result = each_result(fan("fix", "list"), EachItems(("a", "b"), 0), instances)
     assert (result.status, result.output, result.cost_usd) == (
         "success",
         "## fix[a]\n\nanswer\n\n## fix[b]\n\nanswer",
@@ -830,7 +852,7 @@ def test_each_cost_aggregation_stays_json_serializable(
 
 
 def test_each_result_with_one_item_is_its_bare_output() -> None:
-    result = each_result(fan("fix", "list"), ("x.py",), (instance(0, child("X\n")),), True, 0)
+    result = each_result(fan("fix", "list"), EachItems(("x.py",), 0), (instance(0, child("X\n")),))
     assert result.output == "X"
 
 
@@ -842,7 +864,7 @@ def test_each_result_reports_the_first_failed_instance() -> None:
         status="error", exit_code=1, error={"code": "native_exit", "message": "Codex exited."}
     )
     instances = (instance(0, child("A")), instance(3, broken), instance(1, timeout))
-    result = each_result(fan("fix", "list"), ("a", "b", "c", "d"), instances, False, 0)
+    result = each_result(fan("fix", "list"), EachItems(("a", "b", "c", "d"), 0), instances)
     assert (result.status, result.exit_code, result.output) == ("error", 1, "")
     assert result.error == ResultError("native_exit", "item 'd': Codex exited.")
     assert result.payload["error"] == {"code": "native_exit", "message": "item 'd': Codex exited."}
@@ -856,7 +878,7 @@ def test_each_result_reports_the_first_failed_instance() -> None:
 
 def test_each_result_of_a_partial_step_is_skipped() -> None:
     instances = (instance(0, child("A", usage=tokens(2), cost_usd=0.5)),)
-    result = each_result(fan("fix", "list"), ("a", "b"), instances, False, 0)
+    result = each_result(fan("fix", "list"), EachItems(("a", "b"), 0), instances)
     assert result.payload == {
         "status": "skipped",
         "exit_code": 0,
@@ -877,7 +899,7 @@ def test_each_result_over_the_joined_output_cap_fails_the_step() -> None:
     block = "x" * STDOUT_BYTES
     items = tuple("abcdefgh")
     instances = tuple(instance(index, child(block)) for index in range(len(items)))
-    result = each_result(fan("fix", "list"), items, instances, True, 0)
+    result = each_result(fan("fix", "list"), EachItems(items, 0), instances)
     assert (result.status, result.exit_code, result.output) == ("error", 1, "")
     assert result.error == ResultError(
         "stdout_limit_exceeded", f"joined output exceeds the {WORKFLOW_RESULT_BYTES} byte limit"
@@ -886,14 +908,14 @@ def test_each_result_over_the_joined_output_cap_fails_the_step() -> None:
 
 def test_each_result_at_exactly_the_joined_output_cap_succeeds() -> None:
     block = "x" * WORKFLOW_RESULT_BYTES
-    result = each_result(fan("fix", "list"), ("a",), (instance(0, child(block)),), True, 0)
+    result = each_result(fan("fix", "list"), EachItems(("a",), 0), (instance(0, child(block)),))
     assert (result.status, result.exit_code, result.error) == ("success", 0, None)
     assert result.output == block
 
 
 def test_each_result_one_byte_over_the_joined_output_cap_fails() -> None:
     block = "x" * (WORKFLOW_RESULT_BYTES + 1)
-    result = each_result(fan("fix", "list"), ("a",), (instance(0, child(block)),), True, 0)
+    result = each_result(fan("fix", "list"), EachItems(("a",), 0), (instance(0, child(block)),))
     assert (result.status, result.exit_code, result.output) == ("error", 1, "")
     assert result.error == ResultError(
         "stdout_limit_exceeded", f"joined output exceeds the {WORKFLOW_RESULT_BYTES} byte limit"
@@ -911,7 +933,7 @@ def test_workflow_result_sums_instances_without_double_counting() -> None:
         instance(0, child("A\n", usage=tokens(100), cost_usd=0.25)),
         outcome("merge", child("M\n", usage=tokens(1000), cost_usd=0.25)),
     )
-    result = workflow_result("fixes", FIXES, outcomes, 9, None, FIX_ITEMS)
+    result = workflow_result("fixes", FIXES, outcomes, 9, None, FIX_ITEMS).payload
     assert (result["status"], result["exit_code"], result["output"]) == ("success", 0, "M")
     assert result["usage"] == {**tokens(1111), "output_tokens": 4}
     assert result["cost_usd"] == 1.0
@@ -937,7 +959,7 @@ def test_workflow_result_sums_instances_without_double_counting() -> None:
 def test_final_each_step_contributes_its_joined_output() -> None:
     workflow = graph(node("list"), fan("fix", "list"))
     outcomes = (outcome("list", child("a\nb")), instance(0, child("A")), instance(1, child("B")))
-    result = workflow_result("fixes", workflow, outcomes, 1, None, FIX_ITEMS)
+    result = workflow_result("fixes", workflow, outcomes, 1, None, FIX_ITEMS).payload
     assert result["output"] == "## fix[a]\n\nA\n\n## fix[b]\n\nB"
 
 
@@ -946,7 +968,7 @@ def test_workflow_result_reports_a_failed_instance_and_skips_the_rest() -> None:
         status="error", exit_code=3, error={"code": "native_exit", "message": "Codex exited."}
     )
     outcomes = (outcome("list", child("a\nb")), instance(0, broken))
-    result = workflow_result("fixes", FIXES, outcomes, 1, None, FIX_ITEMS)
+    result = workflow_result("fixes", FIXES, outcomes, 1, None, FIX_ITEMS).payload
     assert (result["status"], result["exit_code"], result["output"]) == ("error", 3, "")
     assert result["error"] == {
         "code": "native_exit",
@@ -967,7 +989,7 @@ def test_pre_launch_items_error_has_no_item_entries() -> None:
         "error", "invalid_arguments", "output of step 'list' is not a JSON array"
     )
     outcomes = (outcome("list", child("x")), outcome("fix", failure))
-    result = workflow_result("fixes", FIXES, outcomes, 1, None, {})
+    result = workflow_result("fixes", FIXES, outcomes, 1, None, {}).payload
     assert (result["status"], result["exit_code"]) == ("error", 2)
     assert result["error"] == {
         "code": "invalid_arguments",
@@ -996,7 +1018,7 @@ def test_each_step_cut_short_by_another_failure_is_partial() -> None:
     workflow = graph(node("list"), fan("fix", "list"), node("check", "list"))
     broken = child(status="error", exit_code=1, error={"code": "native_exit", "message": "x"})
     outcomes = (outcome("list", child("a\nb")), instance(0, child("A")), outcome("check", broken))
-    result = workflow_result("fixes", workflow, outcomes, 1, None, FIX_ITEMS)
+    result = workflow_result("fixes", workflow, outcomes, 1, None, FIX_ITEMS).payload
     assert result["error"] == {"code": "native_exit", "message": "step 'check': x"}
     steps = result["steps"]
     assert isinstance(steps, list)
@@ -1027,7 +1049,7 @@ def test_first_failure_orders_instances_and_steps_by_completion() -> None:
         outcome("check", broken),
         instance(0, child("A")),
     )
-    result = workflow_result("fixes", workflow, outcomes, 1, None, FIX_ITEMS)
+    result = workflow_result("fixes", workflow, outcomes, 1, None, FIX_ITEMS).payload
     assert (result["status"], result["exit_code"]) == ("timeout", 124)
     assert result["error"] == {"code": "timeout", "message": "step 'fix': item 'b': t"}
 
@@ -1042,7 +1064,7 @@ def test_interrupted_fan_out_reports_the_signal_and_skips_queued_items() -> None
         instance(1, interrupted),
     )
     items = {"fix": EachItems(("a", "b", "c"), 0)}
-    result = workflow_result("fixes", FIXES, outcomes, 1, 2, items)
+    result = workflow_result("fixes", FIXES, outcomes, 1, 2, items).payload
     assert (result["status"], result["exit_code"], result["output"]) == ("interrupted", 130, "")
     assert result["error"] == {"code": "interrupted", "message": "interrupted by SIGINT (signal 2)"}
     steps = result["steps"]
@@ -1067,8 +1089,12 @@ def test_output_cap_failure_counts_from_the_last_instance_completion() -> None:
     instances = tuple(instance(index, block) for index in range(len(items)))
     before = (outcome("list", child("a")), *instances, outcome("check", broken))
     after = (outcome("list", child("a")), *instances[:-1], outcome("check", broken), instances[-1])
-    first = workflow_result("fixes", workflow, before, 1, None, {"fix": EachItems(items, 0)})
-    second = workflow_result("fixes", workflow, after, 1, None, {"fix": EachItems(items, 0)})
+    first = workflow_result(
+        "fixes", workflow, before, 1, None, {"fix": EachItems(items, 0)}
+    ).payload
+    second = workflow_result(
+        "fixes", workflow, after, 1, None, {"fix": EachItems(items, 0)}
+    ).payload
     assert first["error"] == {
         "code": "stdout_limit_exceeded",
         "message": f"step 'fix': joined output exceeds the {WORKFLOW_RESULT_BYTES} byte limit",
@@ -1082,7 +1108,7 @@ CAPPED = tuple(instance(index, child("x" * STDOUT_BYTES)) for index in range(8))
 
 def test_workflow_result_reports_the_output_cap_as_the_each_step_failure() -> None:
     outcomes = (outcome("list", child("a")), *CAPPED)
-    result = workflow_result("fixes", FIXES, outcomes, 1, None, CAPPED_ITEMS)
+    result = workflow_result("fixes", FIXES, outcomes, 1, None, CAPPED_ITEMS).payload
     message = f"joined output exceeds the {WORKFLOW_RESULT_BYTES} byte limit"
     assert (result["status"], result["exit_code"]) == ("error", 1)
     assert result["error"] == {"code": "stdout_limit_exceeded", "message": f"step 'fix': {message}"}
@@ -1105,7 +1131,7 @@ def test_workflow_result_fails_when_the_joined_final_output_exceeds_the_cap(
 ) -> None:
     monkeypatch.setattr(plan_module, "WORKFLOW_RESULT_BYTES", 20)
     outcomes = (outcome("a", child("A" * 10)), outcome("b", child("B" * 10)))
-    result = workflow_result("pair", graph(node("a"), node("b")), outcomes, 1, None, {})
+    result = workflow_result("pair", graph(node("a"), node("b")), outcomes, 1, None, {}).payload
     assert (result["status"], result["exit_code"], result["output"]) == ("error", 1, "")
     assert result["error"] == {
         "code": "stdout_limit_exceeded",
@@ -1122,13 +1148,13 @@ def test_workflow_result_at_the_joined_final_output_cap_succeeds(
     joined = "## a\n\nAA\n\n## b\n\nBB"
     monkeypatch.setattr(plan_module, "WORKFLOW_RESULT_BYTES", len(joined))
     outcomes = (outcome("a", child("AA")), outcome("b", child("BB")))
-    result = workflow_result("pair", graph(node("a"), node("b")), outcomes, 1, None, {})
+    result = workflow_result("pair", graph(node("a"), node("b")), outcomes, 1, None, {}).payload
     assert (result["status"], result["output"], result["error"]) == ("success", joined, None)
 
 
 def test_workflow_result_reports_a_never_started_each_step_with_an_empty_item_list() -> None:
     broken = child(status="error", exit_code=1, error={"code": "native_exit", "message": "x"})
-    result = workflow_result("fixes", FIXES, (outcome("list", broken),), 1, None, {})
+    result = workflow_result("fixes", FIXES, (outcome("list", broken),), 1, None, {}).payload
     assert result["steps"] == [
         {"step": "list", **broken},
         {"step": "fix", "status": "skipped", "items": []},
@@ -1170,15 +1196,56 @@ def test_truncate_applies_to_json_items_after_dropping_null_and_blank() -> None:
 
 def test_each_result_reports_the_dropped_count_after_the_items() -> None:
     instances = (instance(0, child("A")), instance(1, child("B")))
-    result = each_result(fan("fix", "list"), ("a", "b"), instances, True, 3)
+    result = each_result(fan("fix", "list"), EachItems(("a", "b"), 3), instances)
     assert list(result.payload)[-2:] == ["items", "dropped"]
     assert result.payload["dropped"] == 3
-    assert each_result(fan("fix", "list"), ("a", "b"), instances, True, 0).payload["dropped"] == 0
+    assert (
+        each_result(fan("fix", "list"), EachItems(("a", "b"), 0), instances).payload["dropped"] == 0
+    )
 
 
 def test_workflow_result_carries_the_dropped_count_into_the_step_entry() -> None:
     outcomes = (outcome("list", child("a\nb\nc")), instance(0, child("A")), instance(1, child("B")))
     items = {"fix": EachItems(("a", "b"), 1)}
-    steps = workflow_result("fixes", FIXES, outcomes, 1, None, items)["steps"]
+    steps = workflow_result("fixes", FIXES, outcomes, 1, None, items).payload["steps"]
     assert isinstance(steps, list)
     assert steps[1]["dropped"] == 1
+
+
+def test_json_items_turns_recursion_error_from_structured_output_into_invalid_arguments() -> None:
+    nested: list[object] = []
+    nested.append(nested)
+    result = source("[]", nested)
+    step = fan("fix", "list", split="json")
+    assert items_error(step, result) == (
+        "invalid_arguments",
+        "output of step 'list' is not valid JSON",
+    )
+
+
+def test_parse_step_result_rejects_overflowing_floats() -> None:
+    raw = (
+        b'{"status":"success","exit_code":0,"output":"ok",'
+        b'"usage":null,"cost_usd":1e400,"error":null}'
+    )
+    with pytest.raises(ValueError, match="nonfinite number 1e400"):
+        parse_step_result(raw)
+
+
+def test_json_items_only_serializes_kept_items_when_truncating() -> None:
+    nested: list[object] = []
+    nested.append(nested)
+    result = source("[]", ["a", None, "", "b", nested])
+    step = replace(fan("fix", "list", split="json"), max_items=2, overflow="truncate")
+    assert each_items(step, result) == EachItems(("a", "b"), 1)
+
+
+def test_workflow_result_separates_summary_from_public_payload() -> None:
+    broken = child(
+        status="error",
+        exit_code=1,
+        error={"code": "native_exit", "message": "full message", "summary": "short summary"},
+    )
+    built = workflow_result("chain", CHAIN, (outcome("a", broken),), 3, None, {})
+    assert built.summary == "step 'a': short summary"
+    assert built.payload["error"] == {"code": "native_exit", "message": "step 'a': full message"}

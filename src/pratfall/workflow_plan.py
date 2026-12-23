@@ -5,7 +5,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from typing import Any, NamedTuple, assert_never
 
 from pratfall.codes import (
@@ -30,42 +30,87 @@ _LABEL_CHARACTERS = 80
 _INDEX_LABEL = re.compile(r"#[0-9]+")
 
 
+_CORE_RESULT_KEYS = frozenset(
+    {
+        "status",
+        "exit_code",
+        "output",
+        "duration_ms",
+        "usage",
+        "cost_usd",
+        "error",
+        "structured_output",
+    }
+)
+
+
 @dataclass(frozen=True)
 class StepResult:
     status: str
     exit_code: int
     output: str
-    duration_ms: int
+    duration_ms: int | None
     usage: Mapping[str, int | None] | None
     cost_usd: int | float | None
     error: ResultError | None
-    structured_output_present: bool
-    structured_output: JsonValue
-    payload: Mapping[str, object]
+    structured_output_present: bool = False
+    structured_output: JsonValue = None
+    extra: Mapping[str, object] = field(default_factory=dict)
+
+    @property
+    def payload(self) -> dict[str, object]:
+        return _step_payload(self)
 
 
 @dataclass(frozen=True)
 class StepOutcome:
     step: str
     result: StepResult
-    item: int | None = None
+    index: int | None = None
 
 
-def public_payload(payload: Mapping[str, Any]) -> Mapping[str, Any]:
-    error = payload["error"]
-    if error is None or "summary" not in error:
-        return payload
-    return {**payload, "error": {key: value for key, value in error.items() if key != "summary"}}
+@dataclass(frozen=True)
+class WorkflowResult:
+    payload: dict[str, object]
+    summary: str | None
+    status: str
+    exit_code: int
+    duration_ms: int
+
+
+_TRAILING_RESULT_KEYS = frozenset({"items", "dropped"})
+
+
+def _step_payload(result: StepResult) -> dict[str, object]:
+    error = result.error
+    payload: dict[str, object] = {
+        key: value for key, value in result.extra.items() if key not in _TRAILING_RESULT_KEYS
+    }
+    payload["status"] = result.status
+    payload["exit_code"] = result.exit_code
+    payload["output"] = result.output
+    if result.duration_ms is not None:
+        payload["duration_ms"] = result.duration_ms
+    payload["usage"] = result.usage
+    payload["cost_usd"] = result.cost_usd
+    payload["error"] = None if error is None else {"code": error.code, "message": error.message}
+    if result.structured_output_present:
+        payload["structured_output"] = result.structured_output
+    for key in ("items", "dropped"):
+        if key in result.extra:
+            payload[key] = result.extra[key]
+    return payload
 
 
 def step_result(payload: Mapping[str, Any]) -> StepResult:
     error = payload["error"]
     duration_ms = payload.get("duration_ms")
+    extra = {key: value for key, value in payload.items() if key not in _CORE_RESULT_KEYS}
     return StepResult(
         status=payload["status"],
         exit_code=payload["exit_code"],
         output=payload["output"],
-        duration_ms=duration_ms if type(duration_ms) is int else 0,
+        duration_ms=duration_ms if type(duration_ms) is int else None,
         usage=payload["usage"],
         cost_usd=payload["cost_usd"],
         error=None
@@ -73,8 +118,22 @@ def step_result(payload: Mapping[str, Any]) -> StepResult:
         else ResultError(error["code"], error["message"], error.get("summary")),
         structured_output_present=payload.get("structured_output") is not None,
         structured_output=payload.get("structured_output"),
-        payload=public_payload(payload),
+        extra=extra,
     )
+
+
+def parse_step_result(raw: bytes | bytearray) -> StepResult:
+    try:
+        value = _loads_strict(raw.decode("utf-8"))
+    except RecursionError as error:
+        raise ValueError("result nesting is too deep") from error
+    if not isinstance(value, dict):
+        problem: str | None = "result is not a JSON object"
+    else:
+        problem = _shape_problem(value)
+        if problem is None:
+            return step_result(value)
+    raise ValueError(problem)
 
 
 def workflow_prompts(config: Config, workflow: Workflow) -> dict[str, str | None]:
@@ -104,12 +163,12 @@ def step_parameters(
     return {name: values[name] for name in _user_parameters(step, prompt)}
 
 
-def trimmed_output(output: str) -> str:
+def _trimmed_output(output: str) -> str:
     return output.removesuffix("\n")
 
 
 def join_outputs(blocks: tuple[tuple[str, str], ...]) -> str | None:
-    present = tuple((step, trimmed_output(output)) for step, output in blocks if output.strip())
+    present = tuple((step, _trimmed_output(output)) for step, output in blocks if output.strip())
     if not present:
         return None
     if len(present) == 1:
@@ -152,9 +211,10 @@ def _upstream_input(
 def step_arguments(
     step: WorkflowStep,
     prompt: str | None,
+    passthrough: tuple[str, ...],
+    *,
     values: Mapping[str, str],
     outputs: Mapping[str, str],
-    passthrough: tuple[str, ...],
 ) -> tuple[str, ...]:
     parameters = tuple(
         argument
@@ -168,13 +228,16 @@ def instance_arguments(
     step: WorkflowStep,
     prompt: str | None,
     item: str,
+    passthrough: tuple[str, ...],
+    *,
     values: Mapping[str, str],
     outputs: Mapping[str, str],
-    passthrough: tuple[str, ...],
 ) -> tuple[str, ...]:
     if step.as_parameter is None:
-        return step_arguments(step, prompt, values, outputs, passthrough)
-    return step_arguments(step, prompt, {**values, step.as_parameter: item}, outputs, passthrough)
+        return step_arguments(step, prompt, passthrough, values=values, outputs=outputs)
+    return step_arguments(
+        step, prompt, passthrough, values={**values, step.as_parameter: item}, outputs=outputs
+    )
 
 
 class InputLimit(NamedTuple):
@@ -205,7 +268,7 @@ def input_problem(
     if empty is not None:
         return f"binds parameter '{empty}' to the empty output of step '{step.bind[empty]}'"
     parameter = () if item is None or step.as_parameter is None else (item,)
-    bound = tuple(trimmed_output(outputs[source]) for source in step.bind.values())
+    bound = tuple(_trimmed_output(outputs[source]) for source in step.bind.values())
     values = (text or "", *parameter, *bound)
     if limit is None:
         return None
@@ -223,22 +286,25 @@ class EachItems(NamedTuple):
     dropped: int
 
 
-def each_items(step: WorkflowStep, source: StepResult) -> EachItems:
+def each_items(step: WorkflowStep, upstream: StepResult) -> EachItems:
     match step.split:
         case "lines":
-            items = _line_items(source.output)
+            items = _line_items(upstream.output)
+            kept = items[: step.max_items]
+            dropped = max(0, len(items) - step.max_items)
         case "json":
-            items = _json_items(step.each, source)
+            kept, dropped = _json_items(step.each, upstream, step.max_items)
         case _:
             assert_never(step.split)
-    if len(items) <= step.max_items:
-        return EachItems(items, 0)
+    if not dropped:
+        return EachItems(kept, 0)
     match step.overflow:
         case "truncate":
-            return EachItems(items[: step.max_items], len(items) - step.max_items)
+            return EachItems(kept, dropped)
         case "error":
+            total = len(kept) + dropped
             message = (
-                f"output of step '{step.each}' has {len(items)} items, "
+                f"output of step '{step.each}' has {total} items, "
                 f"more than the {step.max_items} item limit"
             )
             raise PratError(message, code=INVALID_ARGUMENTS)
@@ -256,14 +322,14 @@ def item_labels(items: tuple[str, ...]) -> tuple[str, ...]:
 
 def each_result(
     step: WorkflowStep,
-    items: tuple[str, ...],
+    listed: EachItems,
     instances: tuple[StepOutcome, ...],
-    complete: bool,
-    dropped: int,
 ) -> StepResult:
+    items = listed.items
+    complete = len(instances) == len(items)
     labels = item_labels(items)
     indexed = tuple(
-        (outcome.item, outcome.result) for outcome in instances if outcome.item is not None
+        (outcome.index, outcome.result) for outcome in instances if outcome.index is not None
     )
     finished = dict(sorted(indexed, key=lambda pair: pair[0]))
     failure = next(((index, result) for index, result in indexed if not _succeeded(result)), None)
@@ -272,13 +338,10 @@ def each_result(
         status="success",
         exit_code=0,
         output="",
-        duration_ms=sum(result.duration_ms for result in reports),
+        duration_ms=sum(result.duration_ms or 0 for result in reports),
         usage=_summed_usage(reports),
         cost_usd=_sum_present(result.cost_usd for result in reports),
         error=None,
-        structured_output_present=False,
-        structured_output=None,
-        payload={},
     )
     if failure is not None:
         index, failed = failure
@@ -294,11 +357,12 @@ def each_result(
     entries = [
         _item_entry(item, labels[index], finished.get(index)) for index, item in enumerate(items)
     ]
-    return _with_items(summary, entries, dropped)
+    return _with_items(summary, entries, listed.dropped)
 
 
 def ready_work(
     workflow: Workflow,
+    *,
     items: Mapping[str, tuple[str, ...]],
     succeeded: AbstractSet[str],
     started: AbstractSet[str],
@@ -328,8 +392,8 @@ def workflow_result(
     duration_ms: int,
     interrupted_by: int | None,
     items: Mapping[str, EachItems],
-) -> dict[str, object]:
-    direct = {outcome.step: outcome.result for outcome in outcomes if outcome.item is None}
+) -> WorkflowResult:
+    direct = {outcome.step: outcome.result for outcome in outcomes if outcome.index is None}
     results = {
         step.name: result
         for step in workflow.steps
@@ -337,8 +401,8 @@ def workflow_result(
     }
     declared = _reported(workflow, outcomes)
     failure = _first_failure(workflow, outcomes, results)
-    status, exit_code, output, error = _summary(workflow, results, failure, interrupted_by)
-    return {
+    status, exit_code, output, error, summary = _summary(workflow, results, failure, interrupted_by)
+    payload: dict[str, object] = {
         "schema_version": 1,
         "workflow": name,
         "status": status,
@@ -355,12 +419,25 @@ def workflow_result(
             for step in workflow.steps
         ],
     }
+    return WorkflowResult(
+        payload=payload,
+        summary=summary,
+        status=status,
+        exit_code=exit_code,
+        duration_ms=duration_ms,
+    )
 
 
 def synthesized_result(
     status: str, code: Code, message: str, exit_code: int | None = None
 ) -> StepResult:
     return step_result(_synthesized_payload(status, code, message, exit_code))
+
+
+def interrupted_result(signum: int) -> StepResult:
+    return synthesized_result(
+        "interrupted", INTERRUPTED, interrupted_message(signum), SIGNAL_EXIT_BASE + signum
+    )
 
 
 def _synthesized_payload(
@@ -379,33 +456,54 @@ def _synthesized_payload(
 
 
 def early_result(
-    name: str, status: str, code: Code, exit_code: int, message: str
+    name: str, status: str, code: Code, message: str, exit_code: int | None = None
 ) -> dict[str, object]:
     failure = _synthesized_payload(status, code, message, exit_code)
     return {"schema_version": 1, "workflow": name} | failure | {"steps": []}
 
 
 def _line_items(output: str) -> tuple[str, ...]:
-    lines = (line.strip() for line in trimmed_output(output).split("\n"))
+    lines = (line.strip() for line in _trimmed_output(output).split("\n"))
     return tuple(line for line in lines if line)
 
 
-def _json_items(source: str | None, result: StepResult) -> tuple[str, ...]:
+def _json_items(
+    source: str | None, result: StepResult, max_items: int
+) -> tuple[tuple[str, ...], int]:
     structured = result.structured_output
     value = structured if isinstance(structured, list) else _parsed(source, result.output)
     if not isinstance(value, list):
         raise PratError(f"output of step '{source}' is not a JSON array", code=INVALID_ARGUMENTS)
-    try:
-        texts = tuple(_encodable(_item_text(element)) for element in value)
-    except ValueError:
-        raise PratError(_invalid_json(source), code=INVALID_ARGUMENTS) from None
-    return tuple(text for text in texts if text is not None)
+    kept: list[str] = []
+    dropped = 0
+    for element in value:
+        if not _present_json_item(element):
+            continue
+        if len(kept) < max_items:
+            try:
+                text = _encodable(_item_text(element))
+            except (ValueError, RecursionError):
+                raise PratError(_invalid_json(source), code=INVALID_ARGUMENTS) from None
+            kept.append(text)
+        else:
+            dropped += 1
+    return tuple(kept), dropped
+
+
+def _present_json_item(element: object) -> bool:
+    if element is None:
+        return False
+    return not isinstance(element, str) or bool(element.strip())
+
+
+def _loads_strict(text: str) -> object:
+    return json.loads(text, parse_constant=_reject_constant, parse_float=_finite_float)
 
 
 def _parsed(source: str | None, output: str) -> object:
     for text in (output, extract_code(output)):
         try:
-            return json.loads(text, parse_constant=_reject_constant, parse_float=_finite_float)
+            return _loads_strict(text)
         except (ValueError, RecursionError):
             continue
     raise PratError(_invalid_json(source), code=INVALID_ARGUMENTS)
@@ -426,19 +524,16 @@ def _finite_float(text: str) -> float:
     return value
 
 
-def _item_text(element: object) -> str | None:
-    if element is None:
-        return None
+def _item_text(element: object) -> str:
     if isinstance(element, str):
-        return element if element.strip() else None
+        return element
     if isinstance(element, list | dict):
         return json.dumps(element, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     return json.dumps(element, allow_nan=False)
 
 
-def _encodable(text: str | None) -> str | None:
-    if text is not None:
-        text.encode("utf-8")
+def _encodable(text: str) -> str:
+    text.encode("utf-8")
     return text
 
 
@@ -476,7 +571,7 @@ def cannot_start_result(
 ) -> dict[str, object]:
     step, first = problems[0]
     payload = early_result(
-        name, "error", first.code, first.exit_code, step_problem(step.name, first)
+        name, "error", first.code, step_problem(step.name, first), first.exit_code
     )
     records = [
         {"step": failing.name, "code": problem.code, "message": str(problem)}
@@ -498,19 +593,13 @@ def _item_entry(item: str, label: str, result: StepResult | None) -> dict[str, o
 
 
 def _with_items(result: StepResult, entries: list[dict[str, object]], dropped: int) -> StepResult:
-    error = result.error
-    payload = {
-        "status": result.status,
-        "exit_code": result.exit_code,
-        "output": result.output,
-        "duration_ms": result.duration_ms,
-        "usage": result.usage,
-        "cost_usd": result.cost_usd,
-        "error": None if error is None else {"code": error.code, "message": error.message},
-        "items": entries,
-        "dropped": dropped,
-    }
-    return replace(result, payload=payload)
+    return replace(
+        result,
+        duration_ms=result.duration_ms or 0,
+        structured_output_present=False,
+        structured_output=None,
+        extra={"items": entries, "dropped": dropped},
+    )
 
 
 def _step_work(
@@ -541,14 +630,12 @@ def _step_outcome(
     if step.name not in items:
         return None
     instances = _instances(step.name, outcomes)
-    listed = items[step.name]
-    complete = len(instances) == len(listed.items)
-    return each_result(step, listed.items, instances, complete, listed.dropped)
+    return each_result(step, items[step.name], instances)
 
 
 def _instances(name: str, outcomes: tuple[StepOutcome, ...]) -> tuple[StepOutcome, ...]:
     return tuple(
-        outcome for outcome in outcomes if outcome.step == name and outcome.item is not None
+        outcome for outcome in outcomes if outcome.step == name and outcome.index is not None
     )
 
 
@@ -563,7 +650,7 @@ def _reported(workflow: Workflow, outcomes: tuple[StepOutcome, ...]) -> tuple[St
 
 
 def _item_order(outcome: StepOutcome) -> int:
-    return -1 if outcome.item is None else outcome.item
+    return -1 if outcome.index is None else outcome.index
 
 
 def _first_failure(
@@ -603,7 +690,7 @@ def _parameter_value(
     step: WorkflowStep, name: str, values: Mapping[str, str], outputs: Mapping[str, str]
 ) -> str:
     source = step.bind.get(name)
-    return values[name] if source is None else trimmed_output(outputs[source])
+    return values[name] if source is None else _trimmed_output(outputs[source])
 
 
 def _summary(
@@ -611,26 +698,26 @@ def _summary(
     results: Mapping[str, StepResult],
     failure: StepOutcome | None,
     interrupted_by: int | None,
-) -> tuple[str, int, str, dict[str, str] | None]:
+) -> tuple[str, int, str, dict[str, str] | None, str | None]:
     if interrupted_by is not None:
         message = interrupted_message(interrupted_by)
         error = {"code": INTERRUPTED, "message": message}
-        return "interrupted", SIGNAL_EXIT_BASE + interrupted_by, "", error
+        return "interrupted", SIGNAL_EXIT_BASE + interrupted_by, "", error, message
     if failure is not None:
         result = failure.result
         prefixed = _prefixed(result.error, f"step '{failure.step}': ")
         error = {"code": prefixed.code, "message": prefixed.message}
-        if prefixed.summary is not None:
-            error["summary"] = prefixed.summary
-        return result.status, result.exit_code, "", error
+        summary = prefixed.message if prefixed.summary is None else prefixed.summary
+        return result.status, result.exit_code, "", error, summary
     blocks = tuple(
         (step, results[step].output) for step in final_steps(workflow) if step in results
     )
     output = join_outputs(blocks) or ""
     if _oversized(output):
-        error = {"code": STDOUT_LIMIT_EXCEEDED, "message": f"final output: {_join_limit_message()}"}
-        return "error", exit_code_for(STDOUT_LIMIT_EXCEEDED), "", error
-    return "success", 0, output, None
+        message = f"final output: {_join_limit_message()}"
+        error = {"code": STDOUT_LIMIT_EXCEEDED, "message": message}
+        return "error", exit_code_for(STDOUT_LIMIT_EXCEEDED), "", error, message
+    return "success", 0, output, None, None
 
 
 def _error_fields(error: ResultError | None) -> tuple[Code, str]:
@@ -656,3 +743,59 @@ def _sum_present[T: (int, float)](values: Iterable[T | None]) -> T | None:
     present = tuple(value for value in values if value is not None)
     total = sum(present[1:], present[0]) if present else None
     return None if isinstance(total, float) and not math.isfinite(total) else total
+
+
+def _shape_problem(value: Mapping[str, object]) -> str | None:
+    invalid = next(
+        (key for key, check in _RESULT_FIELDS if key not in value or not check(value[key])), None
+    )
+    return None if invalid is None else f"field '{invalid}' is missing or has the wrong type"
+
+
+def _is_str(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _is_int(value: object) -> bool:
+    return type(value) is int
+
+
+def _is_cost(value: object) -> bool:
+    if value is None or type(value) is int:
+        return True
+    return isinstance(value, float) and math.isfinite(value)
+
+
+def _is_usage(value: object) -> bool:
+    return value is None or (
+        isinstance(value, dict)
+        and all(
+            isinstance(key, str) and (item is None or type(item) is int)
+            for key, item in value.items()
+        )
+    )
+
+
+def _is_error(value: object) -> bool:
+    return value is None or (
+        isinstance(value, dict)
+        and _is_str(value.get("code"))
+        and _is_str(value.get("message"))
+        and _is_str(value.get("summary", ""))
+    )
+
+
+_RESULT_FIELDS = (
+    ("status", _is_str),
+    ("exit_code", _is_int),
+    ("output", _is_str),
+    ("usage", _is_usage),
+    ("cost_usd", _is_cost),
+    ("error", _is_error),
+)

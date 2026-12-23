@@ -33,11 +33,13 @@ from pratfall import workflow_supervisor as supervisor_module
 from pratfall.cli import dispatch as dispatch_module
 from pratfall.cli import main
 from pratfall.cli import workflow_run as workflow_module
+from pratfall.cli.presentation import PreviewParts
 from pratfall.codes import STDOUT_LIMIT_EXCEEDED, exit_code_for
 from pratfall.config import digest
 from pratfall.errors import PratError
 from pratfall.limits import DEFAULT_MAX_PROMPT, workflow_spec_bytes
 from pratfall.local_trust import trust
+from pratfall.models import WorkflowStep
 from pratfall.prompt_input import InputInterrupted
 
 FAKE = """import json, os, signal, sys, time
@@ -3385,3 +3387,100 @@ def test_a_root_step_prompt_over_its_own_limit_cannot_start(
         "bytes (profiles.tiny (local)); raise max_prompt to send more\n"
     )
     assert marker.exists() is False
+
+
+def test_dry_run_escapes_control_characters_in_step_header(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"first": "param: $x"},
+        '[workflows.w]\nsteps = [{name="a", profile="first", input="none"}]\n',
+    )
+    assert main(["w", "--dry-run", "--param", "x=a\x9b31mb\u202ec", "--config", str(config)]) == 0
+    header = capsys.readouterr().out.splitlines()[0]
+    assert "\x9b" not in header
+    assert "\u202e" not in header
+    assert "\\x9b31mb\\u202ec" in header
+
+
+def test_broken_stderr_during_dry_run_step_warnings_reports_output_io_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {"first": "ok"},
+        '[profiles.warned]\nagent="claude"\nprompt="ok"\n'
+        '[workflows.w]\nsteps = [{name="a", profile="warned", input="none"}]\n',
+    )
+    original_prepare = workflow_module._prepare_step
+
+    def prepare_with_warning(
+        prepared: supervisor_module.PreparedWorkflow,
+        step: WorkflowStep,
+        prepare_step: workflow_module.StepPreparer,
+    ) -> PreviewParts:
+        preview = original_prepare(prepared, step, prepare_step)
+        return PreviewParts(preview.payload, preview.lines, preview.stdin, ("step warning",))
+
+    class BrokenStderr:
+        def isatty(self) -> bool:
+            return False
+
+        def write(self, _text: str) -> int:
+            raise OSError(errno.EIO, "Input/output error")
+
+        def flush(self) -> None:
+            return None
+
+    silenced: list[str] = []
+    monkeypatch.setattr(workflow_module, "_prepare_step", prepare_with_warning)
+    monkeypatch.setattr(workflow_module, "_silence_broken_stream", silenced.append)
+    monkeypatch.setattr(sys, "stderr", BrokenStderr())
+    assert main(["w", "--dry-run", "--json", "--config", str(config)]) == 1
+    result = json_result(capsys)
+    assert result["status"] == "error"
+    assert result["error"] == {
+        "code": "output_io_error",
+        "message": "cannot write step warnings: input/output error",
+    }
+    assert silenced == ["stderr"]
+
+
+def test_prepare_step_only_passes_dependency_markers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = workflow_config(
+        tmp_path,
+        {},
+        '[profiles.p]\nagent="claude"\nprompt="hi"\n'
+        '[profiles.tiny]\nagent="claude"\nmax_prompt=16\nprompt="$input"\n'
+        "[workflows.w]\nsteps = [\n"
+        '  {name="first", profile="p", input="none"},\n'
+        '  {name="unrelated_long_step_name", profile="p", input="none"},\n'
+        '  {name="second", profile="tiny", after=["first"]},\n'
+        "]\n",
+    )
+    seen_markers: dict[str, tuple[str, ...]] = {}
+    original_prepare = workflow_module._prepare_step
+
+    def record_markers(
+        prepared: supervisor_module.PreparedWorkflow,
+        step: WorkflowStep,
+        prepare_step: workflow_module.StepPreparer,
+    ) -> PreviewParts:
+        def wrapped(
+            arguments: tuple[str, ...], text: str | None, *, markers: tuple[str, ...]
+        ) -> PreviewParts:
+            seen_markers[step.name] = markers
+            return prepare_step(arguments, text, markers=markers)
+
+        return original_prepare(prepared, step, wrapped)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(workflow_module, "_prepare_step", record_markers)
+        assert main(["w", "--dry-run", "--config", str(config)]) == 0
+    capsys.readouterr()
+    assert seen_markers["second"] == ("<output of first>",)

@@ -22,13 +22,11 @@ from pratfall.codes import (
     EXECUTABLE_NOT_EXECUTABLE,
     EXECUTABLE_NOT_FOUND,
     INTERNAL_ERROR,
-    INTERRUPTED,
     INVALID_ARGUMENTS,
     PROCESS_IO_ERROR,
-    SIGNAL_EXIT_BASE,
     STDOUT_LIMIT_EXCEEDED,
     TIMEOUT,
-    interrupted_by,
+    signal_cause,
 )
 from pratfall.errors import PratError, plain_reason
 from pratfall.interruption import Handler, handling
@@ -55,15 +53,16 @@ from pratfall.workflow_plan import (
     input_problem,
     instance_arguments,
     instance_input,
+    interrupted_result,
     item_labels,
+    parse_step_result,
     ready_work,
     step_arguments,
     step_input,
-    step_result,
     synthesized_result,
 )
 
-WORKFLOW_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+_WORKFLOW_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 BACKSTOP_SLACK = 10.0
 SPEC_BYTES_VARIABLE = "PRAT_STEP_SPEC_BYTES"
 OPEN_FILES_VARIABLE = "PRAT_STEP_OPEN_FILES"
@@ -82,8 +81,8 @@ class PreparedWorkflow:
     base: str | None
     passthrough: tuple[str, ...]
     prompt_limit: InputLimit
-    config_digest: str | None = None
-    status_lines: bool = False
+    config_digest: str | None
+    status_lines: bool
 
 
 class LaunchInput(NamedTuple):
@@ -103,11 +102,13 @@ def launch_input(
     prompt = prepared.prompts[step.selector]
     if item is None:
         text = step_input(step, outputs, prepared.base)
-        arguments = step_arguments(step, prompt, prepared.values, outputs, prepared.passthrough)
+        arguments = step_arguments(
+            step, prompt, prepared.passthrough, values=prepared.values, outputs=outputs
+        )
     else:
         text = instance_input(step, item, outputs, prepared.base)
         arguments = instance_arguments(
-            step, prompt, item, prepared.values, outputs, prepared.passthrough
+            step, prompt, item, prepared.passthrough, values=prepared.values, outputs=outputs
         )
     limit = prepared.prompt_limit if check_size else None
     problem = input_problem(step, prompt, text, outputs, item, limit=limit)
@@ -120,13 +121,18 @@ class Supervised(NamedTuple):
     items: Mapping[str, EachItems]
 
 
+class _StepItems(NamedTuple):
+    listed: EachItems
+    labels: tuple[str, ...]
+
+
 type _Work = tuple[str, int | None]
 
 
 @dataclass(eq=False)
 class _Child:
     step: WorkflowStep
-    item: int | None
+    index: int | None
     order: tuple[int, int]
     prefix: bytes
     process: subprocess.Popen[bytes]
@@ -191,13 +197,10 @@ class _Supervision:
     signals: list[int] = field(default_factory=list)
     outcomes: list[StepOutcome] = field(default_factory=list)
     outputs: dict[str, str] = field(default_factory=dict)
-    items: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    dropped: dict[str, int] = field(default_factory=dict)
-    labels: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    items: dict[str, _StepItems] = field(default_factory=dict)
     running: dict[_Work, _Child] = field(default_factory=dict)
     started: set[str] = field(default_factory=set)
     launched: Counter[str] = field(default_factory=Counter)
-    active: Counter[str] = field(default_factory=Counter)
     instances: dict[str, list[StepOutcome]] = field(default_factory=dict)
     failed: bool = False
     collected: int = 0
@@ -212,7 +215,7 @@ def supervise(prepared: PreparedWorkflow, launcher: tuple[str, ...], cwd: Path) 
     try:
         with selectors.DefaultSelector() as selector:
             state = _Supervision(prepared, launcher, cwd, selector, soft)
-            with handling(_recorder(state), WORKFLOW_SIGNALS):
+            with handling(_recorder(state), _WORKFLOW_SIGNALS):
                 try:
                     _launch_ready(state)
                     while state.running:
@@ -279,32 +282,37 @@ def _stopped(state: _Supervision) -> bool:
 def _launch_ready(state: _Supervision) -> None:
     workflow = state.prepared.workflow
     while not _stopped(state):
-        succeeded = state.outputs.keys()
         ready = ready_work(
-            workflow, state.items, succeeded, state.started, state.launched, state.active
+            workflow,
+            items={name: entry.listed.items for name, entry in state.items.items()},
+            succeeded=state.outputs.keys(),
+            started=state.started,
+            launched=state.launched,
+            running=Counter(name for name, _ in state.running),
         )
         if not ready:
             return
-        for step, item in ready:
+        for step, index in ready:
             if _stopped(state):
                 return
-            _start(state, step, item)
+            if index is None and step.each is not None:
+                state.started.add(step.name)
+                _prepare_items(state, step, step.each)
+            else:
+                _start(state, step, index)
 
 
-def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
-    if item is not None:
+def _start(state: _Supervision, step: WorkflowStep, index: int | None) -> None:
+    if index is not None:
         state.launched[step.name] += 1
     else:
         state.started.add(step.name)
-        if step.each is not None:
-            _prepare_items(state, step, step.each)
-            return
     prepared = state.prepared
-    value = None if item is None else state.items[step.name][item]
+    value = None if index is None else state.items[step.name].listed.items[index]
     text, arguments, problem = launch_input(prepared, step, value, state.outputs)
-    prefix = step_prefix(step.name, None if item is None else state.labels[step.name][item])
+    prefix = step_prefix(step.name, None if index is None else state.items[step.name].labels[index])
     if problem is not None:
-        _record(state, step, item, synthesized_result("error", INVALID_ARGUMENTS, problem))
+        _record(state, step, index, synthesized_result("error", INVALID_ARGUMENTS, problem))
         return
     spec = {
         "version": 1,
@@ -318,16 +326,23 @@ def _start(state: _Supervision, step: WorkflowStep, item: int | None) -> None:
         process = _spawn(
             state.launcher, spec, state.cwd, prepared.prompt_limit.size, state.open_files
         )
+    except PratError as error:
+        _record(
+            state,
+            step,
+            index,
+            synthesized_result("error", error.code, str(error), error.exit_code),
+        )
+        return
     except OSError as error:
         open_files = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
-        _record(state, step, item, _spawn_failure(error, state.launcher[0], open_files))
+        _record(state, step, index, _spawn_failure(error, state.launcher[0], state.cwd, open_files))
         return
     timeout = prepared.timeouts[step.name]
-    deadline = time.monotonic() + timeout + 2 * TERMINATE_GRACE if timeout else math.inf
-    order = (prepared.workflow.steps.index(step), -1 if item is None else item)
-    child = _Child(step, item, order, prefix.encode(), process, deadline + BACKSTOP_SLACK)
-    state.running[step.name, item] = child
-    state.active[step.name] += 1
+    deadline = time.monotonic() + _backstop_seconds(timeout) if timeout else math.inf
+    order = (prepared.workflow.steps.index(step), -1 if index is None else index)
+    child = _Child(step, index, order, prefix.encode(), process, deadline)
+    state.running[step.name, index] = child
     for stream in (process.stdout, process.stderr):
         if stream is not None:
             os.set_blocking(stream.fileno(), False)
@@ -340,7 +355,7 @@ def step_prefix(name: str, label: str | None = None) -> str:
 
 
 def _listed(state: _Supervision) -> dict[str, EachItems]:
-    return {name: EachItems(items, state.dropped[name]) for name, items in state.items.items()}
+    return {name: entry.listed for name, entry in state.items.items()}
 
 
 def _spawn(
@@ -350,9 +365,31 @@ def _spawn(
     prompt_limit: int,
     open_files: int,
 ) -> subprocess.Popen[bytes]:
-    with tempfile.TemporaryFile() as spec_file:
-        spec_file.write(json.dumps(spec, ensure_ascii=False).encode("utf-8"))
-        spec_file.seek(0)
+    limit = workflow_spec_bytes(prompt_limit)
+    encoded = json.dumps(spec).encode("utf-8")
+    if len(encoded) > limit:
+        raise PratError(
+            f"workflow step spec exceeds the {limit} byte limit",
+            code=INVALID_ARGUMENTS,
+        )
+    try:
+        spec_file = tempfile.TemporaryFile()  # noqa: SIM115
+    except OSError as error:
+        if error.errno in {errno.EMFILE, errno.ENFILE}:
+            raise
+        raise PratError(
+            f"cannot create workflow step spec: {plain_reason(error)}",
+            code=PROCESS_IO_ERROR,
+        ) from error
+    with spec_file:
+        try:
+            spec_file.write(encoded)
+            spec_file.seek(0)
+        except OSError as error:
+            raise PratError(
+                f"cannot write workflow step spec: {plain_reason(error)}",
+                code=PROCESS_IO_ERROR,
+            ) from error
         return subprocess.Popen(
             launcher,
             cwd=cwd,
@@ -362,13 +399,16 @@ def _spawn(
             start_new_session=True,
             env={
                 **os.environ,
-                SPEC_BYTES_VARIABLE: str(workflow_spec_bytes(prompt_limit)),
+                SPEC_BYTES_VARIABLE: str(limit),
                 OPEN_FILES_VARIABLE: str(open_files),
             },
         )
 
 
-def _spawn_failure(error: OSError, executable: str, open_files: int) -> StepResult:
+def _spawn_failure(error: OSError, executable: str, cwd: Path, open_files: int) -> StepResult:
+    if error.filename is not None and os.fsdecode(error.filename) == os.fsdecode(cwd):
+        message = f"cannot enter working directory {str(cwd)!r}: {plain_reason(error)}"
+        return synthesized_result("error", PROCESS_IO_ERROR, message)
     if isinstance(error, FileNotFoundError) or error.errno == errno.ENOENT:
         return synthesized_result(
             "error", EXECUTABLE_NOT_FOUND, f"executable {executable!r} was not found"
@@ -382,7 +422,7 @@ def _spawn_failure(error: OSError, executable: str, open_files: int) -> StepResu
             "with ulimit -n"
         )
         return synthesized_result("error", PROCESS_IO_ERROR, message)
-    message = f"cannot start workflow step {executable!r}: {plain_reason(error)}"
+    message = f"cannot start executable {executable!r}: {plain_reason(error)}"
     return synthesized_result("error", PROCESS_IO_ERROR, message)
 
 
@@ -390,7 +430,7 @@ def _prepare_items(state: _Supervision, step: WorkflowStep, source: str) -> None
     result = next(
         outcome.result
         for outcome in state.outcomes
-        if outcome.step == source and outcome.item is None
+        if outcome.step == source and outcome.index is None
     )
     try:
         listed = each_items(step, result)
@@ -398,9 +438,7 @@ def _prepare_items(state: _Supervision, step: WorkflowStep, source: str) -> None
         failure = synthesized_result("error", error.code, str(error), error.exit_code)
         _record(state, step, None, failure)
         return
-    state.items[step.name] = listed.items
-    state.dropped[step.name] = listed.dropped
-    state.labels[step.name] = item_labels(listed.items)
+    state.items[step.name] = _StepItems(listed, item_labels(listed.items))
     if listed.dropped:
         kept = len(listed.items)
         state.relay.write(
@@ -411,23 +449,19 @@ def _prepare_items(state: _Supervision, step: WorkflowStep, source: str) -> None
         state.outputs[step.name] = ""
 
 
-def _record(state: _Supervision, step: WorkflowStep, item: int | None, result: StepResult) -> None:
-    outcome = StepOutcome(step.name, result, item)
+def _record(state: _Supervision, step: WorkflowStep, index: int | None, result: StepResult) -> None:
+    outcome = StepOutcome(step.name, result, index)
     state.outcomes.append(outcome)
-    if item is None:
+    if index is None:
         _publish(state, step.name, result)
         return
     instances = state.instances.setdefault(step.name, [])
     instances.append(outcome)
-    items = state.items[step.name]
+    listed = state.items[step.name].listed
     if result.status != "success":
         state.failed = True
-    elif len(instances) == len(items):
-        _publish(
-            state,
-            step.name,
-            each_result(step, items, tuple(instances), True, state.dropped[step.name]),
-        )
+    elif len(instances) == len(listed.items):
+        _publish(state, step.name, each_result(step, listed, tuple(instances)))
 
 
 def _publish(state: _Supervision, name: str, result: StepResult) -> None:
@@ -451,18 +485,23 @@ def _tick(state: _Supervision) -> None:
         if child not in expired and not child.open_streams and child.process.poll() is not None
     ]
     for child in sorted([*expired, *finished], key=lambda child: child.order):
-        del state.running[child.step.name, child.item]
-        state.active[child.step.name] -= 1
-        _record(state, child.step, child.item, _outcome_of(state, child, expired=child in expired))
+        del state.running[child.step.name, child.index]
+        _record(state, child.step, child.index, _outcome_of(state, child, expired=child in expired))
     state.relay.flush()
 
 
 def _outcome_of(state: _Supervision, child: _Child, *, expired: bool) -> StepResult:
     if expired:
+        if child.stdout:
+            state.collected -= len(child.stdout)
         return _backstop(state.prepared.timeouts[child.step.name])
     interrupting = _first_signal(state) if child.signalled else None
-    stdout, returncode = bytes(child.stdout), child.process.returncode
-    return _child_result(child.overflow, stdout, returncode, interrupting)
+    result, kept = _resolved_child_result(
+        child.overflow, child.stdout, child.process.returncode, interrupting
+    )
+    if not kept and child.stdout:
+        state.collected -= len(child.stdout)
+    return result
 
 
 def _read(state: _Supervision, key: selectors.SelectorKey) -> None:
@@ -477,7 +516,7 @@ def _read(state: _Supervision, key: selectors.SelectorKey) -> None:
     if not chunk:
         _close_stream(state, child, cast(IO[bytes], key.fileobj))
         if not is_stdout and child.line:
-            _relay(state, child, bytes(child.line) + b"\n")
+            state.relay.write(child.prefix + bytes(child.line) + b"\n")
             child.line.clear()
         return
     if is_stdout:
@@ -511,10 +550,6 @@ def _relay_lines(state: _Supervision, child: _Child) -> None:
             break
     if lines:
         state.relay.write(b"".join(child.prefix + line for line in lines))
-
-
-def _relay(state: _Supervision, child: _Child, line: bytes) -> None:
-    state.relay.write(child.prefix + line)
 
 
 def _close_stream(state: _Supervision, child: _Child, stream: IO[bytes]) -> None:
@@ -566,90 +601,39 @@ def _wait_all(processes: list[subprocess.Popen[bytes]], grace: float) -> None:
         time.sleep(_TICK)
 
 
+def _backstop_seconds(timeout: float) -> float:
+    return timeout + 2 * TERMINATE_GRACE + BACKSTOP_SLACK
+
+
 def _backstop(timeout: float) -> StepResult:
-    seconds = timeout + 2 * TERMINATE_GRACE + BACKSTOP_SLACK
-    message = f"exceeded the {seconds:g} second workflow backstop"
+    message = f"exceeded the {_backstop_seconds(timeout):g} second workflow backstop"
     return synthesized_result("timeout", TIMEOUT, message)
 
 
 def _child_result(
-    overflow: bool, stdout: bytes, returncode: int, interrupting: int | None
+    overflow: bool, stdout: bytes | bytearray, returncode: int, interrupting: int | None
 ) -> StepResult:
-    if overflow:
-        message = f"step results exceeded the {WORKFLOW_RESULT_BYTES} byte workflow budget"
-        return synthesized_result("error", STDOUT_LIMIT_EXCEEDED, message)
-    try:
-        result = _parse_result(stdout)
-    except ValueError as error:
-        if interrupting is not None:
-            message = interrupted_by(interrupting)
-            exit_code = SIGNAL_EXIT_BASE + interrupting
-            return synthesized_result("interrupted", INTERRUPTED, message, exit_code)
-        message = f"exited with status {returncode} without a valid result: {error}"
-        return synthesized_result("error", INTERNAL_ERROR, message)
-    if result.exit_code != returncode:
-        message = f"exited with status {returncode} but reported exit code {result.exit_code}"
-        return synthesized_result("error", INTERNAL_ERROR, message)
+    result, _ = _resolved_child_result(overflow, stdout, returncode, interrupting)
     return result
 
 
-def _parse_result(raw: bytes) -> StepResult:
+def _resolved_child_result(
+    overflow: bool, stdout: bytes | bytearray, returncode: int, interrupting: int | None
+) -> tuple[StepResult, bool]:
+    if overflow:
+        message = f"step results exceeded the {WORKFLOW_RESULT_BYTES} byte workflow budget"
+        return synthesized_result("error", STDOUT_LIMIT_EXCEEDED, message), False
     try:
-        value = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
-    except RecursionError as error:
-        raise ValueError("result nesting is too deep") from error
-    problem = _shape_problem(value)
-    if problem is not None:
-        raise ValueError(problem)
-    return step_result(value)
-
-
-def _shape_problem(value: object) -> str | None:
-    if not isinstance(value, dict):
-        return "result is not a JSON object"
-    invalid = next(
-        (key for key, check in _RESULT_FIELDS if key not in value or not check(value[key])), None
-    )
-    return None if invalid is None else f"field '{invalid}' is missing or has the wrong type"
-
-
-def _reject_constant(constant: str) -> object:
-    raise ValueError(f"nonfinite number {constant}")
-
-
-def _is_str(value: object) -> bool:
-    return isinstance(value, str)
-
-
-def _is_int(value: object) -> bool:
-    return type(value) is int
-
-
-def _is_cost(value: object) -> bool:
-    return value is None or type(value) in {int, float}
-
-
-def _is_usage(value: object) -> bool:
-    return value is None or (
-        isinstance(value, dict)
-        and all(item is None or type(item) is int for item in value.values())
-    )
-
-
-def _is_error(value: object) -> bool:
-    return value is None or (
-        isinstance(value, dict)
-        and isinstance(value.get("code"), str)
-        and isinstance(value.get("message"), str)
-        and isinstance(value.get("summary", ""), str)
-    )
-
-
-_RESULT_FIELDS = (
-    ("status", _is_str),
-    ("exit_code", _is_int),
-    ("output", _is_str),
-    ("usage", _is_usage),
-    ("cost_usd", _is_cost),
-    ("error", _is_error),
-)
+        result = parse_step_result(stdout)
+    except ValueError as error:
+        if interrupting is not None:
+            return interrupted_result(interrupting), False
+        if returncode < 0:
+            message = f"died from {signal_cause(-returncode)} without a valid result"
+        else:
+            message = f"exited with status {returncode} without a valid result: {error}"
+        return synthesized_result("error", INTERNAL_ERROR, message), False
+    if result.exit_code != returncode:
+        message = f"exited with status {returncode} but reported exit code {result.exit_code}"
+        return synthesized_result("error", INTERNAL_ERROR, message), False
+    return result, True
