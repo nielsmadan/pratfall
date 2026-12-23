@@ -11,11 +11,15 @@ FORMULA_VERSION_PATTERN = re.compile(
 )
 
 
-def render(version: str, sha256: str, template: str) -> str:
+def _validate_inputs(version: str, sha256: str) -> None:
     if not VERSION_PATTERN.fullmatch(version):
         raise ValueError(f"Invalid release version: {version!r}")
     if not SHA256_PATTERN.fullmatch(sha256):
         raise ValueError("Source SHA256 must be 64 lowercase hexadecimal characters.")
+
+
+def render(version: str, sha256: str, template: str) -> str:
+    _validate_inputs(version, sha256)
     if template.count("{{VERSION}}") != 1 or template.count("{{SHA256}}") != 1:
         raise ValueError("Formula template must contain one version and one SHA256 placeholder.")
     return template.replace("{{VERSION}}", version).replace("{{SHA256}}", sha256)
@@ -30,16 +34,13 @@ def installed_version(content: str) -> tuple[int, int, int]:
 
 
 def render_file(version: str, sha256: str, template: str, output: Path) -> bool:
-    if not VERSION_PATTERN.fullmatch(version):
-        raise ValueError(f"Invalid release version: {version!r}")
-    if not SHA256_PATTERN.fullmatch(sha256):
-        raise ValueError("Source SHA256 must be 64 lowercase hexadecimal characters.")
+    _validate_inputs(version, sha256)
     release_version = tuple(int(part) for part in version.split("."))
-    if output.exists() and installed_version(output.read_text()) > release_version:
+    if output.exists() and installed_version(output.read_text(encoding="utf-8")) > release_version:
         return False
     content = render(version, sha256, template)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(content)
+    output.write_text(content, encoding="utf-8")
     return True
 
 
@@ -51,7 +52,7 @@ def main() -> None:
     rendered = render_file(
         sys.argv[1],
         sys.argv[2],
-        (root / "packaging/homebrew/pratfall.rb.tmpl").read_text(),
+        (root / "packaging/homebrew/pratfall.rb.tmpl").read_text(encoding="utf-8"),
         output,
     )
     print("rendered" if rendered else "skipped-newer")

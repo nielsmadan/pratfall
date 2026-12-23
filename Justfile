@@ -90,7 +90,11 @@ check-dist base_revision="": build
     uv pip install --quiet --offline --no-deps --python "$work/env-wheel/bin/python" "$wheel"
     uv venv --quiet --python 3.13 "$work/env-sdist"
     uv pip install --quiet --offline --no-deps --python "$work/env-sdist/bin/python" "$sdist"
-    uv run python {{quote(justfile_directory() / "scripts" / "qa_installed.py")}} \
+    qa_script="scripts/qa_installed.py"
+    if [ ! -f "$qa_script" ]; then
+        qa_script={{quote(justfile_directory() / "scripts" / "qa_installed.py")}}
+    fi
+    uv run python "$qa_script" \
         --prat "$work/env-wheel/bin/prat" \
         --sdist-prat "$work/env-sdist/bin/prat" \
         --wheel "$wheel" \
@@ -113,13 +117,18 @@ render-formula:
     version=$(uv version --short)
     archive="$PWD/dist/formula/$name-$version.tar.gz"
     git archive --format=tar.gz --prefix="$name-$version/" -o "$archive" HEAD
-    sha256=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$archive")
+    sha256=$(python3 -c '
+    import hashlib, sys
+    with open(sys.argv[1], "rb") as f:
+        print(hashlib.sha256(f.read()).hexdigest())
+    ' "$archive")
     python3 {{quote(justfile_directory() / "scripts" / "render_formula.py")}} "$version" "$sha256" "$work/$name.rb" > /dev/null
     awk -v url="file://$archive" -v version="$version" '
         /^  url / && !found { print "  url \"" url "\""; print "  version \"" version "\""; found = 1; next }
         { print }
         END { if (!found) { print "render-formula: no url line in the rendered formula" > "/dev/stderr"; exit 1 } }
     ' "$work/$name.rb" > "$formula"
+    command -v ruby >/dev/null || { echo "render-formula: ruby is required to syntax-check $formula" >&2; exit 1; }
     ruby -c "$formula"
 
 install:
@@ -134,7 +143,7 @@ uninstall:
     @uv tool uninstall pratfall
 
 clean:
-    @rm -rf dist build .pytest_cache htmlcov .coverage .coverage.* coverage.xml
+    @rm -rf dist build .pytest_cache .cache/pytest htmlcov .coverage .coverage.* coverage.xml
 
 # Run the demo's commands with real agents and save their output to demo/takes
 demo-record:

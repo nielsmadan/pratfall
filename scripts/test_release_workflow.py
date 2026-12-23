@@ -46,6 +46,8 @@ def test_project_metadata_rejects_invalid_or_mismatched_version(
 @pytest.mark.skipif(shutil.which("just") is None, reason="just is not installed")
 def test_coverage_recipe_runs_from_a_fresh_directory(tmp_path: Path) -> None:
     justfile = SCRIPT.parent.parent / "Justfile"
+    if not justfile.is_file():
+        pytest.skip("Justfile is not present")
     (tmp_path / "tests").mkdir()
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests/test_temporary_directory.py").write_text(
@@ -82,3 +84,52 @@ def test_coverage_recipe_runs_from_a_fresh_directory(tmp_path: Path) -> None:
     results = list((tmp_path / ".cache/pytest").glob("*/result"))
     assert results
     assert all(path.read_text(encoding="utf-8") == "passed" for path in results)
+
+
+@pytest.mark.skipif(shutil.which("just") is None, reason="just is not installed")
+def test_check_dist_uses_working_directory_qa_script(tmp_path: Path) -> None:
+    justfile = SCRIPT.parent.parent / "Justfile"
+    if not justfile.is_file():
+        pytest.skip("Justfile is not present")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/qa_installed.py").write_text("", encoding="utf-8")
+    invoked = tmp_path / "invoked_script.txt"
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    uv = commands / "uv"
+    uv.write_text(
+        f"#!{sys.executable}\n"
+        "from pathlib import Path\n"
+        "import sys\n"
+        "args = sys.argv[1:]\n"
+        "if args[:2] == ['build', '--sdist']:\n"
+        "    Path('dist').mkdir(exist_ok=True)\n"
+        "    Path('dist/pratfall-1.2.3.tar.gz').write_text('', encoding='utf-8')\n"
+        "elif args[:2] == ['build', '--wheel']:\n"
+        "    Path('dist/pratfall-1.2.3-py3-none-any.whl').write_text('', encoding='utf-8')\n"
+        "elif args == ['version', '--short']:\n"
+        "    print('1.2.3')\n"
+        "elif args[:2] == ['run', 'python']:\n"
+        f"    Path({str(invoked)!r}).write_text(args[2], encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    environment = dict(os.environ, PATH=f"{commands}{os.pathsep}{os.environ['PATH']}")
+    completed = subprocess.run(
+        [
+            "just",
+            "--justfile",
+            str(justfile),
+            "--working-directory",
+            str(tmp_path),
+            "check-dist",
+            "deadbeef",
+        ],
+        cwd=tmp_path,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert invoked.read_text(encoding="utf-8") == "scripts/qa_installed.py"

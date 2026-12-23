@@ -49,7 +49,7 @@ class Pratfall < Formula
 
   test do
     assert_match "One-shot coding agents for scripts and pipes", shell_output("#{bin}/prat --help")
-    assert_match "codex", shell_output("#{bin}/prat agents")
+    assert_match "codex", shell_output("#{bin}/prat list agents")
     assert_match "#compdef prat", shell_output("#{bin}/prat completion zsh")
     assert_match "complete -c prat", shell_output("#{bin}/prat completion fish")
     assert_match "codex", shell_output("#{bin}/prat __complete cod")

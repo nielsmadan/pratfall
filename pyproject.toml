@@ -13,7 +13,7 @@ authors = [{ name = "Niels Madan" }]
 dependencies = []
 keywords = ["agents", "cli", "coding-agents", "automation"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "License :: OSI Approved :: MIT License",
     "Operating System :: MacOS",
@@ -96,14 +96,14 @@ packages = ["src/pratfall"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "src/pratfall",
-    "assets",
-    "tests",
-    "scripts",
-    "examples",
-    "packaging",
-    "README.md",
-    "LICENSE",
-    "pyproject.toml",
-    "uv.lock",
+    "/src/pratfall",
+    "/assets",
+    "/tests",
+    "/scripts",
+    "/examples",
+    "/packaging",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+    "/uv.lock",
 ]

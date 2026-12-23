@@ -1,9 +1,11 @@
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from pratfall import catalog
 from render_formula import installed_version, render, render_file
 
 TEMPLATE = (
@@ -32,6 +34,13 @@ def test_formula_renders_release_source_with_pinned_build_resources(tmp_path: Pa
     )
     assert 'shell_output("#{bin}/prat completion zsh")' in formula
     assert 'shell_output("#{bin}/prat completion fish")' in formula
+    invocations = re.findall(r'shell_output\("#\{bin\}/prat ([^"]+)"\)', formula)
+    assert invocations
+    valid_commands = {"--help", "__complete"} | catalog.MANAGEMENT_COMMANDS
+    for invocation in invocations:
+        command = invocation.split()[0]
+        assert command not in catalog.REMOVED_COMMANDS
+        assert command in valid_commands
 
 
 @pytest.mark.parametrize("version", ["v1.2.3", "1.2", "01.2.3", "1.2.3;bad"])
