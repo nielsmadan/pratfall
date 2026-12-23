@@ -896,3 +896,185 @@ def test_executable_problem_skips_a_path_directory_it_cannot_search(tmp_path: Pa
         assert executable_problem("agent", tmp_path, {"PATH": path}) is None
     finally:
         locked.chmod(0o755)
+
+
+def test_repeat_interrupt_handler_suppresses_permission_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def denied(_group: int, _chosen: int) -> None:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "killpg", denied)
+    state = runner_module._SignalState(process_group=123)
+    handler = runner_module._interrupt_handler(state)
+    handler(signal.SIGINT, None)
+    handler(signal.SIGINT, None)
+    assert (state.received, state.repeated) == (signal.SIGINT, True)
+    with pytest.raises(PermissionError):
+        runner_module._signal_group(123, signal.SIGKILL)
+
+
+def test_read_ready_unregisters_and_closes_stream_on_os_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read_fd, write_fd = os.pipe()
+    os.close(write_fd)
+    stream = os.fdopen(read_fd, "rb", buffering=0)
+    selector = selectors.DefaultSelector()
+    try:
+        key = selector.register(stream, selectors.EVENT_READ, "stdout")
+
+        def broken_read(_fd: int, _size: int) -> bytes:
+            raise OSError(errno.EIO, "Input/output error")
+
+        monkeypatch.setattr(os, "read", broken_read)
+        output = runner_module._OutputState(bytearray(), bytearray(), None)
+        error = runner_module._read_ready(selector, key, output, RunLimits())
+        assert error == ResultError(
+            "output_io_error", "cannot read agent stdout: input/output error"
+        )
+        assert not selector.get_map()
+        assert stream.closed
+    finally:
+        selector.close()
+        if not stream.closed:
+            stream.close()
+
+
+def test_collect_closes_selector_when_stream_registration_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed = False
+    registered: list[object] = []
+
+    class FailingSelector(selectors.DefaultSelector):
+        def register(
+            self, fileobj: object, events: int, data: object = None
+        ) -> selectors.SelectorKey:
+            if registered:
+                raise OSError(errno.EMFILE, "Too many open files")
+            registered.append(fileobj)
+            return super().register(fileobj, events, data)  # type: ignore[arg-type]
+
+        def close(self) -> None:
+            nonlocal closed
+            closed = True
+            super().close()
+
+    monkeypatch.setattr(selectors, "DefaultSelector", FailingSelector)
+    result = run(python("print('ok')"), tmp_path, 5)
+    assert closed is True
+    assert result.error == ResultError(
+        "process_io_error", "cannot supervise the agent process: too many open files"
+    )
+
+
+def test_starting_progress_error_reports_interruption_when_signal_arrived(
+    tmp_path: Path,
+) -> None:
+    def interrupt_then_fail(_elapsed: int, activity: Activity) -> None:
+        if activity == "starting":
+            os.kill(os.getpid(), signal.SIGINT)
+            raise BrokenPipeError("closed progress pipe")
+
+    result = run(python("import time;time.sleep(30)"), tmp_path, 5, progress=interrupt_then_fail)
+    assert result.interrupted_by == signal.SIGINT
+    assert result.error is not None
+    assert result.error.code == "interrupted"
+
+
+def test_force_cleanup_reports_unreaped_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never_reaped(self: subprocess.Popen[bytes], timeout: float | None = None) -> int:
+        raise subprocess.TimeoutExpired(self.args, timeout or 0.0)
+
+    def fail_starting(_elapsed: int, activity: Activity) -> None:
+        if activity == "starting":
+            raise BrokenPipeError("closed progress pipe")
+
+    real_popen = subprocess.Popen
+    spawned: list[subprocess.Popen[bytes]] = []
+
+    def tracking_popen(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+        proc: subprocess.Popen[bytes] = real_popen(*args, **kwargs)  # type: ignore[call-overload]
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", tracking_popen)
+    monkeypatch.setattr(real_popen, "wait", never_reaped)
+    monkeypatch.setattr(real_popen, "poll", lambda _self: None)
+    try:
+        result = run(
+            python("import time;time.sleep(30)"),
+            tmp_path,
+            5,
+            limits=RunLimits(final_drain_grace=0.01),
+            progress=fail_starting,
+        )
+        assert result.error == ResultError(
+            "output_io_error",
+            "cannot write progress to stderr: closed progress pipe; "
+            "process-group cleanup failed: agent process could not be reaped",
+        )
+    finally:
+        monkeypatch.undo()
+        for proc in spawned:
+            with suppress(OSError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            with suppress(OSError):
+                proc.wait(timeout=2)
+
+
+def test_base_exception_runs_group_cleanup_before_force_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    real_force = runner_module._force_cleanup
+    real_group = runner_module.cleanup_process_group
+
+    def tracked_force(process: subprocess.Popen[bytes], limits: RunLimits) -> str | None:
+        order.append("force")
+        return real_force(process, limits)
+
+    def tracked_group(
+        process_group: int, limits: RunLimits = runner_module.DEFAULT_LIMITS
+    ) -> str | None:
+        order.append("group")
+        return real_group(process_group, limits)
+
+    def abort_starting(_elapsed: int, activity: Activity) -> None:
+        if activity == "starting":
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner_module, "_force_cleanup", tracked_force)
+    monkeypatch.setattr(runner_module, "cleanup_process_group", tracked_group)
+    with pytest.raises(KeyboardInterrupt):
+        run(python("import time;time.sleep(30)"), tmp_path, 5, progress=abort_starting)
+    assert order == ["group", "force"]
+
+
+def test_spawn_and_startup_failures_return_consumed_capture_when_consumer_is_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = run(
+        Invocation((str(tmp_path / "missing"),), b""),
+        tmp_path,
+        1,
+        consumer=codex.consumer(),
+    )
+    assert missing.error is not None
+    assert missing.error.code == "executable_not_found"
+    assert missing.capture == ConsumedCapture(DecodedOutput())
+
+    monkeypatch.setattr(os, "name", "nt")
+    unsupported = run(
+        Invocation((str(tmp_path / "missing"),), b""),
+        tmp_path,
+        1,
+        consumer=codex.consumer(),
+    )
+    assert unsupported.error == ResultError(
+        "unsupported_platform", "process execution requires POSIX"
+    )
+    assert unsupported.capture == ConsumedCapture(DecodedOutput())

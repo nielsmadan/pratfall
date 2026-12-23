@@ -103,3 +103,36 @@ def test_handling_accepts_an_explicit_signal_set() -> None:
         assert signal.getsignal(signal.SIGHUP) is handler
         assert signal.getsignal(signal.SIGINT) is interrupt
     assert signal.getsignal(signal.SIGHUP) is hangup
+
+
+def test_install_skips_ignored_signals_and_leaves_them_ignored() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, _sentinel)
+    handler = handler_for(InterruptionState())
+    previous: Previous = {}
+
+    install(handler, previous)
+
+    assert previous == {signal.SIGTERM: _sentinel}
+    assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    assert signal.getsignal(signal.SIGTERM) is handler
+    restore(previous)
+    assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    assert signal.getsignal(signal.SIGTERM) is _sentinel
+
+
+def test_install_and_restore_skip_unknown_none_handlers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installed: list[tuple[signal.Signals, object]] = []
+    monkeypatch.setattr(signal, "getsignal", lambda _chosen: None)
+    monkeypatch.setattr(signal, "signal", lambda chosen, fn: installed.append((chosen, fn)))
+
+    handler = handler_for(InterruptionState())
+    previous: Previous = {}
+    install(handler, previous)
+    assert previous == {}
+    assert installed == []
+
+    restore({signal.SIGINT: None, signal.SIGTERM: _sentinel})
+    assert installed == [(signal.SIGTERM, _sentinel)]

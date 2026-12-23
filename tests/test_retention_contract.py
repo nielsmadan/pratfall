@@ -57,7 +57,7 @@ def test_capturing_consumer_truncates_the_trace_and_keeps_feeding_the_consumer()
 
 def _budget(consumer: ByteConsumer) -> StateBudget:
     assert isinstance(consumer, JsonlConsumer)
-    return consumer.budget
+    return consumer._budget
 
 
 def _retained(consumer: ByteConsumer) -> tuple[int, int]:
@@ -1157,3 +1157,14 @@ def test_a_missing_trailing_newline_does_not_change_the_budget(case: _Canonical)
 @pytest.mark.parametrize("case", _CANONICAL, ids=_ids(_CANONICAL))
 def test_every_consumer_starts_with_an_empty_budget(case: _Canonical) -> None:
     assert _retained(case.factory(_state_limits(1024))) == (0, 0)
+
+
+def test_oversized_feed_slices_in_chunks_before_buffering() -> None:
+    consumer = codex.consumer(ConsumerLimits(event_bytes=256, state_bytes=1024, records=10))
+    with pytest.raises(ConsumerFailure) as failure:
+        consumer.feed(b"x" * (256 * 1024))
+    assert failure.value.error == ResultError(
+        "stdout_limit_exceeded", "agent output event exceeded 256 bytes"
+    )
+    assert consumer.failed is True
+    assert len(consumer._buffer) <= 64 * 1024

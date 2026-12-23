@@ -43,7 +43,7 @@ def install(
 ) -> None:
     for chosen in signals:
         current = signal.getsignal(chosen)
-        if current is signal.SIG_IGN:
+        if current is None or current is signal.SIG_IGN:
             continue
         previous[chosen] = current
         signal.signal(chosen, handler)
@@ -51,6 +51,8 @@ def install(
 
 def restore(previous: Previous) -> None:
     for chosen, handler in previous.items():
+        if handler is None:
+            continue
         signal.signal(chosen, handler)
 
 

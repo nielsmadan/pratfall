@@ -1,5 +1,6 @@
 import json
 import re
+from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
@@ -14,7 +15,8 @@ from pratfall.limits import (
 from pratfall.models import Activity, DecodedOutput, ResultError, Usage
 
 CR = ord("\r")
-PROTOCOL_SLOT = "protocol"
+_CHUNK_BYTES = 64 * 1024
+_PROTOCOL_SLOT = "protocol"
 
 
 class ConsumerFailure(Exception):
@@ -148,35 +150,41 @@ class Retention:
             self._records.discard(slot)
 
 
-class JsonlConsumer:
-    def __init__(self, name: str, limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> None:
-        self.budget = StateBudget(limits)
-        self.retain = Retention(self.budget)
+class JsonlConsumer(ABC):
+    def __init__(self, label: str, limits: ConsumerLimits = DEFAULT_CONSUMER_LIMITS) -> None:
+        self._budget = StateBudget(limits)
+        self.retain = Retention(self._budget)
         self.protocol_error: ResultError | None = None
-        self._name = name
+        self._label = label
         self._limits = limits
         self._buffer = bytearray()
         self._start = 0
         self._scan = 0
         self._line_number = 0
         self._finished = False
-        self._failed = False
         self._failure: ConsumerFailure | None = None
 
     def feed(self, data: bytes) -> Activity | None:
         if self._finished:
             raise RuntimeError("consumer already finished")
-        if self._failed:
+        if self.failed:
             return None
         try:
             return self._feed(data)
         except ConsumerFailure as failure:
-            self._failed = True
             self._failure = failure
             raise
 
     def _feed(self, data: bytes) -> Activity | None:
-        self._buffer.extend(data)
+        activity: Activity | None = None
+        for offset in range(0, len(data), _CHUNK_BYTES):
+            current = self._feed_chunk(data[offset : offset + _CHUNK_BYTES])
+            if current is not None:
+                activity = current
+        return activity
+
+    def _feed_chunk(self, chunk: bytes) -> Activity | None:
+        self._buffer.extend(chunk)
         activity: Activity | None = None
         while True:
             newline = self._buffer.find(b"\n", self._scan)
@@ -204,29 +212,28 @@ class JsonlConsumer:
         if self._failure is not None:
             self._buffer.clear()
             raise ConsumerFailure(self._failure.error, self.result()) from self._failure
-        if not self._failed and self._start < len(self._buffer):
+        if self._start < len(self._buffer):
             record = bytes(self._buffer[self._start :])
             self._start = len(self._buffer)
             try:
                 self._consume(record)
             except ConsumerFailure as failure:
-                self._failed = True
                 self._failure = failure
                 self._buffer.clear()
                 raise ConsumerFailure(failure.error, self.result()) from failure
         self._buffer.clear()
         return self.result()
 
-    def apply(self, event: dict[str, object]) -> Activity | None:
-        raise NotImplementedError
+    @abstractmethod
+    def apply(self, event: dict[str, object]) -> Activity | None: ...
 
-    def result(self) -> DecodedOutput:
-        raise NotImplementedError
+    @abstractmethod
+    def result(self) -> DecodedOutput: ...
 
     def _consume(self, record: bytes) -> Activity | None:
         self._line_number += 1
         if len(record) > self._limits.event_bytes:
-            raise _limit_failure(f"agent output event exceeded {self._limits.event_bytes} bytes")
+            raise _event_limit_failure(self._limits.event_bytes)
         try:
             line = record.decode("utf-8")
         except UnicodeDecodeError as error:
@@ -238,26 +245,24 @@ class JsonlConsumer:
         try:
             event = self.parse_record(line)
         except UnicodeEncodeError as error:
-            raise ConsumerFailure(
-                ResultError("output_encoding", "agent output contains invalid Unicode text")
-            ) from error
+            raise ConsumerFailure(_encoding_error()) from error
         except json.JSONDecodeError as error:
             self.malformed(
-                f"invalid {self._name} JSONL on line {self._line_number}: "
+                f"invalid {self._label} JSONL on line {self._line_number}: "
                 f"{decoder_reason(error)} (column {error.colno})"
             )
             return None
         except RejectedJson as error:
-            self.malformed(f"invalid {self._name} JSONL on line {self._line_number}: {error}")
+            self.malformed(f"invalid {self._label} JSONL on line {self._line_number}: {error}")
             return None
         except (ValueError, RecursionError):
             self.malformed(
-                f"invalid {self._name} JSONL on line {self._line_number}: "
+                f"invalid {self._label} JSONL on line {self._line_number}: "
                 "numeric value is too large or nesting is excessive"
             )
             return None
         if not isinstance(event, dict) or not isinstance(event.get(self.type_field), str):
-            self.malformed(f"malformed {self._name} event on line {self._line_number}")
+            self.malformed(f"malformed {self._label} event on line {self._line_number}")
             return None
         return self.apply(event)
 
@@ -270,12 +275,12 @@ class JsonlConsumer:
 
     def malformed(self, message: str) -> None:
         if self.protocol_error is None:
-            self.retain.text(PROTOCOL_SLOT, message)
+            self.retain.text(_PROTOCOL_SLOT, message)
             self.protocol_error = ResultError("protocol_error", message)
 
     @property
     def failed(self) -> bool:
-        return self._failed
+        return self._failure is not None
 
     def _parse_int(self, value: str) -> int:
         self._check_numeric(value)
@@ -291,13 +296,13 @@ class JsonlConsumer:
 
     def _check_unfinished_limit(self) -> None:
         size = len(self._buffer) - self._start
-        if size > self._limits.event_bytes + 1:
-            raise _limit_failure(f"agent output event exceeded {self._limits.event_bytes} bytes")
-        if size == self._limits.event_bytes + 1 and self._buffer[-1] != CR:
-            raise _limit_failure(f"agent output event exceeded {self._limits.event_bytes} bytes")
+        if size > self._limits.event_bytes + 1 or (
+            size == self._limits.event_bytes + 1 and self._buffer[-1] != CR
+        ):
+            raise _event_limit_failure(self._limits.event_bytes)
 
     def _compact(self) -> None:
-        if self._start and (self._start >= 64 * 1024 or self._start == len(self._buffer)):
+        if self._start and (self._start >= _CHUNK_BYTES or self._start == len(self._buffer)):
             removed = self._start
             del self._buffer[: self._start]
             self._start = 0
@@ -308,13 +313,11 @@ def decode_with(factory: ConsumerFactory, stdout: str) -> DecodedOutput:
     consumer = factory()
     try:
         encoded = stdout.encode("utf-8")
-        for start in range(0, len(encoded), 64 * 1024):
-            consumer.feed(encoded[start : start + 64 * 1024])
+        for start in range(0, len(encoded), _CHUNK_BYTES):
+            consumer.feed(encoded[start : start + _CHUNK_BYTES])
         return consumer.finish()
     except UnicodeEncodeError:
-        return DecodedOutput(
-            error=ResultError("output_encoding", "agent output contains invalid Unicode text")
-        )
+        return DecodedOutput(error=_encoding_error())
     except ConsumerFailure as failure:
         decoded = failure.decoded
         if decoded is None:
@@ -334,9 +337,15 @@ def retained_utf8(value: str) -> bytes:
     try:
         return value.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise ConsumerFailure(
-            ResultError("output_encoding", "agent output contains invalid Unicode text")
-        ) from error
+        raise ConsumerFailure(_encoding_error()) from error
+
+
+def _encoding_error() -> ResultError:
+    return ResultError("output_encoding", "agent output contains invalid Unicode text")
+
+
+def _event_limit_failure(limit: int) -> ConsumerFailure:
+    return _limit_failure(f"agent output event exceeded {limit} bytes")
 
 
 def _usage_values(usage: Usage) -> tuple[int | None, ...]:

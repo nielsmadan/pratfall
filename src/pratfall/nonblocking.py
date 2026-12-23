@@ -31,7 +31,9 @@ def write_nonblocking(
 
 def _writable(descriptor: int, deadline: float | None) -> bool:
     wait = 0.0 if deadline is None else max(0.0, deadline - time.monotonic())
+    poller = select.poll()
     try:
-        return bool(select.select([], [descriptor], [], wait)[1])
+        poller.register(descriptor, select.POLLOUT)
+        return bool(poller.poll(wait * 1000))
     except ValueError as error:
         raise OSError(errno.EBADF, str(error)) from error
