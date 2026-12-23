@@ -27,7 +27,6 @@ from pratfall.cli import presentation as presentation_module
 from pratfall.cli.doctor import (
     AgentCheck,
     ConfigCheck,
-    Which,
     _doctor,
     _doctor_inventory,
     _version_result,
@@ -45,7 +44,7 @@ from pratfall.cli.parsing import (
     run_options_text,
     run_selector,
 )
-from pratfall.cli.presentation import display_width
+from pratfall.cli.presentation import Which, display_width
 from pratfall.cli.shell_completion import _run_flags
 from pratfall.config import init_config, load_config, resolve_profile, supports_setting
 from pratfall.errors import PratError
@@ -611,6 +610,45 @@ def test_trust_rejects_config(arguments: list[str], capsys: pytest.CaptureFixtur
     assert capsys.readouterr().err == (
         "prat: a --config file is already trusted; trust a directory with prat trust DIR\n"
     )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (
+            ["--config", "team.toml", "version"],
+            "prat: version does not read config; --config is not supported\n",
+        ),
+        (
+            ["--config", "team.toml", "completion", "bash"],
+            "prat: completion does not read config; --config is not supported\n",
+        ),
+    ],
+)
+def test_version_and_completion_reject_config(
+    arguments: list[str], expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(arguments) == 2
+    assert capsys.readouterr().err == expected
+
+
+@pytest.mark.parametrize("arguments", [["version"], ["--version"]])
+def test_main_handles_oserror_on_final_stdout_flush(
+    arguments: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    silenced: list[str] = []
+
+    class FailingFlush:
+        def write(self, text: str) -> int:
+            return len(text)
+
+        def flush(self) -> None:
+            raise OSError("no space left on device")
+
+    monkeypatch.setattr(sys, "stdout", FailingFlush())
+    monkeypatch.setattr(cli_module, "_silence_broken_stream", silenced.append)
+    assert main(arguments) == 1
+    assert silenced == ["stdout"]
 
 
 def test_trust_list_shows_sorted_directories_and_marks_missing_ones(
@@ -4044,3 +4082,100 @@ def test_workflow_refusal_skips_when_config_flag_has_no_value(
 def test_stderr_is_tty_handles_stream_without_isatty(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "stderr", object())
     assert presentation_module._stderr_is_tty() is False
+
+
+def test_management_json_internal_failure_emits_json_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boom(*_args: object) -> int:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(dispatch_module, "_dispatch", boom)
+    assert main(["list", "--json"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    payload = json.loads(captured.out)
+    assert payload["schema_version"] == 1
+    assert payload["status"] == "error"
+    assert payload["exit_code"] == 1
+    assert payload["error"]["code"] == "internal_error"
+    assert "RuntimeError: boom" in payload["error"]["message"]
+
+
+def test_management_text_internal_failure_prints_diagnostic(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boom(*_args: object) -> int:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(dispatch_module, "_dispatch", boom)
+    assert main(["list"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "RuntimeError: boom" in captured.err
+
+
+def test_management_json_internal_failure_after_emit_does_not_emit_second_json(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def emit_then_boom(
+        _args: object,
+        _cwd: object,
+        _environ: object,
+        latch: presentation_module._StdoutLatch | None = None,
+    ) -> int:
+        presentation_module._emit({"ok": True}, [], json_mode=True, latch=latch)
+        raise RuntimeError("after emit")
+
+    monkeypatch.setattr(dispatch_module, "_dispatch", emit_then_boom)
+    assert main(["list", "--json"]) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"schema_version": 1, "ok": True}
+    assert "RuntimeError: after emit" in captured.err
+
+
+def test_emit_config_warnings_skips_silencing_stderr_for_progress_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    silenced: list[str] = []
+    monkeypatch.setattr(presentation_module, "_silence_broken_stream", silenced.append)
+    diagnostics = presentation_module._ProgressDiagnostics()
+
+    def boom(_self: object) -> None:
+        raise OSError("broken")
+
+    monkeypatch.setattr(presentation_module._ProgressDiagnostics, "open", boom)
+    config = Config(path=tmp_path / "config.toml", warnings=("shadowed",))
+    with pytest.raises(PratError, match="cannot write config warnings"):
+        presentation_module._emit_config_warnings(config, diagnostics, {}, stderr_is_tty=False)
+    assert silenced == []
+    assert diagnostics.failed is True
+
+
+def test_emit_config_warnings_maps_stderr_attribute_error_to_output_io_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "stderr", object())
+    diagnostics = presentation_module._StreamDiagnostics()
+    config = Config(path=tmp_path / "config.toml", warnings=("shadowed",))
+    with pytest.raises(PratError, match="cannot write config warnings") as caught:
+        presentation_module._emit_config_warnings(config, diagnostics, {}, stderr_is_tty=False)
+    assert caught.value.code == "output_io_error"
+
+
+def test_silenced_broken_stream_closes_without_resource_warning_at_exit() -> None:
+    script = (
+        "import io, sys\n"
+        "from pratfall.cli import presentation\n"
+        "sys.stderr = io.StringIO()\n"
+        "presentation._silence_broken_stream('stderr')\n"
+        "assert 'stderr' in presentation._DEVNULL_STREAMS\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-W", "error::ResourceWarning", "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "ResourceWarning" not in completed.stderr

@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal, cast
 
-from pratfall.consumer import ConsumerFailure, RejectedJson, Retention
+from pratfall.consumer import ConsumerFailure, RejectedJson, Retention, decoder_reason
 from pratfall.errors import PratError, reason_with_path
 from pratfall.limits import JSON_DEPTH, NUMERIC_BYTES, SCHEMA_BYTES
 from pratfall.models import JsonValue, OptionOrigin, PreparedSchema, ResultError
@@ -117,6 +117,9 @@ def prepare_schema(
         value = parse_json(text)
         if not isinstance(value, dict | bool):
             raise ValueError("a JSON Schema must be an object or boolean")
+    except json.JSONDecodeError as error:
+        detail = f"{decoder_reason(error)} (line {error.lineno}, column {error.colno})"
+        raise PratError(f"{origin.label}: {detail}", code=origin.code) from error
     except (ValueError, PratError) as error:
         raise PratError(f"{origin.label}: {error}", code=origin.code) from error
     if transport == "inline":

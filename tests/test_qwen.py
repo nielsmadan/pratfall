@@ -360,7 +360,7 @@ def test_qwen_schema_terminal_result_parity(value: object, chunk: int) -> None:
     decoded = consumer.finish()
     assert decoded == qwen.decode_schema(text) == ADAPTERS["qwen"].for_schema(True).decode(text)
     assert decoded.error is None
-    assert decoded.structured_output_present and decoded.structured_output == value
+    assert decoded.structured_output == value
     assert json.loads(decoded.output) == value
     assert decoded.reported_models == ("root-model",)
     assert decoded.usage == Usage(input_tokens=3, output_tokens=2, cached_input_tokens=1)
@@ -396,7 +396,7 @@ def test_qwen_schema_ignores_child_and_tool_answers() -> None:
             result(structured_result={"wrong": 2}, parent_tool_use_id="child"),
         )
     )
-    assert decoded.output == "" and not decoded.structured_output_present
+    assert decoded.output == "" and decoded.structured_output is None
     assert decoded.error is not None and decoded.error.code == "protocol_error"
 
 
@@ -441,7 +441,7 @@ def test_qwen_schema_strict_terminal_value(payload: str, code: str) -> None:
     )
     decoded = qwen.decode_schema(text)
     assert decoded.error is not None and decoded.error.code == code
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
 
 
 @pytest.mark.parametrize(

@@ -843,9 +843,10 @@ def test_sequential_workflow_runs_one_step_at_a_time(
         cwd: Path,
         limit: int,
         open_files: int,
+        environ: Mapping[str, str] | None = None,
     ) -> subprocess.Popen[bytes]:
         live_at_spawn.append(sum(process.poll() is None for process in spawned))
-        process = real_spawn(launcher, spec, cwd, limit, open_files)
+        process = real_spawn(launcher, spec, cwd, limit, open_files, environ)
         spawned.append(process)
         return process
 
@@ -1426,8 +1427,9 @@ def spy_spawn(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[bytes]]:
         cwd: Path,
         limit: int,
         open_files: int,
+        environ: Mapping[str, str] | None = None,
     ) -> subprocess.Popen[bytes]:
-        process = real_spawn(launcher, spec, cwd, limit, open_files)
+        process = real_spawn(launcher, spec, cwd, limit, open_files, environ)
         spawned.append(process)
         return process
 
@@ -1678,7 +1680,7 @@ def notify_on_a_terminal(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> lis
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(workflow_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     return calls
 
 

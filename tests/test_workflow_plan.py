@@ -465,10 +465,36 @@ def test_usage_and_cost_are_null_when_no_step_reports_them() -> None:
 
 
 def test_step_result_reports_structured_output_only_when_present() -> None:
-    absent = step_result({**child(output="plain"), "structured_output": None})
+    absent = step_result(child(output="plain"))
+    explicit_null = step_result({**child(output="plain"), "structured_output": None})
     present = step_result({**child(output="[]"), "structured_output": ["a", "b"]})
-    assert (absent.structured_output_present, absent.structured_output) == (False, None)
-    assert (present.structured_output_present, present.structured_output) == (True, ["a", "b"])
+    assert absent.structured_output is None
+    assert "structured_output" not in absent.payload
+    assert explicit_null.structured_output is None
+    assert "structured_output" in explicit_null.payload
+    assert explicit_null.payload["structured_output"] is None
+    assert present.structured_output == ["a", "b"]
+    assert present.payload["structured_output"] == ["a", "b"]
+
+
+def test_step_result_preserves_extra_error_keys_except_summary() -> None:
+    failed = step_result(
+        {
+            **child(status="error", exit_code=1),
+            "error": {
+                "code": "provider_error",
+                "message": "rate limited",
+                "summary": "short summary",
+                "retry_after": 30,
+            },
+        }
+    )
+    assert failed.error == ResultError("provider_error", "rate limited", "short summary")
+    assert failed.payload["error"] == {
+        "code": "provider_error",
+        "message": "rate limited",
+        "retry_after": 30,
+    }
 
 
 def fan(
@@ -615,6 +641,11 @@ def test_labels_are_short_unique_single_line_items_otherwise_the_index() -> None
 def test_items_that_look_like_index_labels_get_their_own_index() -> None:
     items = ("#2", "y" * 81, "#07", "#x", "a#1")
     assert item_labels(items) == ("#1", "#2", "#3", "#x", "a#1")
+
+
+def test_items_with_bidi_controls_fall_back_to_their_index() -> None:
+    items = ("safe.py", "rlo\u202e.py", "lre\u202a.py", "lri\u2066.py", "pdi\u2069.py")
+    assert item_labels(items) == ("safe.py", "#2", "#3", "#4", "#5")
 
 
 def test_instance_with_as_gets_upstream_input_without_the_each_source() -> None:

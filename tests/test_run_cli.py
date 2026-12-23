@@ -2175,6 +2175,7 @@ def test_a_failed_run_on_a_terminal_ends_with_one_closing_line(
         ({"TERM": "xterm-256color"}, True, True),
         ({"CLICOLOR_FORCE": "1"}, False, True),
         ({"CLICOLOR_FORCE": "0"}, False, False),
+        ({"CLICOLOR_FORCE": ""}, False, False),
         ({"CLICOLOR_FORCE": "1", "NO_COLOR": "1"}, False, False),
         ({"CLICOLOR_FORCE": "1", "TERM": "dumb"}, False, False),
     ],
@@ -2396,7 +2397,7 @@ def test_notify_fires_after_a_successful_run_with_expected_osc9_bytes(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "success"
@@ -2414,7 +2415,7 @@ def test_configured_notify_method_overrides_detection(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     assert main(["cx", "prompt", "--config", str(config)]) == 0
     assert len(calls) == 1
     assert re.fullmatch(
@@ -2432,7 +2433,7 @@ def test_no_notify_flag_suppresses_notification_and_leaves_output_unchanged(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     assert main(["cx", "prompt", "--config", str(config), "--json", "--no-notify"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "success"
@@ -2449,7 +2450,7 @@ def test_config_notify_false_suppresses_notification(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "success"
@@ -2466,7 +2467,7 @@ def test_failing_native_exit_still_notifies_with_failed_wording(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 7
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "error"
@@ -2486,7 +2487,7 @@ def test_dry_run_does_not_notify(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     assert main(["cx", "prompt", "--config", str(config), "--dry-run", "--json"]) == 0
     capsys.readouterr()
     assert calls == []
@@ -2502,7 +2503,7 @@ def test_notify_skipped_when_stderr_is_not_a_tty(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 0
     capsys.readouterr()
     assert calls == []
@@ -2516,7 +2517,7 @@ def test_default_threshold_suppresses_a_fast_run(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["duration_ms"] < 10000
@@ -2536,7 +2537,7 @@ def test_send_raising_preserves_exit_code_and_stdout(
     def boom(_payload: bytes) -> None:
         raise OSError("no tty")
 
-    monkeypatch.setattr(dispatch_module, "send", boom)
+    monkeypatch.setattr("pratfall.notify.send", boom)
     assert main(["cx", "prompt", "--config", str(config), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "success"
@@ -5422,9 +5423,16 @@ def test_step_never_reads_process_stdin(
     seen: list[object] = []
     real = dispatch_module._run_command
 
-    def spy(arguments: list[str], cwd: Path, environ: Mapping[str, str], step: object) -> int:
-        seen.append(sys.stdin)
-        return real(arguments, cwd, environ, step)  # type: ignore[arg-type]
+    def spy(
+        arguments: list[str],
+        cwd: Path,
+        environ: Mapping[str, str],
+        step: object,
+        *,
+        stdin: object = None,
+    ) -> int:
+        seen.append(stdin)
+        return real(arguments, cwd, environ, step, stdin=stdin)  # type: ignore[arg-type]
 
     monkeypatch.setattr(dispatch_module, "_run_command", spy)
     monkeypatch.setattr(sys, "stdin", io.StringIO("SENTINEL"))
@@ -5543,7 +5551,7 @@ def test_step_mode_never_notifies(
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     calls: list[bytes] = []
-    monkeypatch.setattr(dispatch_module, "send", calls.append)
+    monkeypatch.setattr("pratfall.notify.send", calls.append)
     spec = step_spec(["cx", "--notify", "--config", str(config)], "prompt")
     assert run_step(spec, tmp_path) == 0
     assert step_result(capsys)["status"] == "success"

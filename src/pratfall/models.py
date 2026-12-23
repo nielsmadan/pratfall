@@ -15,6 +15,7 @@ ResultStatus = Literal["success", "error", "interrupted", "timeout"]
 NotifyMethod = Literal["auto", "osc9", "osc777", "osc99", "bel"]
 NOTIFY_METHODS: tuple[NotifyMethod, ...] = ("auto", "osc9", "osc777", "osc99", "bel")
 PROVIDERS = ("openrouter",)
+SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -147,7 +148,7 @@ class Config:
     local_digest: str | None = None
     local_source: Path | None = None
     replaced: Mapping[str, Path] = field(default_factory=lambda: MappingProxyType({}))
-    shadowed: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    shadowed: tuple[tuple[str, str], ...] = ()
     blocked: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
@@ -201,7 +202,6 @@ class DecodedOutput:
     reported_models: tuple[str, ...] | None = None
     cost_usd: int | float | None = None
     structured_output: JsonValue = None
-    structured_output_present: bool = False
 
 
 @dataclass(frozen=True)
@@ -234,4 +234,3 @@ class NormalizedResult:
     cost_usd: int | float | None
     native_session_id: str | None = None
     structured_output: JsonValue = None
-    structured_output_present: bool = False

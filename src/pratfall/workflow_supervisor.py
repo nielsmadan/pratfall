@@ -59,6 +59,7 @@ from pratfall.workflow_plan import (
     ready_work,
     step_arguments,
     step_input,
+    step_spec,
     synthesized_result,
 )
 
@@ -194,6 +195,7 @@ class _Supervision:
     cwd: Path
     selector: selectors.BaseSelector
     open_files: int
+    environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
     signals: list[int] = field(default_factory=list)
     outcomes: list[StepOutcome] = field(default_factory=list)
     outputs: dict[str, str] = field(default_factory=dict)
@@ -207,14 +209,20 @@ class _Supervision:
     relay: _Relay = field(default_factory=_Relay)
 
 
-def supervise(prepared: PreparedWorkflow, launcher: tuple[str, ...], cwd: Path) -> Supervised:
+def supervise(
+    prepared: PreparedWorkflow,
+    launcher: tuple[str, ...],
+    cwd: Path,
+    environ: Mapping[str, str] | None = None,
+) -> Supervised:
+    base_env = os.environ if environ is None else environ
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     target = _raised_open_files(soft, hard, _max_files_per_process())
     if target is not None:
         _set_open_files(target, hard)
     try:
         with selectors.DefaultSelector() as selector:
-            state = _Supervision(prepared, launcher, cwd, selector, soft)
+            state = _Supervision(prepared, launcher, cwd, selector, soft, base_env)
             with handling(_recorder(state), _WORKFLOW_SIGNALS):
                 try:
                     _launch_ready(state)
@@ -314,17 +322,21 @@ def _start(state: _Supervision, step: WorkflowStep, index: int | None) -> None:
     if problem is not None:
         _record(state, step, index, synthesized_result("error", INVALID_ARGUMENTS, problem))
         return
-    spec = {
-        "version": 1,
-        "parent": os.getpid(),
-        "arguments": list(arguments),
-        "input": text,
-        "config_digest": prepared.config_digest,
-        "status_lines": prepared.status_lines,
-    }
+    spec = step_spec(
+        arguments,
+        text,
+        parent=os.getpid(),
+        config_digest=prepared.config_digest,
+        status_lines=prepared.status_lines,
+    )
     try:
         process = _spawn(
-            state.launcher, spec, state.cwd, prepared.prompt_limit.size, state.open_files
+            state.launcher,
+            spec,
+            state.cwd,
+            prepared.prompt_limit.size,
+            state.open_files,
+            state.environ,
         )
     except PratError as error:
         _record(
@@ -364,6 +376,7 @@ def _spawn(
     cwd: Path,
     prompt_limit: int,
     open_files: int,
+    environ: Mapping[str, str] | None = None,
 ) -> subprocess.Popen[bytes]:
     limit = workflow_spec_bytes(prompt_limit)
     encoded = json.dumps(spec).encode("utf-8")
@@ -398,7 +411,7 @@ def _spawn(
             stderr=subprocess.PIPE,
             start_new_session=True,
             env={
-                **os.environ,
+                **(os.environ if environ is None else environ),
                 SPEC_BYTES_VARIABLE: str(limit),
                 OPEN_FILES_VARIABLE: str(open_files),
             },

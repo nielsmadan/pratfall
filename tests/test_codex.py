@@ -315,7 +315,6 @@ def test_codex_schema_final_message_parity(value: object, chunk: int) -> None:
     decoded = consumer.finish()
     assert decoded == codex.decode_schema(text) == bound.decode(text)
     assert decoded.error is None
-    assert decoded.structured_output_present
     assert decoded.structured_output == value
     assert json.loads(decoded.output) == value
     assert decoded.usage == Usage(24_901, 8_960, 0, 8, 0)
@@ -364,7 +363,7 @@ def test_codex_schema_bad_final_keeps_safe_partial(last: str) -> None:
 )
 def test_codex_schema_completion_and_failure(ending: list[dict[str, object]]) -> None:
     decoded = codex.decode_schema(codex_stream(schema_message("null"), *ending))
-    assert decoded.output == "null" and decoded.structured_output_present
+    assert decoded.output == "null" and decoded.structured_output is None
     assert decoded.error is not None
     assert decoded.error.code == (
         "provider_error" if ending and ending[-1]["type"] == "turn.failed" else "protocol_error"
@@ -373,7 +372,7 @@ def test_codex_schema_completion_and_failure(ending: list[dict[str, object]]) ->
 
 def test_codex_schema_missing_message() -> None:
     decoded = codex.decode_schema(codex_stream({"type": "turn.completed", "usage": codex_usage()}))
-    assert decoded.output == "" and not decoded.structured_output_present
+    assert decoded.output == "" and decoded.structured_output is None
     assert decoded.error is not None and decoded.error.code == "protocol_error"
 
 
@@ -387,7 +386,7 @@ def test_codex_schema_replacement_refunds_and_charges_both_representations() -> 
         consumer.finish()
     assert failure.value.decoded is not None
     assert failure.value.decoded.output == "null"
-    assert failure.value.decoded.structured_output_present
+    assert failure.value.decoded.structured_output is None
 
 
 @pytest.mark.parametrize(

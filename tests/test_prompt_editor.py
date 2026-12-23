@@ -7,6 +7,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import termios
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -657,3 +658,28 @@ def test_editor_outcome_raises_on_error_or_nonzero_exit(
     with pytest.raises(PratError) as caught:
         prompt_editor._editor_outcome(code, detail, None)
     assert (str(caught.value), caught.value.code) == (message, "invalid_arguments")
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ((errno.ENOTTY, "Inappropriate ioctl for device"), "inappropriate ioctl for device"),
+        (("Terminal attributes unavailable",), "terminal attributes unavailable"),
+    ],
+)
+def test_termios_error_formats_reason_without_tuple_repr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    args: tuple[object, ...],
+    expected: str,
+) -> None:
+    def fail_edit(*_args: object) -> None:
+        raise termios.error(*args)
+
+    monkeypatch.setattr(prompt_editor, "_edit", fail_edit)
+    with pytest.raises(PratError) as caught:
+        prompt_editor.edit_prompt(b"draft", tmp_path, {"VISUAL": "vi"})
+    assert (str(caught.value), caught.value.code) == (
+        f"cannot edit prompt: {expected}",
+        "invalid_arguments",
+    )

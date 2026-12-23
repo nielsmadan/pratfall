@@ -2,8 +2,6 @@ from pratfall.errors import PratError
 from pratfall.models import Options
 
 OPENROUTER_KEY = "OPENROUTER_API_KEY"
-KEY_AGENTS = frozenset({"claude", "codex"})
-ESTIMATED_COST_AGENTS = frozenset({"claude"})
 _MODEL_PREFIX = "openrouter/"
 
 

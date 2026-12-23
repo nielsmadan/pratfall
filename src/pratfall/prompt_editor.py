@@ -54,7 +54,15 @@ def edit_prompt(
                     path = Path(file.name)
                 _edit([*command, str(path)], invocation_cwd, state, flag)
                 return read_edited_prompt(path, state, limit)
-        except (OSError, ValueError, termios.error) as error:
+        except termios.error as error:
+            detail = (
+                error.args[1]
+                if len(error.args) > 1 and isinstance(error.args[1], str) and error.args[1]
+                else str(error)
+            )
+            reason = detail[:1].lower() + detail[1:]
+            raise PratError(f"cannot edit prompt: {reason}", code="invalid_arguments") from error
+        except (OSError, ValueError) as error:
             raise PratError(
                 f"cannot edit prompt: {reason_with_path(error)}", code="invalid_arguments"
             ) from error

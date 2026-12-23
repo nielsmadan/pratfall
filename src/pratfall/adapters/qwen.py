@@ -357,5 +357,4 @@ class _SchemaConsumer(_Consumer):
             decoded,
             output=self.answer.output,
             structured_output=self.answer.value,
-            structured_output_present=True,
         )

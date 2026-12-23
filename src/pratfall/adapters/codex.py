@@ -407,7 +407,6 @@ class _SchemaConsumer(_Consumer):
             output=self.answer.output if self.answer is not None else "",
             session_id=self.state.session_id,
             structured_output=self.answer.value if self.answer is not None else None,
-            structured_output_present=self.answer is not None,
             usage=self.state.usage,
             error=error,
         )

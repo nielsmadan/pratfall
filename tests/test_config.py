@@ -1433,6 +1433,33 @@ def test_shadow_warnings_come_from_both_files_and_replacements_stay_apart(
     assert config.workflows == {}
 
 
+def test_same_name_shadowed_entries_in_global_and_local_are_both_retained(
+    tmp_path: Path,
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    global_path.write_text('version=1\n[profiles.cx]\nagent="codex"\n', encoding="utf-8")
+    local = write_config(tmp_path, 'version=1\n[profiles.cx]\nagent="claude"\n')
+    config = load_config(local, cwd=Path.cwd(), env=os.environ)
+    expected = (
+        (
+            "profiles.cx",
+            (
+                f"{global_path}: profiles.cx is shadowed by the alias 'cx' of the built-in agent "
+                "'codex'; rename it"
+            ),
+        ),
+        (
+            "profiles.cx",
+            (
+                f"{local}: profiles.cx is shadowed by the alias 'cx' of the built-in agent "
+                "'codex'; rename it"
+            ),
+        ),
+    )
+    assert config.shadowed == expected
+    assert config.warnings == tuple(message for _, message in expected)
+
+
 def test_templates_named_like_built_ins_stay_available(tmp_path: Path) -> None:
     path = write_config(tmp_path, 'version=1\n[templates.cc]\nprompt="Review"\n')
     config = load_config(path, cwd=Path.cwd(), env=os.environ)

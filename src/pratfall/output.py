@@ -11,6 +11,7 @@ from pratfall.codes import (
     signal_name,
 )
 from pratfall.models import (
+    SCHEMA_VERSION,
     DecodedOutput,
     NormalizedResult,
     ResolvedProfile,
@@ -30,7 +31,11 @@ def normalize(
     resolved: ResolvedProfile,
     process: ProcessResult,
     decoded: DecodedOutput,
+    *,
+    estimated_cost: bool = False,
 ) -> NormalizedResult:
+    if estimated_cost and resolved.options.provider is not None:
+        decoded = replace(decoded, cost_usd=None)
     status, exit_code, error = _outcome(resolved, process, decoded)
     return _result(resolved, process, decoded, status, exit_code, error)
 
@@ -138,7 +143,6 @@ def _result(
         status=status,
         output=decoded.output.rstrip("\r\n"),
         structured_output=decoded.structured_output,
-        structured_output_present=decoded.structured_output_present,
         exit_code=exit_code,
         native_exit_code=native_exit_code,
         native_signal=native_signal,
@@ -154,11 +158,10 @@ def _result(
 def result_dict(result: NormalizedResult, *, include_summary: bool = False) -> dict[str, object]:
     validate_json(result.structured_output)
     payload = asdict(result)
-    payload.pop("structured_output_present")
     error = payload["error"]
     if error is not None and (not include_summary or error["summary"] is None):
         del error["summary"]
-    return {"schema_version": 1, **payload}
+    return {"schema_version": SCHEMA_VERSION, **payload}
 
 
 def validation_error(

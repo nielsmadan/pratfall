@@ -1,3 +1,4 @@
+import atexit
 import json
 import os
 import shlex
@@ -11,9 +12,11 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import ClassVar, Literal, NamedTuple, Protocol, TextIO
 
+from pratfall.codes import INTERNAL_ERROR, exit_code_for
 from pratfall.errors import PratError, plain_reason
 from pratfall.limits import DEFAULT_MAX_PARALLEL, WORKFLOW_EACH_ITEMS
 from pratfall.models import (
+    SCHEMA_VERSION,
     Activity,
     Config,
     Invocation,
@@ -29,6 +32,8 @@ from pratfall.nonblocking import (
 )
 from pratfall.notify import format_duration
 from pratfall.prompt_input import PromptLimit, argument_limit_text, size_text
+
+Which = Callable[[str], str | None]
 
 ACTIVITY_LABELS: Mapping[Activity, str] = MappingProxyType(
     {
@@ -58,18 +63,42 @@ def _problems_error(problems: Sequence[PratError]) -> PratError:
     return PratError("; ".join(map(str, problems)), code=problems[0].code)
 
 
-def _emit(payload: dict[str, object], lines: list[str], *, json_mode: bool) -> None:
+@dataclass
+class _StdoutLatch:
+    emitted: bool = False
+
+
+def _emit(
+    payload: dict[str, object],
+    lines: list[str],
+    *,
+    json_mode: bool,
+    latch: _StdoutLatch | None = None,
+) -> None:
     if json_mode:
-        print(json.dumps({"schema_version": 1, **payload}, ensure_ascii=False))
+        _emit_json({"schema_version": SCHEMA_VERSION, **payload}, latch)
     else:
         for line in lines:
-            print(line)
+            if latch is None:
+                print(line)
+            else:
+                _emit_stdout(line, latch)
 
 
 # devnull replacements assigned to sys.stdout/stderr stay referenced for the
 # process lifetime, so a broken-stream recovery is not garbage-collected and
 # closed under the test harness (pytest hooks ResourceWarning on the GC close).
 _DEVNULL_STREAMS: dict[str, TextIO] = {}
+
+
+def _close_devnull_streams() -> None:
+    while _DEVNULL_STREAMS:
+        _, stream = _DEVNULL_STREAMS.popitem()
+        with suppress(OSError):
+            stream.close()
+
+
+atexit.register(_close_devnull_streams)
 
 
 def each_options(step: WorkflowStep) -> list[str]:
@@ -84,6 +113,17 @@ def each_options(step: WorkflowStep) -> list[str]:
         ("overflow=truncate", step.overflow == "truncate"),
     )
     return [option for option, shown in candidates if shown]
+
+
+def each_fields(step: WorkflowStep) -> dict[str, object]:
+    return {
+        "each": step.each,
+        "split": None if step.each is None else step.split,
+        "as": step.as_parameter,
+        "max_parallel": None if step.each is None else step.max_parallel,
+        "max_items": None if step.each is None else step.max_items,
+        "overflow": None if step.each is None else step.overflow,
+    }
 
 
 _CONTROL_ESCAPES: Mapping[int, str] = MappingProxyType(
@@ -158,7 +198,7 @@ _TONE_CODES: Mapping[Tone, str] = MappingProxyType({"failure": "1;31", "warning"
 def colour_enabled(environ: Mapping[str, str], *, tty: bool) -> bool:
     if environ.get("NO_COLOR") or environ.get("TERM") == "dumb":
         return False
-    return tty or environ.get("CLICOLOR_FORCE", "0") != "0"
+    return tty or environ.get("CLICOLOR_FORCE", "") not in {"", "0"}
 
 
 def labelled(tone: Tone, message: str, *, colour: bool) -> str:
@@ -167,12 +207,29 @@ def labelled(tone: Tone, message: str, *, colour: bool) -> str:
     return f"{label} {_escape_controls(message)}\n"
 
 
-def _stderr_colour() -> bool:
-    return colour_enabled(os.environ, tty=_stderr_is_tty())
+def _stderr_colour(
+    environ: Mapping[str, str] | None = None, *, stderr_is_tty: bool | None = None
+) -> bool:
+    return colour_enabled(
+        os.environ if environ is None else environ,
+        tty=_stderr_is_tty() if stderr_is_tty is None else stderr_is_tty,
+    )
 
 
-def _print_diagnostic(message: object, tone: Tone = "failure") -> None:
-    sys.stderr.write(labelled(tone, str(message), colour=_stderr_colour()))
+def _print_diagnostic(
+    message: object,
+    tone: Tone = "failure",
+    *,
+    environ: Mapping[str, str] | None = None,
+    stderr_is_tty: bool | None = None,
+) -> None:
+    sys.stderr.write(
+        labelled(
+            tone,
+            str(message),
+            colour=_stderr_colour(environ, stderr_is_tty=stderr_is_tty),
+        )
+    )
 
 
 class _Diagnostics(Protocol):
@@ -310,18 +367,33 @@ def _diagnostics_for(*, progress: bool) -> _Diagnostics:
     return _ProgressDiagnostics() if progress else _StreamDiagnostics()
 
 
-def _config_warnings(config: Config, diagnostics: _Diagnostics) -> None:
+def _emit_config_warnings(
+    config: Config,
+    diagnostics: _Diagnostics,
+    environ: Mapping[str, str] | None = None,
+    *,
+    stderr_is_tty: bool | None = None,
+) -> None:
     if not config.warnings:
         return
+    start_errors: tuple[type[Exception], ...] = (*diagnostics.start_errors, AttributeError)
+    write_errors: tuple[type[Exception], ...] = (*diagnostics.write_errors, AttributeError)
     try:
         diagnostics.open()
-        colour = _stderr_colour()
+    except start_errors as error:
+        diagnostics.close()
+        diagnostics.fail()
+        raise PratError(
+            f"cannot write config warnings: {plain_reason(error)}", code="output_io_error"
+        ) from error
+    try:
+        colour = _stderr_colour(environ, stderr_is_tty=stderr_is_tty)
         for warning in config.warnings:
             diagnostics.text(labelled("warning", f"warning: {warning}", colour=colour))
         diagnostics.flush()
-    except (AttributeError, OSError, ValueError) as error:
+    except write_errors as error:
         diagnostics.close()
-        _silence_broken_stream("stderr")
+        diagnostics.fail()
         raise PratError(
             f"cannot write config warnings: {plain_reason(error)}", code="output_io_error"
         ) from error
@@ -352,6 +424,10 @@ def _stderr_is_tty() -> bool:
         return False
 
 
+def stderr_is_tty() -> bool:
+    return _stderr_is_tty()
+
+
 def _stdin_is_tty() -> bool:
     try:
         return sys.stdin.isatty()
@@ -366,8 +442,8 @@ def _stdout_is_tty() -> bool:
         return False
 
 
-def _status_lines(*, progress: bool) -> bool:
-    return progress or _stderr_is_tty()
+def _status_lines(*, progress: bool, stderr_is_tty: bool | None = None) -> bool:
+    return progress or (_stderr_is_tty() if stderr_is_tty is None else stderr_is_tty)
 
 
 def _presentation_error(error: Exception) -> ResultError:
@@ -376,9 +452,20 @@ def _presentation_error(error: Exception) -> ResultError:
     )
 
 
-@dataclass
-class _StdoutLatch:
-    emitted: bool = False
+def _internal_failure(
+    error: Exception,
+    payload: Callable[[str], Mapping[str, object]],
+    latch: _StdoutLatch,
+    *,
+    json_mode: bool,
+) -> int:
+    message = _internal_message(error)
+    with suppress(OSError, ValueError):
+        if json_mode and not latch.emitted:
+            _emit_json(payload(message), latch)
+        else:
+            _print_diagnostic(message)
+    return exit_code_for(INTERNAL_ERROR)
 
 
 _SCHEMA_TRANSPORT_TEXT: Mapping[str, str] = MappingProxyType(
@@ -407,7 +494,7 @@ def preview_parts(
     if schema is not None and schema.path is not None:
         argv = [arg.replace(schema.path, "<temporary prepared schema>") for arg in argv]
     payload = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "dry_run": True,
         "agent": resolved.agent.name,
         "profile": resolved.profile,
@@ -465,7 +552,7 @@ def _preview(
 ) -> None:
     parts = preview_parts(resolved, invocation, cwd, prompt)
     if json_mode:
-        _emit_stdout(json.dumps(parts.payload, ensure_ascii=False), latch)
+        _emit_json(parts.payload, latch)
         return
     stdin = ["prompt:", parts.stdin] if parts.stdin else []
     _emit_stdout("\n".join([*parts.lines, *stdin]), latch)
@@ -482,9 +569,17 @@ def _emit_stdout(text: str, latch: _StdoutLatch) -> None:
         latch.emitted = latch.emitted or committed
 
 
+def _emit_json(payload: Mapping[str, object], latch: _StdoutLatch | None = None) -> None:
+    text = json.dumps(payload, ensure_ascii=False)
+    if latch is None:
+        print(text)
+    else:
+        _emit_stdout(text, latch)
+
+
 def _emit_result(result: dict[str, object], latch: _StdoutLatch, *, json_mode: bool) -> None:
     if json_mode:
-        _emit_stdout(json.dumps(result, ensure_ascii=False), latch)
+        _emit_json(result, latch)
         return
     output = result["output"]
     if isinstance(output, str) and output:

@@ -12,6 +12,7 @@ from pratfall.notify import (
     DEFAULT_NOTIFY_AFTER,
     Notification,
     Sequence,
+    after_run,
     detect_sequence,
     encode,
     notification_for,
@@ -139,6 +140,12 @@ def test_encode_sanitizes_separators_and_control_characters() -> None:
     note = Notification(title="p;r\x7fat", body="a;b\nc\x1bd\x9ceéf")
 
     assert encode(note, "osc777", {}) == ("\x1b]777;notify;p,r at;a,b c d eéf\x07".encode())
+
+
+def test_encode_sanitizes_bidi_controls() -> None:
+    note = Notification(title="p\u202erat", body="a\u202ab\u2066c\u2069d")
+
+    assert encode(note, "osc777", {}) == b"\x1b]777;notify;p rat;a b c d\x07"
 
 
 @pytest.mark.parametrize(
@@ -282,3 +289,33 @@ def test_send_closes_the_descriptor_and_swallows_a_failed_write(
 
     assert closed == opened
     assert signal.getsignal(signal.SIGTTOU) is _sentinel
+
+
+def test_after_run_sends_encoded_notification_when_eligible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[bytes] = []
+    monkeypatch.setattr("pratfall.notify.send", sent.append)
+    after_run(
+        "Codex",
+        Options(notify_after=0),
+        "success",
+        1500,
+        {"TERM_PROGRAM": "iTerm.app"},
+        stderr_is_tty=True,
+    )
+    assert sent == [b"\x1b]9;prat: Codex done in 1.5s\x07"]
+
+
+def test_after_run_skips_when_not_a_tty(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[bytes] = []
+    monkeypatch.setattr("pratfall.notify.send", sent.append)
+    after_run(
+        "Codex",
+        Options(notify_after=0),
+        "success",
+        1500,
+        {"TERM_PROGRAM": "iTerm.app"},
+        stderr_is_tty=False,
+    )
+    assert sent == []

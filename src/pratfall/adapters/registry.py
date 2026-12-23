@@ -29,6 +29,7 @@ from pratfall.adapters import (
     vibe,
     warp,
 )
+from pratfall.adapters.providers import OPENROUTER_KEY
 from pratfall.consumer import ConsumerFactory, decode_with
 from pratfall.models import DecodedOutput, Invocation, PreparedSchema, ResolvedProfile
 
@@ -53,6 +54,9 @@ class Adapter:
     schema_consumer: ConsumerFactory | None = None
     validate_schema: Callable[[PreparedSchema], None] | None = None
     for_version: Callable[[str], "Adapter"] | None = None
+    warnings: Callable[[ResolvedProfile], tuple[str, ...]] | None = None
+    provider_key: str | None = None
+    estimated_cost: bool = False
     decode: Callable[[str], DecodedOutput] = field(init=False)
 
     def for_schema(self, enabled: bool) -> Self:
@@ -103,6 +107,8 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             whole_document=claude.decode,
             schema_transport="inline",
             schema_whole_document=claude.decode_schema,
+            provider_key=OPENROUTER_KEY,
+            estimated_cost=True,
         ),
         "codex": Adapter(
             build=codex.build,
@@ -111,6 +117,7 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             consumer=codex.consumer,
             schema_transport="file",
             schema_consumer=codex.schema_consumer,
+            provider_key=OPENROUTER_KEY,
         ),
         "gemini": Adapter(
             build=gemini.build,
@@ -143,6 +150,7 @@ ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
             validate=cursor.validate,
             prompt_delivery="argument",
             whole_document=cursor.decode,
+            warnings=cursor.warnings,
         ),
         "openclaw": Adapter(
             build=openclaw.build,

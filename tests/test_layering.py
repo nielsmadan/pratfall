@@ -61,7 +61,6 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
     "workflow_plan": frozenset(
         {
             "codes",
-            "config",
             "errors",
             "fences",
             "limits",
@@ -146,7 +145,7 @@ SIBLING_IMPORTS_ALLOWED: Mapping[str, Mapping[str, frozenset[str]]] = {
         "providers": frozenset(),
         "whole_json": frozenset(),
         "opencode_stream": frozenset({"accounting"}),
-        "registry": frozenset(ADAPTER_AGENT_IMPORTS),
+        "registry": frozenset((*ADAPTER_AGENT_IMPORTS, "providers")),
         **ADAPTER_AGENT_IMPORTS,
     },
     "cli": {
@@ -155,7 +154,7 @@ SIBLING_IMPORTS_ALLOWED: Mapping[str, Mapping[str, frozenset[str]]] = {
         "shell_completion": frozenset({"parsing"}),
         "doctor": frozenset({"presentation"}),
         "workflow_run": frozenset({"parsing", "presentation"}),
-        "listing": frozenset({"doctor", "parsing", "presentation"}),
+        "listing": frozenset({"parsing", "presentation"}),
         "dispatch": frozenset(
             {"doctor", "listing", "parsing", "presentation", "shell_completion", "workflow_run"}
         ),
@@ -389,6 +388,17 @@ def test_the_top_level_package_is_never_a_declared_import() -> None:
         source for source, roots in PACKAGE_ROOT_IMPORTS_ALLOWED.items() if PACKAGE in roots
     )
     assert declared == []
+
+
+def test_external_adapter_imports_only_target_registry() -> None:
+    violations = sorted(
+        f"{source} -> {target}"
+        for source, target in _edges()
+        if _group(source) != "adapters"
+        and _group(target) == "adapters"
+        and target != "pratfall.adapters.registry"
+    )
+    assert violations == []
 
 
 def test_runtime_imports_only_the_standard_library() -> None:

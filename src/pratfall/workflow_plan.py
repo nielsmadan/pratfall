@@ -18,16 +18,24 @@ from pratfall.codes import (
     exit_code_for,
 )
 from pratfall.codes import interrupted_by as interrupted_message
-from pratfall.config import step_prompt
 from pratfall.errors import PratError
 from pratfall.fences import extract_code
 from pratfall.limits import WORKFLOW_RESULT_BYTES
-from pratfall.models import Config, JsonValue, ResultError, Usage, Workflow, WorkflowStep
+from pratfall.models import (
+    SCHEMA_VERSION,
+    Config,
+    JsonValue,
+    ResultError,
+    Usage,
+    Workflow,
+    WorkflowStep,
+)
 from pratfall.prompt_templates import template_parameters
 
 _USAGE_FIELDS = tuple(field.name for field in fields(Usage))
 _LABEL_CHARACTERS = 80
 _INDEX_LABEL = re.compile(r"#[0-9]+")
+_BIDI_CONTROLS = frozenset(map(chr, (*range(0x202A, 0x202F), *range(0x2066, 0x206A))))
 
 
 _CORE_RESULT_KEYS = frozenset(
@@ -53,8 +61,9 @@ class StepResult:
     usage: Mapping[str, int | None] | None
     cost_usd: int | float | None
     error: ResultError | None
-    structured_output_present: bool = False
     structured_output: JsonValue = None
+    has_structured_output: bool = False
+    error_extra: Mapping[str, object] = field(default_factory=dict)
     extra: Mapping[str, object] = field(default_factory=dict)
 
     @property
@@ -78,6 +87,62 @@ class WorkflowResult:
     duration_ms: int
 
 
+class ParsedStepSpec(NamedTuple):
+    arguments: tuple[str, ...]
+    text: str | None
+    config_digest: str | None
+    status_lines: bool
+    parent: int
+
+
+def step_spec(
+    arguments: Sequence[str],
+    text: str | None,
+    *,
+    parent: int,
+    config_digest: str | None,
+    status_lines: bool,
+) -> dict[str, object]:
+    return {
+        "version": 1,
+        "parent": parent,
+        "arguments": list(arguments),
+        "input": text,
+        "config_digest": config_digest,
+        "status_lines": status_lines,
+    }
+
+
+def parse_step_spec(raw: object) -> ParsedStepSpec:
+    if not isinstance(raw, dict):
+        raise PratError("workflow step spec must be a JSON object", code=INVALID_ARGUMENTS)
+    version = raw.get("version")
+    if type(version) is not int or version != 1:
+        raise PratError("workflow step spec version must be 1", code=INVALID_ARGUMENTS)
+    arguments = raw.get("arguments")
+    if not isinstance(arguments, list) or not all(isinstance(item, str) for item in arguments):
+        raise PratError(
+            "workflow step spec arguments must be a list of strings", code=INVALID_ARGUMENTS
+        )
+    parent = raw.get("parent")
+    if type(parent) is not int:
+        raise PratError("workflow step spec parent must be an integer", code=INVALID_ARGUMENTS)
+    if "input" not in raw:
+        raise PratError("workflow step spec must include input", code=INVALID_ARGUMENTS)
+    text = raw["input"]
+    if text is not None and not isinstance(text, str):
+        raise PratError("workflow step spec input must be a string or null", code=INVALID_ARGUMENTS)
+    digest = raw.get("config_digest")
+    if digest is not None and not isinstance(digest, str):
+        raise PratError(
+            "workflow step spec config_digest must be a string or null", code=INVALID_ARGUMENTS
+        )
+    status_lines = raw.get("status_lines", False)
+    if not isinstance(status_lines, bool):
+        raise PratError("workflow step spec status_lines must be a boolean", code=INVALID_ARGUMENTS)
+    return ParsedStepSpec(tuple(arguments), text, digest, status_lines, parent)
+
+
 _TRAILING_RESULT_KEYS = frozenset({"items", "dropped"})
 
 
@@ -93,8 +158,12 @@ def _step_payload(result: StepResult) -> dict[str, object]:
         payload["duration_ms"] = result.duration_ms
     payload["usage"] = result.usage
     payload["cost_usd"] = result.cost_usd
-    payload["error"] = None if error is None else {"code": error.code, "message": error.message}
-    if result.structured_output_present:
+    payload["error"] = (
+        None
+        if error is None
+        else {"code": error.code, "message": error.message, **result.error_extra}
+    )
+    if result.has_structured_output or result.structured_output is not None:
         payload["structured_output"] = result.structured_output
     for key in ("items", "dropped"):
         if key in result.extra:
@@ -106,6 +175,13 @@ def step_result(payload: Mapping[str, Any]) -> StepResult:
     error = payload["error"]
     duration_ms = payload.get("duration_ms")
     extra = {key: value for key, value in payload.items() if key not in _CORE_RESULT_KEYS}
+    error_extra = (
+        {}
+        if error is None
+        else {
+            key: value for key, value in error.items() if key not in {"code", "message", "summary"}
+        }
+    )
     return StepResult(
         status=payload["status"],
         exit_code=payload["exit_code"],
@@ -116,8 +192,9 @@ def step_result(payload: Mapping[str, Any]) -> StepResult:
         error=None
         if error is None
         else ResultError(error["code"], error["message"], error.get("summary")),
-        structured_output_present=payload.get("structured_output") is not None,
         structured_output=payload.get("structured_output"),
+        has_structured_output="structured_output" in payload,
+        error_extra=error_extra,
         extra=extra,
     )
 
@@ -134,6 +211,12 @@ def parse_step_result(raw: bytes | bytearray) -> StepResult:
         if problem is None:
             return step_result(value)
     raise ValueError(problem)
+
+
+def step_prompt(config: Config, step: WorkflowStep) -> str | None:
+    profile = config.profiles.get(step.selector)
+    template = None if profile is None else profile.prompt
+    return None if template is None else template.prompt
 
 
 def workflow_prompts(config: Config, workflow: Workflow) -> dict[str, str | None]:
@@ -403,7 +486,7 @@ def workflow_result(
     failure = _first_failure(workflow, outcomes, results)
     status, exit_code, output, error, summary = _summary(workflow, results, failure, interrupted_by)
     payload: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "workflow": name,
         "status": status,
         "exit_code": exit_code,
@@ -444,7 +527,7 @@ def _synthesized_payload(
     status: str, code: Code, message: str, exit_code: int | None
 ) -> dict[str, object]:
     return {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "status": status,
         "exit_code": exit_code_for(code) if exit_code is None else exit_code,
         "output": "",
@@ -459,7 +542,7 @@ def early_result(
     name: str, status: str, code: Code, message: str, exit_code: int | None = None
 ) -> dict[str, object]:
     failure = _synthesized_payload(status, code, message, exit_code)
-    return {"schema_version": 1, "workflow": name} | failure | {"steps": []}
+    return {"schema_version": SCHEMA_VERSION, "workflow": name} | failure | {"steps": []}
 
 
 def _line_items(output: str) -> tuple[str, ...]:
@@ -542,7 +625,10 @@ def _labelable(item: str) -> bool:
         len(item) <= _LABEL_CHARACTERS
         and _INDEX_LABEL.fullmatch(item) is None
         and item.splitlines() == [item]
-        and all(unicodedata.category(character) != "Cc" for character in item)
+        and all(
+            unicodedata.category(character) != "Cc" and character not in _BIDI_CONTROLS
+            for character in item
+        )
     )
 
 
@@ -596,8 +682,8 @@ def _with_items(result: StepResult, entries: list[dict[str, object]], dropped: i
     return replace(
         result,
         duration_ms=result.duration_ms or 0,
-        structured_output_present=False,
         structured_output=None,
+        has_structured_output=False,
         extra={"items": entries, "dropped": dropped},
     )
 

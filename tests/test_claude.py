@@ -256,7 +256,6 @@ def test_claude_schema_answer_is_authoritative_without_string_result(
     assert decoded == claude.decode_schema(text)
     assert decoded == ADAPTERS["claude"].for_schema(True).decode(text)
     assert decoded.error is None
-    assert decoded.structured_output_present
     assert decoded.structured_output == answer
     assert decoded.output == json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
     assert decoded.usage == Usage(input_tokens=7, output_tokens=9)
@@ -270,7 +269,7 @@ def test_claude_schema_missing_answer_preserves_partial_text_and_accounting() ->
     value["result"] = "partial explanation"
     decoded = claude.decode_schema(json.dumps(value))
     assert decoded.output == "partial explanation"
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
     assert decoded.usage == Usage(input_tokens=7, output_tokens=9)
     assert decoded.error == ResultError(
         "protocol_error", "Claude Code success is missing structured_output"
@@ -286,7 +285,7 @@ def test_claude_schema_rejects_malformed_answer(answer: object, code: str) -> No
     decoded = claude.decode_schema(json.dumps(value))
     assert decoded.output == "safe partial text"
     assert decoded.error is not None and decoded.error.code == code
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
     assert decoded.cost_usd == 0.125
 
 
@@ -299,7 +298,7 @@ def test_claude_schema_provider_retry_failure_preserves_error_and_accounting() -
     assert decoded.error == ResultError("provider_error", "retries exhausted")
     assert decoded.cost_usd == 0.125
     assert decoded.usage == Usage(input_tokens=7, output_tokens=9)
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
 
 
 def test_claude_schema_counts_encoded_answer_twice() -> None:
@@ -322,7 +321,7 @@ def test_claude_schema_retains_only_models_within_record_limit() -> None:
     assert decoded.reported_models == models[:RECORD_COUNT]
     assert decoded.usage == Usage(input_tokens=7, output_tokens=9)
     assert decoded.cost_usd == 0.125
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
 
 
 @pytest.mark.parametrize(
@@ -347,7 +346,7 @@ def test_claude_schema_retains_only_accepted_accounting(
     assert decoded.usage == expected_usage
     assert decoded.cost_usd == expected_cost
     assert decoded.reported_models is None
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
 
 
 def test_claude_schema_drops_rejected_protocol_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -361,7 +360,7 @@ def test_claude_schema_drops_rejected_protocol_error(monkeypatch: pytest.MonkeyP
     assert decoded.usage is None
     assert decoded.cost_usd == 0.125
     assert decoded.reported_models == ("schema-model",)
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
 
 
 def test_claude_schema_bounds_nesting_before_emission() -> None:
@@ -372,7 +371,7 @@ def test_claude_schema_bounds_nesting_before_emission() -> None:
     assert decoded.error is not None
     assert decoded.error.code == "protocol_error"
     assert "nesting" in decoded.error.message
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
 
 
 def test_claude_ordinary_output_ignores_structured_payload() -> None:
@@ -382,7 +381,6 @@ def test_claude_ordinary_output_ignores_structured_payload() -> None:
     assert decoded.output == "ordinary text"
     assert decoded.error is None
     assert decoded.structured_output is None
-    assert not decoded.structured_output_present
 
 
 def test_claude_passes_the_session_label_through() -> None:

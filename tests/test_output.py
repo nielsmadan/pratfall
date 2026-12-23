@@ -416,3 +416,11 @@ def test_the_closing_line_bounds_the_provider_failure_it_appends() -> None:
     assert result.error.summary == (
         "Codex exited with status 1 after 42ms; " + "y" * 4096 + " [diagnostic truncated]"
     )
+
+
+def test_estimated_cost_is_nulled_only_when_provider_is_set() -> None:
+    decoded = DecodedOutput(output="ok", cost_usd=0.05)
+    with_provider = replace(RESOLVED, options=replace(RESOLVED.options, provider="openrouter"))
+    assert normalize(RESOLVED, process(), decoded, estimated_cost=True).cost_usd == 0.05
+    assert normalize(with_provider, process(), decoded, estimated_cost=True).cost_usd is None
+    assert normalize(with_provider, process(), decoded, estimated_cost=False).cost_usd == 0.05

@@ -28,7 +28,9 @@ TERM_PROGRAM_SEQUENCES: Mapping[str, Sequence] = MappingProxyType(
     }
 )
 
-_UNSAFE = dict.fromkeys((*range(0x20), *range(0x7F, 0xA0)), " ") | {ord(";"): ","}
+_UNSAFE = dict.fromkeys(
+    (*range(0x20), *range(0x7F, 0xA0), *range(0x202A, 0x202F), *range(0x2066, 0x206A)), " "
+) | {ord(";"): ","}
 
 
 @dataclass(frozen=True)
@@ -140,3 +142,18 @@ def send(payload: bytes, path: str = TTY_PATH) -> None:
     finally:
         if previous is not None:
             signal.signal(signal.SIGTTOU, previous)
+
+
+def after_run(
+    label: str,
+    options: Options,
+    status: str,
+    duration_ms: int,
+    environ: Mapping[str, str],
+    *,
+    stderr_is_tty: bool,
+) -> None:
+    if not should_notify(options, status, duration_ms, stderr_is_tty=stderr_is_tty):
+        return
+    notification = notification_for(label, status, duration_ms)
+    send(encode(notification, options.notify_method or "auto", environ))

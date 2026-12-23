@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -6,16 +6,18 @@ from typing import NamedTuple
 
 from pratfall.catalog import AGENTS
 from pratfall.cli.presentation import (
+    Which,
     _emit,
     _error_payload,
     _escape_controls,
     _print_diagnostic,
     _problem_records,
     _problems_error,
+    _StdoutLatch,
     render_table,
 )
 from pratfall.codes import INTERRUPTED, SIGNAL_EXIT_BASE, interrupted_by, signal_cause
-from pratfall.config import UntrustedConfigError, agent_command
+from pratfall.config import UntrustedConfigError, agent_command, agent_executable
 from pratfall.errors import PratError
 from pratfall.interruption import InterruptionState, handler_for, handling
 from pratfall.models import AgentSpec, Config, Invocation, ResultError
@@ -25,8 +27,6 @@ VERSION_TIMEOUT = 3.0
 RUN_VERSION_TIMEOUT = 15.0
 VERSION_OUTPUT_LIMIT = 64 * 1024
 VERSION_LIMITS = RunLimits(stdout=VERSION_OUTPUT_LIMIT, stderr=VERSION_OUTPUT_LIMIT)
-
-Which = Callable[[str], str | None]
 
 
 @dataclass(frozen=True)
@@ -63,10 +63,6 @@ class ConfigCheck:
     notes: tuple[str, ...]
 
 
-def agent_executable(config: Config, agent: AgentSpec) -> str:
-    return config.commands.get(agent.name, agent.command)[0]
-
-
 def _doctor_inventory(
     config: Config, which: Which, interruption: InterruptionState | None = None
 ) -> list[AgentCheck]:
@@ -95,7 +91,7 @@ def _track_interruption(state: _DoctorState) -> Iterator[None]:
             raise_immediately = False
 
 
-def _doctor(
+def _doctor_report(
     checked: ConfigCheck,
     *,
     json_mode: bool,
@@ -103,16 +99,14 @@ def _doctor(
     cwd: Path,
     which: Which,
     version_timeout: float | None = None,
-) -> int:
+) -> tuple[dict[str, object], list[str], int, str | None]:
     if not json_mode:
         for note in checked.notes:
             _print_diagnostic(f"note: {note}", "plain")
     config = checked.config
     if not versions:
         records = _doctor_inventory(config, which)
-        payload, lines, exit_code, _ = _doctor_result(checked, records, versions=False)
-        _emit(payload, lines, json_mode=json_mode)
-        return exit_code
+        return _doctor_result(checked, records, versions=False)
 
     timeout = VERSION_TIMEOUT if version_timeout is None else version_timeout
     records = []
@@ -143,12 +137,40 @@ def _doctor(
                 prepared = choose()
     except _DoctorInterrupted:
         prepared = choose()
+    return prepared
 
+
+def _emit_doctor(
+    prepared: tuple[dict[str, object], list[str], int, str | None],
+    *,
+    json_mode: bool,
+    latch: _StdoutLatch | None = None,
+) -> int:
     payload, lines, exit_code, message = prepared
-    _emit(payload, lines, json_mode=json_mode)
+    _emit(payload, lines, json_mode=json_mode, latch=latch)
     if message is not None and not json_mode:
         _print_diagnostic(message)
     return exit_code
+
+
+def _doctor(
+    checked: ConfigCheck,
+    *,
+    json_mode: bool,
+    versions: bool,
+    cwd: Path,
+    which: Which,
+    version_timeout: float | None = None,
+) -> int:
+    prepared = _doctor_report(
+        checked,
+        json_mode=json_mode,
+        versions=versions,
+        cwd=cwd,
+        which=which,
+        version_timeout=version_timeout,
+    )
+    return _emit_doctor(prepared, json_mode=json_mode)
 
 
 def _doctor_result(

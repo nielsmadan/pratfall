@@ -6,7 +6,6 @@ from pathlib import Path
 
 from pratfall.adapters.registry import ADAPTERS
 from pratfall.catalog import AGENTS, BY_SELECTOR
-from pratfall.cli.doctor import Which, agent_executable
 from pratfall.cli.parsing import (
     _HELP_WIDTH,
     LIST_SECTIONS,
@@ -14,8 +13,21 @@ from pratfall.cli.parsing import (
     selector_help,
     selector_usage,
 )
-from pratfall.cli.presentation import _escape_controls, display_width, each_options, render_table
-from pratfall.config import option_origins, reject_blocked, resolve_profile, supports_setting
+from pratfall.cli.presentation import (
+    Which,
+    _escape_controls,
+    display_width,
+    each_fields,
+    each_options,
+    render_table,
+)
+from pratfall.config import (
+    agent_executable,
+    option_origins,
+    reject_blocked,
+    resolve_profile,
+    supports_setting,
+)
 from pratfall.models import (
     NO_TIMEOUT,
     AgentSpec,
@@ -229,12 +241,7 @@ def _workflow_record(
                 "after": list(step.after),
                 "input": step.input,
                 "bind": dict(step.bind),
-                "each": step.each,
-                "split": None if step.each is None else step.split,
-                "as": step.as_parameter,
-                "max_parallel": None if step.each is None else step.max_parallel,
-                "max_items": None if step.each is None else step.max_items,
-                "overflow": None if step.each is None else step.overflow,
+                **each_fields(step),
             }
             for step in workflow.steps
         ],

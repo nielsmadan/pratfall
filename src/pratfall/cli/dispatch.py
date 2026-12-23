@@ -3,17 +3,21 @@ import json
 import shlex
 import shutil
 import sys
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, closing, contextmanager, suppress
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import BinaryIO, NamedTuple
+from typing import BinaryIO, NamedTuple, TextIO
 
-from pratfall.adapters.cursor import warnings as cursor_warnings
-from pratfall.adapters.providers import ESTIMATED_COST_AGENTS, KEY_AGENTS, OPENROUTER_KEY
 from pratfall.adapters.registry import ADAPTER_VARIANTS, ADAPTERS, Adapter
 from pratfall.catalog import MANAGEMENT_COMMANDS
-from pratfall.cli.doctor import RUN_VERSION_TIMEOUT, ConfigCheck, _doctor, probe_version
+from pratfall.cli.doctor import (
+    RUN_VERSION_TIMEOUT,
+    ConfigCheck,
+    _doctor_report,
+    _emit_doctor,
+    probe_version,
+)
 from pratfall.cli.listing import View, _origin_text, help_page, help_text, list_view
 from pratfall.cli.parsing import (
     HelpRequest,
@@ -33,14 +37,16 @@ from pratfall.cli.parsing import (
 from pratfall.cli.presentation import (
     PreviewParts,
     PromptPreview,
-    _config_warnings,
     _Diagnostics,
     _diagnostics_for,
     _emit,
+    _emit_config_warnings,
+    _emit_json,
     _emit_result,
     _error_payload,
     _escape_controls,
     _guard,
+    _internal_failure,
     _internal_message,
     _presentation_error,
     _preview,
@@ -49,12 +55,12 @@ from pratfall.cli.presentation import (
     _problems_error,
     _status_lines,
     _stderr_colour,
-    _stderr_is_tty,
     _stdout_is_tty,
     _StdoutLatch,
     _StreamDiagnostics,
     labelled,
     preview_parts,
+    stderr_is_tty,
 )
 from pratfall.cli.shell_completion import _completion_script
 from pratfall.cli.workflow_run import StepPreparer, WorkflowSetup, refuse_flags, run_workflow
@@ -102,7 +108,8 @@ from pratfall.models import (
     ResolvedProfile,
     ResultError,
 )
-from pratfall.notify import encode, format_duration, notification_for, send, should_notify
+from pratfall.notify import after_run as notify_after_run
+from pratfall.notify import format_duration
 from pratfall.option_paths import (
     expand_path,
     prepare_attachments,
@@ -138,6 +145,7 @@ from pratfall.runner import (
     run,
 )
 from pratfall.schema import prepare_schema
+from pratfall.workflow_plan import parse_step_spec
 
 
 def _config_view(config: Config, files: tuple[ConfigFile, ...], notes: tuple[str, ...]) -> View:
@@ -221,7 +229,7 @@ def _validate_profile_native_arguments(
 
 
 def _audit_config(config: Config) -> tuple[tuple[PratError, ...], tuple[str, ...]]:
-    found: list[PratError] = [PratError(text) for text in config.shadowed.values()]
+    found: list[PratError] = [PratError(text) for _, text in config.shadowed]
     notes: list[str] = []
     for name in config.profile_layers:
         if name in config.blocked:
@@ -258,9 +266,19 @@ def _validate_selected_native_arguments(config: Config, selector: str) -> None:
         _validate_profile_native_arguments(config, selector)
 
 
-def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> int:
+def _dispatch(
+    args: argparse.Namespace,
+    cwd: Path,
+    environ: Mapping[str, str],
+    latch: _StdoutLatch | None = None,
+) -> int:
     match (args.command, getattr(args, "config_command", None)):
         case ("completion", _):
+            if args.config is not None:
+                raise PratError(
+                    "completion does not read config; --config is not supported",
+                    code="invalid_arguments",
+                )
             if args.json:
                 raise PratError(
                     "completion prints shell code; --json is not supported",
@@ -273,6 +291,7 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
                 {"files": [_file_record(file) for file in files]},
                 [_file_line(file, cwd, environ) for file in files],
                 json_mode=args.json,
+                latch=latch,
             )
         case ("config", "init"):
             path, trust_hint = _init_config(args, cwd, environ)
@@ -280,32 +299,56 @@ def _dispatch(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -
                 {"path": str(path), "created": True},
                 [_escape_controls(f"Created {path}")],
                 json_mode=args.json,
+                latch=latch,
             )
             if trust_hint is not None:
                 _print_diagnostic(trust_hint, "plain")
         case ("config", "validate"):
-            return _validate_config(args, cwd, environ)
+            return _validate_config(args, cwd, environ, latch=latch)
         case ("trust", _):
-            _trust(args, cwd, environ)
+            _trust(args, cwd, environ, latch=latch)
         case ("version", _):
-            _emit({"version": prat_version()}, [f"prat {prat_version()}"], json_mode=args.json)
+            if args.config is not None:
+                raise PratError(
+                    "version does not read config; --config is not supported",
+                    code="invalid_arguments",
+                )
+            _emit(
+                {"version": prat_version()},
+                [f"prat {prat_version()}"],
+                json_mode=args.json,
+                latch=latch,
+            )
         case ("help", _):
-            _help_command(args.topic, HelpRequest(None, args.config, args.json), cwd, environ)
+            _help_command(
+                args.topic, HelpRequest(None, args.config, args.json), cwd, environ, latch=latch
+            )
         case ("doctor", _):
-            return _doctor_command(args, cwd, environ)
+            return _doctor_command(args, cwd, environ, latch=latch)
         case ("list", _):
             check_list_section(args.section)
             config = load_config(args.config, cwd=cwd, env=environ)
-            _config_warnings(config, _StreamDiagnostics())
+            _emit_config_warnings(
+                config,
+                _StreamDiagnostics(),
+                environ,
+                stderr_is_tty=stderr_is_tty(),
+            )
             width = shutil.get_terminal_size().columns if _stdout_is_tty() else None
             payload, lines = list_view(config, args.section, width=width, which=shutil.which)
-            _emit(payload, lines, json_mode=args.json)
+            _emit(payload, lines, json_mode=args.json, latch=latch)
         case _:
             raise PratError(f"unexpected command {args.command!r}", code=INTERNAL_ERROR)
     return 0
 
 
-def _validate_config(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> int:
+def _validate_config(
+    args: argparse.Namespace,
+    cwd: Path,
+    environ: Mapping[str, str],
+    *,
+    latch: _StdoutLatch | None = None,
+) -> int:
     files = config_files(args.config, cwd=cwd, env=environ) if args.json else ()
     try:
         config = load_config(args.config, cwd=cwd, env=environ)
@@ -316,19 +359,25 @@ def _validate_config(args: argparse.Namespace, cwd: Path, environ: Mapping[str, 
             for problem in problems:
                 _print_diagnostic(problem)
             return error.exit_code
-        return _emit_problems(files, problems, ())
+        return _emit_problems(files, problems, (), latch=latch)
     problems, variant_notes = _audit_config(config)
     notes = (*replacement_warnings(config), *variant_notes)
     if problems:
-        return _report_problems(config, files, problems, notes, json_mode=args.json)
-    _config_warnings(config, _StreamDiagnostics())
+        return _report_problems(config, files, problems, notes, json_mode=args.json, latch=latch)
+    _emit_config_warnings(config, _StreamDiagnostics(), environ, stderr_is_tty=stderr_is_tty())
     _print_notes(notes, json_mode=args.json)
     payload, lines = _config_view(config, files, notes)
-    _emit(payload, lines, json_mode=args.json)
+    _emit(payload, lines, json_mode=args.json, latch=latch)
     return 0
 
 
-def _doctor_command(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> int:
+def _doctor_command(
+    args: argparse.Namespace,
+    cwd: Path,
+    environ: Mapping[str, str],
+    *,
+    latch: _StdoutLatch | None = None,
+) -> int:
     try:
         files = config_files(args.config, cwd=cwd, env=environ)
     except PratError as error:
@@ -338,9 +387,14 @@ def _doctor_command(args: argparse.Namespace, cwd: Path, environ: Mapping[str, s
         )
     else:
         checked = _check_config(args.config, files, cwd, environ)
-    return _doctor(
-        checked, json_mode=args.json, versions=args.versions, cwd=cwd, which=shutil.which
+    prepared = _doctor_report(
+        checked,
+        json_mode=args.json,
+        versions=args.versions,
+        cwd=cwd,
+        which=shutil.which,
     )
+    return _emit_doctor(prepared, json_mode=args.json, latch=latch)
 
 
 def _check_config(
@@ -384,10 +438,15 @@ def _load_failure(
     return fallback, problems, tuple(path for path, _ in failures)
 
 
-def _warn_except_collisions(config: Config) -> None:
-    collisions = tuple(config.shadowed.values())
+def _warn_except_collisions(config: Config, environ: Mapping[str, str] | None = None) -> None:
+    collisions = frozenset(text for _, text in config.shadowed)
     others = tuple(warning for warning in config.warnings if warning not in collisions)
-    _config_warnings(replace(config, warnings=others), _StreamDiagnostics())
+    _emit_config_warnings(
+        replace(config, warnings=others),
+        _StreamDiagnostics(),
+        environ,
+        stderr_is_tty=stderr_is_tty(),
+    )
 
 
 def _init_config(
@@ -430,7 +489,13 @@ def _file_note(file: ConfigFile, cwd: Path, environ: Mapping[str, str]) -> str:
     return line
 
 
-def _trust(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> None:
+def _trust(
+    args: argparse.Namespace,
+    cwd: Path,
+    environ: Mapping[str, str],
+    *,
+    latch: _StdoutLatch | None = None,
+) -> None:
     if args.config is not None:
         raise PratError(
             "a --config file is already trusted; trust a directory with prat trust DIR",
@@ -451,6 +516,7 @@ def _trust(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> N
                 for path, exists in directories
             ],
             json_mode=args.json,
+            latch=latch,
         )
     elif args.revoke:
         path, revoked = revoke_directory(args.directory or ".", cwd=cwd, env=environ)
@@ -458,6 +524,7 @@ def _trust(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> N
             {"path": str(path), "trusted": False},
             [_escape_controls(f"Revoked {path}" if revoked else f"{path} was not trusted")],
             json_mode=args.json,
+            latch=latch,
         )
     else:
         path = trust_directory(args.directory or ".", cwd=cwd, env=environ)
@@ -465,6 +532,7 @@ def _trust(args: argparse.Namespace, cwd: Path, environ: Mapping[str, str]) -> N
             {"path": str(path), "trusted": True},
             [_escape_controls(f"Trusted {path} and everything under it")],
             json_mode=args.json,
+            latch=latch,
         )
 
 
@@ -592,6 +660,7 @@ class _RunPlan:
     json_mode: bool
     trace: bool
     status_lines: bool
+    environ: Mapping[str, str] = field(default_factory=dict)
 
 
 def _execute(plan: _RunPlan, diagnostics: _Diagnostics) -> tuple[ProcessResult, NormalizedResult]:
@@ -636,7 +705,7 @@ def _present_run(
         decoded, native_stderr = _with_decode_cleanup_failure(
             decoded, native_stderr, _cleanup_group(process)
         )
-    result = normalize(resolved, process, decoded)
+    result = normalize(resolved, process, decoded, estimated_cost=plan.adapter.estimated_cost)
     presentation_failed = False
     diagnostics.after_run()
     native_stdout = _trace_stdout(plan, process)
@@ -667,7 +736,7 @@ def _present_run(
                 labelled(
                     "failure",
                     result.error.summary or result.error.message,
-                    colour=_stderr_colour(),
+                    colour=_stderr_colour(plan.environ, stderr_is_tty=stderr_is_tty()),
                 )
             )
         diagnostics.flush()
@@ -676,7 +745,7 @@ def _present_run(
         presentation_failed = True
         diagnostics.fail()
     if presentation_failed:
-        result = normalize(resolved, process, decoded)
+        result = normalize(resolved, process, decoded, estimated_cost=plan.adapter.estimated_cost)
     return process, result
 
 
@@ -698,6 +767,8 @@ class _RunState:
     process: ProcessResult | None = None
     resources: ExitStack = field(default_factory=ExitStack)
     version_cache: dict[_VersionKey, str] | None = None
+    check_limit: bool = True
+    stdin: TextIO | None = None
 
 
 def _run_warnings(config: Config, parsed: RunArguments) -> Config:
@@ -712,8 +783,8 @@ def _run_warnings(config: Config, parsed: RunArguments) -> Config:
     )
 
 
-def _agent_warnings(resolved: ResolvedProfile) -> tuple[str, ...]:
-    return cursor_warnings(resolved) if resolved.agent.name == "cursor" else ()
+def _agent_warnings(adapter: Adapter, resolved: ResolvedProfile) -> tuple[str, ...]:
+    return adapter.warnings(resolved) if adapter.warnings is not None else ()
 
 
 def _print_notes(notes: tuple[str, ...], *, json_mode: bool) -> None:
@@ -729,10 +800,11 @@ def _report_problems(
     notes: tuple[str, ...],
     *,
     json_mode: bool,
+    latch: _StdoutLatch | None = None,
 ) -> int:
     _warn_except_collisions(config)
     if json_mode:
-        return _emit_problems(files, problems, notes)
+        return _emit_problems(files, problems, notes, latch=latch)
     for problem in problems:
         _print_diagnostic(problem)
     _print_notes(notes, json_mode=False)
@@ -740,10 +812,19 @@ def _report_problems(
 
 
 def _emit_problems(
-    files: tuple[ConfigFile, ...], problems: tuple[PratError, ...], notes: tuple[str, ...]
+    files: tuple[ConfigFile, ...],
+    problems: tuple[PratError, ...],
+    notes: tuple[str, ...],
+    *,
+    latch: _StdoutLatch | None = None,
 ) -> int:
     error = _problems_error(problems)
-    _emit({**_error_payload(error), **_validation(files, problems, notes)}, [], json_mode=True)
+    _emit(
+        {**_error_payload(error), **_validation(files, problems, notes)},
+        [],
+        json_mode=True,
+        latch=latch,
+    )
     return error.exit_code
 
 
@@ -770,17 +851,19 @@ def _run_command(
     invocation_cwd: Path,
     environ: Mapping[str, str],
     step: _StepRun | None = None,
+    *,
+    stdin: TextIO | None = None,
 ) -> int:
     request = help_request(arguments) if step is None else None
     if request is not None:
         return _guard(
             lambda: _show_help(request, invocation_cwd, environ),
-            lambda error: _internal_failure(error, _RunState(json_mode=request.json)),
+            lambda error: _run_internal_failure(error, _RunState(json_mode=request.json)),
         )
     state = _RunState(json_mode=step is not None or _json_requested(arguments))
     return _guard(
-        lambda: _run_selected(arguments, invocation_cwd, environ, state, step),
-        lambda error: _internal_failure(error, state),
+        lambda: _run_selected(arguments, invocation_cwd, environ, state, step, stdin=stdin),
+        lambda error: _run_internal_failure(error, state),
     )
 
 
@@ -797,43 +880,55 @@ def _show_help(request: HelpRequest, cwd: Path, environ: Mapping[str, str]) -> i
 
 
 def _help_command(
-    topic: list[str], request: HelpRequest, cwd: Path, environ: Mapping[str, str]
+    topic: list[str],
+    request: HelpRequest,
+    cwd: Path,
+    environ: Mapping[str, str],
+    *,
+    latch: _StdoutLatch | None = None,
 ) -> None:
     if not topic or topic[0] in MANAGEMENT_COMMANDS:
-        _command_help(tuple(topic), json_mode=request.json)
+        _emit_command_help(tuple(topic), json_mode=request.json, latch=latch)
     elif len(topic) > 1:
         raise unrecognized_argument(topic[1], ())
     else:
-        _selector_help(replace(request, selector=topic[0]), cwd, environ)
+        _selector_help(replace(request, selector=topic[0]), cwd, environ, latch=latch)
 
 
-def _command_help(path: tuple[str, ...], *, json_mode: bool) -> None:
+def _emit_command_help(
+    path: tuple[str, ...], *, json_mode: bool, latch: _StdoutLatch | None = None
+) -> None:
     if json_mode:
-        _emit(command_help_page(path), [], json_mode=True)
+        _emit(command_help_page(path), [], json_mode=True, latch=latch)
     else:
         sys.stdout.write(command_help(path))
 
 
-def _selector_help(request: HelpRequest, cwd: Path, environ: Mapping[str, str]) -> None:
+def _selector_help(
+    request: HelpRequest,
+    cwd: Path,
+    environ: Mapping[str, str],
+    *,
+    latch: _StdoutLatch | None = None,
+) -> None:
     if request.selector is None:
-        _command_help((), json_mode=request.json)
+        _emit_command_help((), json_mode=request.json, latch=latch)
         return
     config = load_config(request.config, cwd=cwd, env=environ)
     if request.json:
-        _emit(help_page(config, request.selector, shutil.which), [], json_mode=True)
+        _emit(help_page(config, request.selector, shutil.which), [], json_mode=True, latch=latch)
     else:
         sys.stdout.write(help_text(config, request.selector))
 
 
-def _internal_failure(error: Exception, state: _RunState) -> int:
+def _run_internal_failure(error: Exception, state: _RunState) -> int:
     _cleanup_group(state.process)
-    message = _internal_message(error)
-    with suppress(OSError, ValueError):
-        if state.json_mode and not state.stdout.emitted:
-            print(json.dumps(_internal_payload(message, state.resolved), ensure_ascii=False))
-        else:
-            _print_diagnostic(message)
-    return exit_code_for(INTERNAL_ERROR)
+    return _internal_failure(
+        error,
+        lambda message: _internal_payload(message, state.resolved),
+        state.stdout,
+        json_mode=state.json_mode,
+    )
 
 
 def _internal_payload(message: str, resolved: ResolvedProfile | None) -> dict[str, object]:
@@ -956,13 +1051,14 @@ def _prepare_run_schema(
 def _notify_after_run(
     resolved: ResolvedProfile, result: NormalizedResult, environ: Mapping[str, str]
 ) -> None:
-    if not should_notify(
-        resolved.options, result.status, result.duration_ms, stderr_is_tty=_stderr_is_tty()
-    ):
-        return
-    notification = notification_for(resolved.agent.label, result.status, result.duration_ms)
-    method = resolved.options.notify_method or "auto"
-    send(encode(notification, method, environ))
+    notify_after_run(
+        resolved.agent.label,
+        resolved.options,
+        result.status,
+        result.duration_ms,
+        environ,
+        stderr_is_tty=stderr_is_tty(),
+    )
 
 
 def _finish_run(
@@ -1084,7 +1180,7 @@ def _build_run(
     environ: Mapping[str, str],
     state: _RunState,
     *,
-    check_limit: bool = True,
+    stdin: TextIO | None,
 ) -> _BuiltRun:
     resolved = resolve_profile(
         config, parsed.selector, parsed.options, option_flags(parsed.options)
@@ -1093,23 +1189,22 @@ def _build_run(
     origins = option_origins(config, parsed.selector)
     env = expand_env(resolved.options.env or (), origins, environ)
     prepared = _prepare_run(parsed, config, resolved, invocation_cwd, state, env)
+    agent_environ = _agent_environ(environ, env)
     _check_provider_key(
+        prepared.adapter,
         prepared.resolved,
         option_origins(config, parsed.selector, parsed.options, option_flags(parsed.options)),
-        _agent_environ(environ, env),
+        agent_environ,
     )
     limit_origin = _origin_text(
         config, resolved.agent.name, "max_prompt", origins.get("max_prompt")
     )
     limit = _prompt_limit(prepared.adapter, prepared.resolved, limit_origin)
-    prompt = _run_prompt(
-        parsed,
-        prepared,
-        invocation_cwd,
-        environ,
-        _agent_environ(environ, env),
-        limit=limit if check_limit else PromptLimit(sys.maxsize),
-    )
+    effective_limit = limit if state.check_limit else PromptLimit(sys.maxsize)
+    prompt = _run_prompt(parsed, prepared, invocation_cwd, stdin=stdin, limit=effective_limit)
+    _check_executable(prepared.resolved.command[0], prepared.cwd, agent_environ)
+    if parsed.edit is not None:
+        prompt = edit_prompt(prompt, invocation_cwd, environ, effective_limit, parsed.edit)
     invocation = _with_env(
         prepared.adapter.build(prepared.resolved, prompt), env, origins, resolved.agent, environ
     )
@@ -1129,21 +1224,23 @@ def _step_preparer(
             list(arguments), _StepRun(text, config.local_digest), invocation_cwd, environ
         )
         _validate_selected_native_arguments(config, parsed.selector)
-        state = _RunState(version_cache=version_cache)
-        with _without_stdin(), state.resources:
+        state = _RunState(version_cache=version_cache, check_limit=not markers)
+        with state.resources:
             built = _build_run(
                 parsed,
                 config,
                 invocation_cwd,
                 environ,
                 state,
-                check_limit=not markers,
+                stdin=None,
             )
             _check_marked_size(built.prompt, markers)
             parts = preview_parts(
                 built.prepared.resolved, built.invocation, built.prepared.cwd, built.prompt
             )
-            return parts._replace(warnings=_agent_warnings(built.prepared.resolved))
+            return parts._replace(
+                warnings=_agent_warnings(built.prepared.adapter, built.prepared.resolved)
+            )
 
     return prepare
 
@@ -1153,16 +1250,6 @@ def _check_marked_size(prompt: PromptPreview, markers: tuple[str, ...]) -> None:
     size = len(prompt.text) - sum(prompt.text.count(marker) * len(marker) for marker in encoded)
     if size > prompt.limit.size:
         raise prompt_too_large(None, prompt.limit)
-
-
-@contextmanager
-def _without_stdin() -> Iterator[None]:
-    previous = sys.stdin
-    sys.stdin = None
-    try:
-        yield
-    finally:
-        sys.stdin = previous
 
 
 def _check_stdin_context(
@@ -1194,9 +1281,8 @@ def _run_prompt(
     parsed: RunArguments,
     prepared: _PreparedRun,
     invocation_cwd: Path,
-    environ: Mapping[str, str],
-    agent_environ: Mapping[str, str],
     *,
+    stdin: TextIO | None,
     limit: PromptLimit,
 ) -> bytes:
     template = prepared.template
@@ -1204,7 +1290,7 @@ def _run_prompt(
     prompt = acquire_prompt(
         prepared.bound.source,
         invocation_cwd,
-        None if stdin_context else sys.stdin,
+        None if stdin_context else stdin,
         allow_absent=template is not None or parsed.edit is not None,
         allow_blank=parsed.edit is not None,
         limit=limit,
@@ -1217,11 +1303,7 @@ def _run_prompt(
             allow_blank=parsed.edit is not None,
             limit=limit,
         )
-    prompt = prepend_contexts(parsed.contexts, prompt, invocation_cwd, sys.stdin, limit=limit)
-    _check_executable(prepared.resolved.command[0], prepared.cwd, agent_environ)
-    if parsed.edit is None:
-        return prompt
-    return edit_prompt(prompt, invocation_cwd, environ, limit, parsed.edit)
+    return prepend_contexts(parsed.contexts, prompt, invocation_cwd, stdin, limit=limit)
 
 
 def _with_env(
@@ -1257,14 +1339,18 @@ def _agent_environ(environ: Mapping[str, str], env: tuple[tuple[str, str], ...])
 
 
 def _check_provider_key(
-    resolved: ResolvedProfile, origins: Mapping[str, OptionOrigin], environ: Mapping[str, str]
+    adapter: Adapter,
+    resolved: ResolvedProfile,
+    origins: Mapping[str, OptionOrigin],
+    environ: Mapping[str, str],
 ) -> None:
     provider = resolved.options.provider
-    if provider is None or resolved.agent.name not in KEY_AGENTS or environ.get(OPENROUTER_KEY):
+    key = adapter.provider_key
+    if provider is None or key is None or environ.get(key):
         return
     origin = origins.get("provider", OptionOrigin("provider"))
     raise PratError(
-        f"{origin.label} {provider!r}: {resolved.agent.label} needs {OPENROUTER_KEY} set to "
+        f"{origin.label} {provider!r}: {resolved.agent.label} needs {key} set to "
         "your OpenRouter key in prat's environment or the profile's env",
         code=origin.code,
     )
@@ -1288,6 +1374,7 @@ def _run_plan(
     parsed: RunArguments,
     prepared: _PreparedRun,
     invocation: Invocation,
+    environ: Mapping[str, str],
     *,
     json_mode: bool,
     status_lines: bool,
@@ -1308,6 +1395,7 @@ def _run_plan(
         json_mode=json_mode,
         trace=parsed.trace,
         status_lines=status_lines,
+        environ=environ,
     )
 
 
@@ -1317,6 +1405,8 @@ def _run_selected(
     environ: Mapping[str, str],
     state: _RunState,
     step: _StepRun | None = None,
+    *,
+    stdin: TextIO | None = None,
 ) -> int:
     try:
         try:
@@ -1331,65 +1421,31 @@ def _run_selected(
                 return refused
             raise
         state.json_mode = parsed.json
-        with (
-            state.resources,
-            closing(_diagnostics_for(progress=parsed.progress)) as diagnostics,
-        ):
-            config = load_config(parsed.config, cwd=invocation_cwd, env=environ)
-            if step is not None and config.local_digest != step.config_digest:
-                raise PratError(
-                    f"{parsed.config or '.pratfile'}: local config changed since the workflow "
-                    "started"
-                )
-            if step is None:
-                _config_warnings(_run_warnings(config, parsed), diagnostics)
+        state.stdin = stdin
+        config = load_config(parsed.config, cwd=invocation_cwd, env=environ)
+        if step is not None and config.local_digest != step.config_digest:
+            raise PratError(
+                f"{parsed.config or '.pratfile'}: local config changed since the workflow started"
+            )
+        if step is None and parsed.selector in config.workflows:
+            _emit_config_warnings(
+                _run_warnings(config, parsed),
+                _StreamDiagnostics(),
+                environ,
+                stderr_is_tty=stderr_is_tty(),
+            )
             _validate_selected_native_arguments(config, parsed.selector)
-            if step is None and parsed.selector in config.workflows:
-                diagnostics.close()
-                prepare = _step_preparer(config, invocation_cwd, environ)
-                setup = WorkflowSetup(config, invocation_cwd, prepare)
-                return run_workflow(arguments, parsed, setup, state.stdout)
-            built = _build_run(parsed, config, invocation_cwd, environ, state)
-            prepared, invocation = built.prepared, built.invocation
-            _config_warnings(
-                replace(config, warnings=_agent_warnings(prepared.resolved)), diagnostics
-            )
-            if parsed.dry_run:
-                _preview(
-                    prepared.resolved,
-                    invocation,
-                    prepared.cwd,
-                    state.stdout,
-                    json_mode=state.json_mode,
-                    prompt=built.prompt,
-                )
-                return 0
-            status_lines = (
-                _status_lines(progress=parsed.progress)
-                if step is None
-                else parsed.progress or step.status_lines
-            )
-            plan = _run_plan(
-                parsed, prepared, invocation, json_mode=state.json_mode, status_lines=status_lines
-            )
-            process, result = _execute(plan, diagnostics)
-            state.process = process
-        if (
-            plan.resolved.options.provider is not None
-            and plan.resolved.agent.name in ESTIMATED_COST_AGENTS
-        ):
-            result = replace(result, cost_usd=None)
-        if parsed.extract:
-            result = replace(result, output=extract_code(result.output))
-        _finish_run(plan.resolved, result, state, environ, step=step is not None)
-        return result.exit_code
+            prepare = _step_preparer(config, invocation_cwd, environ)
+            setup = WorkflowSetup(config, invocation_cwd, environ, prepare)
+            return run_workflow(arguments, parsed, setup, state.stdout)
+        return _run_single(parsed, config, invocation_cwd, environ, state, step)
     except InputInterrupted as error:
         exit_code = SIGNAL_EXIT_BASE + error.signum
         payload = validation_error(
             error, "interrupted", exit_code, status="interrupted", resolved=state.resolved
         )
         if state.json_mode:
-            print(json.dumps(payload, ensure_ascii=False))
+            _emit_json(payload, state.stdout)
         else:
             _print_diagnostic(error)
         return exit_code
@@ -1398,10 +1454,69 @@ def _run_selected(
             error, error.code, error.exit_code, status="error", resolved=state.resolved
         )
         if state.json_mode:
-            print(json.dumps(payload, ensure_ascii=False))
+            _emit_json(payload, state.stdout)
         else:
             _print_diagnostic(error)
         return error.exit_code
+
+
+def _run_single(
+    parsed: RunArguments,
+    config: Config,
+    invocation_cwd: Path,
+    environ: Mapping[str, str],
+    state: _RunState,
+    step: _StepRun | None,
+) -> int:
+    with (
+        state.resources,
+        closing(_diagnostics_for(progress=parsed.progress)) as diagnostics,
+    ):
+        if step is None:
+            _emit_config_warnings(
+                _run_warnings(config, parsed),
+                diagnostics,
+                environ,
+                stderr_is_tty=stderr_is_tty(),
+            )
+        _validate_selected_native_arguments(config, parsed.selector)
+        built = _build_run(parsed, config, invocation_cwd, environ, state, stdin=state.stdin)
+        prepared, invocation = built.prepared, built.invocation
+        _emit_config_warnings(
+            replace(config, warnings=_agent_warnings(prepared.adapter, prepared.resolved)),
+            diagnostics,
+            environ,
+            stderr_is_tty=stderr_is_tty(),
+        )
+        if parsed.dry_run:
+            _preview(
+                prepared.resolved,
+                invocation,
+                prepared.cwd,
+                state.stdout,
+                json_mode=state.json_mode,
+                prompt=built.prompt,
+            )
+            return 0
+        status_lines = (
+            _status_lines(progress=parsed.progress, stderr_is_tty=stderr_is_tty())
+            if step is None
+            else parsed.progress or step.status_lines
+        )
+        plan = _run_plan(
+            parsed,
+            prepared,
+            invocation,
+            environ,
+            json_mode=state.json_mode,
+            status_lines=status_lines,
+        )
+        process, result = _execute(plan, diagnostics)
+        state.process = process
+    if parsed.extract:
+        result = replace(result, output=extract_code(result.output))
+    _finish_run(plan.resolved, result, state, environ, step=step is not None)
+    return result.exit_code
 
 
 def _parsed_run(
@@ -1448,46 +1563,17 @@ def _read_step_spec(stdin: BinaryIO, limit: int) -> tuple[list[str], _StepRun, i
         raise PratError(
             f"workflow step spec is not valid JSON: {error}", code="invalid_arguments"
         ) from error
-    return _validated_step_spec(spec)
-
-
-def _validated_step_spec(spec: object) -> tuple[list[str], _StepRun, int]:
-    if not isinstance(spec, dict):
-        raise PratError("workflow step spec must be a JSON object", code="invalid_arguments")
-    version = spec.get("version")
-    if type(version) is not int or version != 1:
-        raise PratError("workflow step spec version must be 1", code="invalid_arguments")
-    arguments = spec.get("arguments")
-    if not isinstance(arguments, list) or not all(isinstance(item, str) for item in arguments):
-        raise PratError(
-            "workflow step spec arguments must be a list of strings", code="invalid_arguments"
-        )
-    parent = spec.get("parent")
-    if type(parent) is not int:
-        raise PratError("workflow step spec parent must be an integer", code="invalid_arguments")
-    if "input" not in spec:
-        raise PratError("workflow step spec must include input", code="invalid_arguments")
-    text = spec["input"]
-    if text is not None and not isinstance(text, str):
-        raise PratError(
-            "workflow step spec input must be a string or null", code="invalid_arguments"
-        )
-    digest = spec.get("config_digest")
-    if digest is not None and not isinstance(digest, str):
-        raise PratError(
-            "workflow step spec config_digest must be a string or null", code="invalid_arguments"
-        )
-    status_lines = spec.get("status_lines", False)
-    if not isinstance(status_lines, bool):
-        raise PratError(
-            "workflow step spec status_lines must be a boolean", code="invalid_arguments"
-        )
-    return list(arguments), _StepRun(text, digest, status_lines), parent
+    parsed = parse_step_spec(spec)
+    return (
+        list(parsed.arguments),
+        _StepRun(parsed.text, parsed.config_digest, parsed.status_lines),
+        parsed.parent,
+    )
 
 
 def _step_failure(error: PratError) -> int:
     payload = validation_error(error, error.code, error.exit_code, status="error", resolved=None)
-    print(json.dumps(payload, ensure_ascii=False))
+    _emit_json(payload, _StdoutLatch())
     return error.exit_code
 
 
@@ -1503,5 +1589,4 @@ def _step_command(
     except PratError as error:
         return _step_failure(error)
     watch_parent(parent)
-    with _without_stdin():
-        return _run_command(arguments, invocation_cwd, environ, step)
+    return _run_command(arguments, invocation_cwd, environ, step, stdin=None)

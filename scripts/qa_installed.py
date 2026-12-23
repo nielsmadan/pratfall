@@ -4597,7 +4597,6 @@ def _assert_schema_result(
     assert result["schema_version"] == 1
     assert result["output"] == json.dumps(_SCHEMA_ANSWER, ensure_ascii=False, separators=(",", ":"))
     assert result["structured_output"] == _SCHEMA_ANSWER
-    assert "structured_output_present" not in result
     assert result["status"] == ("error" if code else "success")
     assert result["exit_code"] == result["native_exit_code"] == code
     label = {"claude": "Claude Code", "codex": "Codex", "qwen": "Qwen Code"}[agent]

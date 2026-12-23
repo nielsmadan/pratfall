@@ -87,7 +87,7 @@ def test_schema_accepts_input_at_exactly_the_limits(tmp_path: Path, data: bytes)
         (b"[]", "object or boolean"),
         (b"null", "object or boolean"),
         (b'"object"', "object or boolean"),
-        (b"{", "property name"),
+        (b"{", r"expecting property name enclosed in double quotes \(line 1, column 2\)$"),
     ],
 )
 def test_schema_strict_input_guards(tmp_path: Path, data: bytes, message: str) -> None:
@@ -392,7 +392,7 @@ def test_deep_output_is_guarded_before_copy_and_serialization() -> None:
     result = normalize(
         resolved,
         ProcessResult(RawCapture(), b"", 0, 0),
-        DecodedOutput(structured_output=value, structured_output_present=True),
+        DecodedOutput(structured_output=value),
     )
     with pytest.raises(ValueError, match="nesting"):
         result_dict(result)
@@ -507,7 +507,6 @@ def test_schema_fake_run_exact_argv_answer_trace_and_accounting(
         assert result["schema_version"] == 1
         assert result["output"] == '{"answer":42}'
         assert result["structured_output"] == {"answer": 42}
-        assert "structured_output_present" not in result
         assert result["usage"]["input_tokens"] == 2
         assert result["reported_models"] == ["native-model"]
         assert result["cost_usd"] == 0.25
@@ -957,7 +956,7 @@ def test_schema_consumer_custom_numeric_budget(agent: str) -> None:
     consumer.feed(text.encode())
     decoded = consumer.finish()
     assert decoded.error is not None and decoded.error.code == "protocol_error"
-    assert not decoded.structured_output_present
+    assert decoded.structured_output is None
 
 
 @pytest.mark.parametrize(

@@ -350,5 +350,4 @@ def _structured_success(
         decoded,
         output=answer.output,
         structured_output=answer.value,
-        structured_output_present=True,
     )

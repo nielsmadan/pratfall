@@ -1,10 +1,8 @@
 import json
-import os
 import shlex
 import sys
 import time
 from collections.abc import Mapping
-from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
@@ -17,19 +15,21 @@ from pratfall.cli.parsing import (
 )
 from pratfall.cli.presentation import (
     PreviewParts,
+    _emit_json,
     _emit_result,
     _emit_stdout,
     _escape_controls,
     _guard,
-    _internal_message,
+    _internal_failure,
     _print_diagnostic,
     _silence_broken_stream,
     _status_lines,
     _stderr_colour,
-    _stderr_is_tty,
     _StdoutLatch,
+    each_fields,
     each_options,
     labelled,
+    stderr_is_tty,
 )
 from pratfall.codes import (
     INTERNAL_ERROR,
@@ -42,8 +42,8 @@ from pratfall.codes import (
 from pratfall.config import merge_options, reject_blocked, resolve_profile
 from pratfall.errors import PratError, plain_reason
 from pratfall.limits import DEFAULT_MAX_PROMPT
-from pratfall.models import Config, ResolvedProfile, Workflow, WorkflowStep
-from pratfall.notify import encode, notification_for, send, should_notify
+from pratfall.models import SCHEMA_VERSION, Config, ResolvedProfile, Workflow, WorkflowStep
+from pratfall.notify import after_run as notify_after_run
 from pratfall.prompt_input import (
     InputInterrupted,
     PromptLimit,
@@ -78,6 +78,7 @@ class StepPreparer(Protocol):
 class WorkflowSetup(NamedTuple):
     config: Config
     invocation_cwd: Path
+    environ: Mapping[str, str]
     prepare_step: StepPreparer
 
 
@@ -91,7 +92,7 @@ def run_workflow(
 ) -> int:
     return _guard(
         lambda: _run_workflow(arguments, parsed, setup, latch, launcher),
-        lambda error: _internal_failure(parsed, latch, error),
+        lambda error: _workflow_internal_failure(parsed, latch, error),
     )
 
 
@@ -120,14 +121,14 @@ def _run_workflow(
         return _emit_cannot_start(name, prepared.workflow, problems, latch, json_mode=parsed.json)
     if parsed.dry_run:
         try:
-            _emit_dry_run(prepared, previews, latch, json_mode=parsed.json)
+            _emit_dry_run(prepared, previews, latch, setup.environ, json_mode=parsed.json)
         except PratError as error:
             message = str(error)
             payload = early_result(name, "error", error.code, message, error.exit_code)
             return _emit_early(payload, message, error.exit_code, latch, json_mode=parsed.json)
         return 0
     started = time.monotonic()
-    supervised = supervise(prepared, launcher, invocation_cwd)
+    supervised = supervise(prepared, launcher, invocation_cwd, setup.environ)
     duration_ms = max(0, round((time.monotonic() - started) * 1000))
     result = workflow_result(
         name,
@@ -138,7 +139,7 @@ def _run_workflow(
         supervised.items,
     )
     _emit_workflow(name, result, latch, json_mode=parsed.json)
-    _guard(lambda: _notify(config, parsed, result), lambda _: None)
+    _guard(lambda: _notify(config, parsed, result, setup.environ), lambda _: None)
     return result.exit_code
 
 
@@ -147,7 +148,7 @@ def _prepare(
 ) -> PreparedWorkflow:
     name = parsed.selector
     workflow = config.workflows[name]
-    _reject_flags(arguments, _help_command(name, parsed.config))
+    _reject_flags(arguments, _workflow_help_command(name, parsed.config))
     prompts = workflow_prompts(config, workflow)
     names = workflow_parameters(workflow, prompts)
     label = f"workflow '{name}'"
@@ -198,7 +199,7 @@ def _prepare(
         passthrough=_passthrough(parsed),
         prompt_limit=InputLimit(limit, f"{size_text(limit)} ({origin})"),
         config_digest=config.local_digest,
-        status_lines=_status_lines(progress=parsed.progress),
+        status_lines=_status_lines(progress=parsed.progress, stderr_is_tty=stderr_is_tty()),
     )
 
 
@@ -206,7 +207,7 @@ def refuse_flags(
     arguments: list[str], name: str, config: str | None, latch: _StdoutLatch, *, json_mode: bool
 ) -> int | None:
     try:
-        _reject_flags(arguments, _help_command(name, config))
+        _reject_flags(arguments, _workflow_help_command(name, config))
     except PratError as error:
         message = str(error)
         payload = early_result(name, "error", error.code, message, error.exit_code)
@@ -220,7 +221,7 @@ def _reject_flags(arguments: list[str], help_command: str) -> None:
         raise PratError(_rejection(rejected, help_command), code=INVALID_ARGUMENTS)
 
 
-def _help_command(name: str, config: str | None) -> str:
+def _workflow_help_command(name: str, config: str | None) -> str:
     return shlex.join(["prat", "help", name, *(["--config", config] if config else [])])
 
 
@@ -285,7 +286,7 @@ def _emit_early(
     json_mode: bool,
 ) -> int:
     if json_mode:
-        _emit_stdout(json.dumps(payload, ensure_ascii=False), latch)
+        _emit_json(payload, latch)
     else:
         _print_diagnostic(message)
     return exit_code
@@ -333,7 +334,7 @@ def _emit_cannot_start(
 ) -> int:
     if json_mode:
         payload = cannot_start_result(name, workflow, problems)
-        _emit_stdout(json.dumps(payload, ensure_ascii=False), latch)
+        _emit_json(payload, latch)
     else:
         for failing, problem in problems:
             _print_diagnostic(
@@ -342,16 +343,14 @@ def _emit_cannot_start(
     return problems[0][1].exit_code
 
 
-def _internal_failure(parsed: RunArguments, latch: _StdoutLatch, error: Exception) -> int:
-    message = _internal_message(error)
+def _workflow_internal_failure(parsed: RunArguments, latch: _StdoutLatch, error: Exception) -> int:
     exit_code = exit_code_for(INTERNAL_ERROR)
-    payload = early_result(parsed.selector, "error", INTERNAL_ERROR, message, exit_code)
-    with suppress(OSError, ValueError):
-        if parsed.json and not latch.emitted:
-            print(json.dumps(payload, ensure_ascii=False))
-        else:
-            _print_diagnostic(message)
-    return exit_code
+    return _internal_failure(
+        error,
+        lambda message: early_result(parsed.selector, "error", INTERNAL_ERROR, message, exit_code),
+        latch,
+        json_mode=parsed.json,
+    )
 
 
 def _step_parameters(prepared: PreparedWorkflow, step: WorkflowStep) -> dict[str, str]:
@@ -362,12 +361,13 @@ def _emit_dry_run(
     prepared: PreparedWorkflow,
     previews: Mapping[str, PreviewParts],
     latch: _StdoutLatch,
+    environ: Mapping[str, str],
     *,
     json_mode: bool,
 ) -> None:
-    _emit_step_warnings(prepared, previews)
+    _emit_step_warnings(prepared, previews, environ)
     if json_mode:
-        _emit_stdout(json.dumps(_dry_run_payload(prepared, previews), ensure_ascii=False), latch)
+        _emit_json(_dry_run_payload(prepared, previews), latch)
         return
     blocks = (
         _dry_run_block(_dry_run_line(prepared, step), previews[step.name])
@@ -376,7 +376,9 @@ def _emit_dry_run(
     _emit_stdout("\n\n".join(blocks), latch)
 
 
-def _emit_step_warnings(prepared: PreparedWorkflow, previews: Mapping[str, PreviewParts]) -> None:
+def _emit_step_warnings(
+    prepared: PreparedWorkflow, previews: Mapping[str, PreviewParts], environ: Mapping[str, str]
+) -> None:
     warnings = [
         (step.name, warning)
         for step in prepared.workflow.steps
@@ -385,7 +387,7 @@ def _emit_step_warnings(prepared: PreparedWorkflow, previews: Mapping[str, Previ
     if not warnings:
         return
     try:
-        colour = _stderr_colour()
+        colour = _stderr_colour(environ, stderr_is_tty=stderr_is_tty())
         for step_name, warning in warnings:
             sys.stderr.write(
                 step_prefix(step_name) + labelled("warning", f"warning: {warning}", colour=colour)
@@ -413,7 +415,7 @@ def _dry_run_payload(
     prepared: PreparedWorkflow, previews: Mapping[str, PreviewParts]
 ) -> dict[str, object]:
     return {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "workflow": prepared.name,
         "dry_run": True,
         "parameters": dict(prepared.values),
@@ -424,12 +426,7 @@ def _dry_run_payload(
                 "after": list(step.after),
                 "input": step.input,
                 "bind": dict(step.bind),
-                "each": step.each,
-                "split": None if step.each is None else step.split,
-                "as": step.as_parameter,
-                "max_parallel": None if step.each is None else step.max_parallel,
-                "max_items": None if step.each is None else step.max_items,
-                "overflow": None if step.each is None else step.overflow,
+                **each_fields(step),
                 "parameters": _step_parameters(prepared, step),
                 "invocation": previews[step.name].payload,
             }
@@ -470,13 +467,15 @@ def _failure_line(name: str, result: WorkflowResult) -> str:
     return f"workflow '{name}' failed at {message}"
 
 
-def _notify(config: Config, parsed: RunArguments, result: WorkflowResult) -> None:
+def _notify(
+    config: Config, parsed: RunArguments, result: WorkflowResult, environ: Mapping[str, str]
+) -> None:
     options = merge_options(config.defaults, parsed.options)
-    if not should_notify(
-        options, result.status, result.duration_ms, stderr_is_tty=_stderr_is_tty()
-    ):
-        return
-    notification = notification_for(
-        f"workflow '{parsed.selector}'", result.status, result.duration_ms
+    notify_after_run(
+        f"workflow '{parsed.selector}'",
+        options,
+        result.status,
+        result.duration_ms,
+        environ,
+        stderr_is_tty=stderr_is_tty(),
     )
-    send(encode(notification, options.notify_method or "auto", os.environ))

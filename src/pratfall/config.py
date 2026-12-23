@@ -6,7 +6,7 @@ import re
 import shlex
 import stat
 import tomllib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -573,13 +573,13 @@ def _check_name(name: str, pattern: re.Pattern[str], label: str, kind: str) -> N
 
 def _profiles(
     table: dict[str, object], path: Path, env: Mapping[str, str]
-) -> tuple[dict[str, ProfileLayer], dict[str, str]]:
+) -> tuple[dict[str, ProfileLayer], list[tuple[str, str]]]:
     layers: dict[str, ProfileLayer] = {}
-    shadowed: dict[str, str] = {}
+    shadowed: list[tuple[str, str]] = []
     for name, value in table.items():
         label = f"{path}: profiles.{name}"
         if (text := _shadow_text(f"profiles.{name}")) is not None:
-            shadowed[f"profiles.{name}"] = f"{path}: {text}"
+            shadowed.append((f"profiles.{name}", f"{path}: {text}"))
             continue
         _check_name(name, _NAME, label, "profile")
         settings = _table(value, label)
@@ -614,7 +614,7 @@ def _profile_prompt(settings: dict[str, object], label: str) -> str | None:
 
 
 def _chain(
-    layers: Mapping[str, ProfileLayer], name: str, shadowed: Mapping[str, str]
+    layers: Mapping[str, ProfileLayer], name: str, shadowed: Collection[str]
 ) -> tuple[ProfileLayer, ...]:
     chain: list[ProfileLayer] = []
     visited: list[str] = []
@@ -641,7 +641,7 @@ def _chain(
 
 
 def _resolve_layer(
-    layers: Mapping[str, ProfileLayer], name: str, shadowed: Mapping[str, str]
+    layers: Mapping[str, ProfileLayer], name: str, shadowed: Collection[str]
 ) -> Profile:
     chain = _chain(layers, name, shadowed)
     agent = next(declared for layer in reversed(chain) if (declared := layer.agent) is not None)
@@ -662,7 +662,7 @@ def _resolve_layer(
 
 
 def _resolve_layers(
-    layers: Mapping[str, ProfileLayer], shadowed: Mapping[str, str]
+    layers: Mapping[str, ProfileLayer], shadowed: Collection[str]
 ) -> tuple[dict[str, Profile], dict[str, str]]:
     profiles: dict[str, Profile] = {}
     blocked: dict[str, str] = {}
@@ -674,8 +674,8 @@ def _resolve_layers(
     return profiles, blocked
 
 
-def _blocked(shadowed: Mapping[str, str]) -> dict[str, str]:
-    ordered = sorted(shadowed.items(), key=lambda item: item[0].startswith("profiles."))
+def _blocked(shadowed: Sequence[tuple[str, str]]) -> dict[str, str]:
+    ordered = sorted(shadowed, key=lambda item: item[0].startswith("profiles."))
     return {key.partition(".")[2]: text for key, text in ordered}
 
 
@@ -845,13 +845,15 @@ def _workflow_step(
     )
 
 
-def _workflows(table: dict[str, object], path: Path) -> tuple[dict[str, Workflow], dict[str, str]]:
+def _workflows(
+    table: dict[str, object], path: Path
+) -> tuple[dict[str, Workflow], list[tuple[str, str]]]:
     workflows: dict[str, Workflow] = {}
-    shadowed: dict[str, str] = {}
+    shadowed: list[tuple[str, str]] = []
     for name, value in table.items():
         label = f"{path}: workflows.{name}"
         if (text := _shadow_text(f"workflows.{name}")) is not None:
-            shadowed[f"workflows.{name}"] = f"{path}: {text}"
+            shadowed.append((f"workflows.{name}", f"{path}: {text}"))
             continue
         _check_name(name, _NAME, label, "workflow")
         settings = _table(value, label)
@@ -884,7 +886,7 @@ def _ancestors(workflow: Workflow, step: WorkflowStep) -> frozenset[str]:
     return frozenset(found)
 
 
-def step_prompt(config: Config, step: WorkflowStep) -> str | None:
+def _step_prompt(config: Config, step: WorkflowStep) -> str | None:
     profile = config.profiles.get(step.selector)
     template = None if profile is None else profile.prompt
     return None if template is None else template.prompt
@@ -932,7 +934,7 @@ def _validate_workflow_step(
             "run 'prat list' to list choices",
         )
         raise PratError(f"{label}.profile: {unknown}")
-    prompt = step_prompt(config, step)
+    prompt = _step_prompt(config, step)
     parameters = () if prompt is None else template_parameters(prompt)
     ancestors = _ancestors(workflow, step)
     for parameter, source in step.bind.items():
@@ -1064,7 +1066,7 @@ def _parse_file(path: Path, raw: bytes, env: Mapping[str, str]) -> Config:
     workflows, shadowed_workflows = _workflows(
         _table(table.get("workflows", {}), f"{path}: workflows"), path
     )
-    shadowed = shadowed_profiles | shadowed_workflows
+    shadowed = (*shadowed_profiles, *shadowed_workflows)
     return Config(
         path=path,
         exists=True,
@@ -1075,12 +1077,12 @@ def _parse_file(path: Path, raw: bytes, env: Mapping[str, str]) -> Config:
         templates=MappingProxyType(templates),
         workflows=MappingProxyType(workflows),
         sources=(path,),
-        warnings=tuple(shadowed.values()),
+        warnings=tuple(text for _, text in shadowed),
         default_sources=MappingProxyType(
             {name: path for name, value in asdict(defaults).items() if value is not None}
             | {f"env.{name}": path for name, _ in defaults.env or ()}
         ),
-        shadowed=MappingProxyType(shadowed),
+        shadowed=shadowed,
     )
 
 
@@ -1119,7 +1121,7 @@ def _merge_configs(global_config: Config, local_config: Config) -> Config:
         warnings=global_config.warnings + local_config.warnings,
         default_sources=MappingProxyType(default_sources),
         replaced=MappingProxyType(replaced),
-        shadowed=MappingProxyType(dict(global_config.shadowed) | dict(local_config.shadowed)),
+        shadowed=global_config.shadowed + local_config.shadowed,
     )
 
 
@@ -1270,7 +1272,8 @@ def load_config(
 
 
 def _resolved(config: Config) -> Config:
-    profiles, dependents = _resolve_layers(config.profile_layers, config.shadowed)
+    shadowed_keys = frozenset(key for key, _ in config.shadowed)
+    profiles, dependents = _resolve_layers(config.profile_layers, shadowed_keys)
     config = replace(
         config,
         profiles=MappingProxyType(profiles),
@@ -1491,6 +1494,10 @@ def resolve_profile(
 def agent_command(config: Config, agent: AgentSpec) -> tuple[str, ...]:
     prefix = config.command_prefixes.get(agent.name, config.defaults.command_prefix)
     return (*(prefix or ()), *config.commands.get(agent.name, agent.command))
+
+
+def agent_executable(config: Config, agent: AgentSpec) -> str:
+    return config.commands.get(agent.name, agent.command)[0]
 
 
 def init_config(explicit: str | Path | None = None, *, cwd: Path, env: Mapping[str, str]) -> Path:
