@@ -39,13 +39,12 @@ from pratfall.cli import doctor as doctor_module
 from pratfall.cli import main
 from pratfall.cli import presentation as presentation_module
 from pratfall.cli.presentation import _presentation_error, colour_enabled
-from pratfall.config import init_config
+from pratfall.config import digest, init_config
 from pratfall.limits import (
     DEFAULT_MAX_PROMPT,
     STDOUT_BYTES,
     workflow_spec_bytes,
 )
-from pratfall.local_trust import digest
 from pratfall.models import (
     Activity,
     ConsumedCapture,

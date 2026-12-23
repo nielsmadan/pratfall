@@ -25,6 +25,28 @@ def test_unknown_user_path_reports_its_origin(tmp_path: Path) -> None:
     assert caught.value.code == "invalid_config"
 
 
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("missing", "does not exist"),
+        ("file", "not a directory"),
+    ],
+)
+def test_prepare_directories_rejects_missing_and_non_directory_paths(
+    tmp_path: Path, kind: str, expected: str
+) -> None:
+    target = tmp_path / kind
+    if kind == "file":
+        target.write_text("x", encoding="utf-8")
+    origin = OptionOrigin("profile.add_dirs")
+    with pytest.raises(PratError) as caught:
+        prepare_directories((str(target),), origin)
+    assert (str(caught.value), caught.value.code) == (
+        f"profile.add_dirs: {expected}: {target}",
+        "invalid_config",
+    )
+
+
 def test_directory_inspection_errors_keep_origin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

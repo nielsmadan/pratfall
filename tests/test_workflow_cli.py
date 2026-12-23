@@ -34,9 +34,10 @@ from pratfall.cli import dispatch as dispatch_module
 from pratfall.cli import main
 from pratfall.cli import workflow_run as workflow_module
 from pratfall.codes import STDOUT_LIMIT_EXCEEDED, exit_code_for
+from pratfall.config import digest
 from pratfall.errors import PratError
 from pratfall.limits import DEFAULT_MAX_PROMPT, workflow_spec_bytes
-from pratfall.local_trust import digest, trust
+from pratfall.local_trust import trust
 from pratfall.prompt_input import InputInterrupted
 
 FAKE = """import json, os, signal, sys, time

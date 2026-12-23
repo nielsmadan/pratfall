@@ -5,12 +5,16 @@ from pathlib import Path
 
 import pytest
 
+from pratfall import config as config_module
 from pratfall.catalog import BY_NAME, BY_SELECTOR
 from pratfall.cli.parsing import option_flags
 from pratfall.config import (
     DEFAULT_TIMEOUT,
     SAMPLE_CONFIG,
+    UntrustedConfigError,
+    config_files,
     config_path,
+    digest,
     expand_env,
     init_config,
     list_trusted_directories,
@@ -27,7 +31,7 @@ from pratfall.config import (
 )
 from pratfall.errors import PratError
 from pratfall.limits import CONFIG_BYTES, DEFAULT_MAX_PROMPT
-from pratfall.local_trust import digest, trust
+from pratfall.local_trust import trust
 from pratfall.models import NOTIFY_METHODS, OptionOrigin, Options, PromptTemplate, WorkflowStep
 
 
@@ -115,6 +119,36 @@ def test_tilde_paths_expand_from_the_home_they_are_given(tmp_path: Path) -> None
     assert config_path(cwd=tmp_path, env=env) == home / "cfg/pratfall/config.toml"
     assert config_path("~/other.toml", cwd=tmp_path, env=env) == home / "other.toml"
     assert trust_directory("~/work", cwd=tmp_path, env=env) == Path(os.path.realpath(home / "work"))
+
+
+@pytest.mark.parametrize(
+    ("call", "expected_code"),
+    [
+        (
+            lambda cwd: config_path("~prat-nonexistent-test-user/config.toml", cwd=cwd, env={}),
+            "invalid_config",
+        ),
+        (
+            lambda cwd: config_path(
+                cwd=cwd, env={"XDG_CONFIG_HOME": "~prat-nonexistent-test-user/cfg"}
+            ),
+            "invalid_config",
+        ),
+        (
+            lambda cwd: trust_directory("~prat-nonexistent-test-user/work", cwd=cwd, env={}),
+            "invalid_arguments",
+        ),
+    ],
+)
+def test_unknown_user_tilde_paths_fail_clearly(
+    tmp_path: Path,
+    call: object,
+    expected_code: str,
+) -> None:
+    assert callable(call)
+    with pytest.raises(PratError, match="cannot expand user path") as caught:
+        call(tmp_path)
+    assert caught.value.code == expected_code
 
 
 def test_config_file_paths_expand_tilde_from_the_home_they_are_given(tmp_path: Path) -> None:
@@ -1141,6 +1175,7 @@ def test_max_prompt_takes_bytes_or_a_binary_suffix(tmp_path: Path, value: str, s
         ('"0k"', "'0k'"),
         ('"k"', "'k'"),
         ("true", "True"),
+        (f'"{"9" * 4301}k"', f"'{'9' * 4301}k'"),
     ],
 )
 def test_an_invalid_max_prompt_names_the_file_key_and_value(
@@ -2245,3 +2280,68 @@ def test_config_errors_name_the_rejected_value_and_suggest_a_match(
         use_every_selector(path)
     assert str(path) in str(caught.value)
     assert message in str(caught.value)
+
+
+def test_config_files_and_load_config_agree_on_explicit_global_alias(tmp_path: Path) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    alias = tmp_path / "alias.toml"
+    alias.symlink_to(global_path)
+    files = config_files(alias, cwd=Path.cwd(), env=os.environ)
+    config = load_config(alias, cwd=Path.cwd(), env=os.environ)
+    assert [file.path for file in files] == [alias]
+    assert config.path == alias
+    assert config.sources == (alias,)
+
+
+def test_load_config_skips_probing_nonexistent_local_pratfile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probed: list[Path] = []
+    real_read = config_module._read_config
+
+    def record_read(path: Path, **kwargs: object) -> bytes | None:
+        probed.append(path)
+        return real_read(path, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(config_module, "_read_config", record_read)
+    load_config(cwd=tmp_path, env=os.environ)
+    assert all(path.name != ".pratfile" for path in probed)
+
+
+@pytest.mark.usefixtures("real_trust")
+@pytest.mark.parametrize("kind", ["oversized", "fifo", "unreadable"])
+def test_untrusted_local_config_is_not_read_and_skip_untrusted_ignores_it(
+    tmp_path: Path, kind: str
+) -> None:
+    global_path = init_config(cwd=Path.cwd(), env=os.environ)
+    global_path.write_text("version=1\n[defaults]\ntimeout=45\n", encoding="utf-8")
+    pratfile = tmp_path / ".pratfile"
+    if kind == "oversized":
+        pratfile.write_bytes(b"version=1\n" + b"#" * CONFIG_BYTES)
+    elif kind == "fifo":
+        os.mkfifo(pratfile)
+    else:
+        pratfile.write_text("version=1\n", encoding="utf-8")
+        pratfile.chmod(0o000)
+    try:
+        with pytest.raises(UntrustedConfigError, match="local config is not trusted"):
+            load_config(cwd=tmp_path, env=os.environ)
+        skipped = load_config(cwd=tmp_path, env=os.environ, skip_untrusted=True)
+        assert skipped.sources == (global_path,)
+        assert skipped.defaults.timeout == 45
+    finally:
+        if kind == "unreadable" and pratfile.exists():
+            pratfile.chmod(0o600)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root creates root-owned files, which are trusted")
+def test_read_config_fstat_owner_check_catches_toctou_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pratfile = tmp_path / ".pratfile"
+    pratfile.write_text("version=1\n", encoding="utf-8")
+    monkeypatch.setattr(config_module, "_local_refusal", lambda *_a, **_kw: None)
+    owner = appear_as_another_user(monkeypatch)
+    with pytest.raises(UntrustedConfigError, match=f"local config is owned by {owner}"):
+        load_config(cwd=tmp_path, env=os.environ)
+    assert load_config(cwd=tmp_path, env=os.environ, skip_untrusted=True).sources == ()

@@ -984,7 +984,7 @@ def test_validation_reports_single_source_for_global_file_alias(
     assert main(["config", "validate", "--config", str(alias), "--json"]) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert [file["path"] for file in json.loads(captured.out)["files"]] == [str(path)]
+    assert [file["path"] for file in json.loads(captured.out)["files"]] == [str(alias)]
 
 
 def test_local_profile_replaces_global_native_arguments_before_validation(
@@ -1425,7 +1425,7 @@ def test_doctor_keeps_the_commands_of_a_file_that_loads_when_the_global_config_d
 
 
 @pytest.mark.usefixtures("real_trust")
-def test_doctor_shows_why_an_untrusted_pratfile_cannot_be_read(
+def test_doctor_refuses_untrusted_unreadable_pratfile_without_reading_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _doctor_bin(tmp_path, monkeypatch)
@@ -1434,11 +1434,11 @@ def test_doctor_shows_why_an_untrusted_pratfile_cannot_be_read(
     monkeypatch.chdir(repo)
     assert main(["doctor"]) == 2
     lines = capsys.readouterr().out.splitlines()
-    assert lines[2:5] == [
+    assert lines[2:4] == [
         f"local   {repo / '.pratfile'} (untrusted, not loaded; prat trust {repo})",
-        f"{repo / '.pratfile'}: cannot read config: not a regular file",
         "",
     ]
+    assert not any("not a regular file" in line for line in lines)
 
 
 @pytest.mark.usefixtures("real_trust")

@@ -129,6 +129,12 @@ def test_a_tilde_state_home_expands_from_the_home_it_is_given(tmp_path: Path) ->
     assert store_path(env) == tmp_path / "envhome" / "state" / "pratfall" / "trusted.json"
 
 
+def test_unknown_user_state_home_fails_clearly() -> None:
+    with pytest.raises(PratError, match="cannot expand user path") as caught:
+        store_path({"XDG_STATE_HOME": "~prat-nonexistent-test-user/state"})
+    assert caught.value.code == "invalid_config"
+
+
 @pytest.mark.parametrize(
     "contents",
     [

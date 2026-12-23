@@ -1,3 +1,4 @@
+import hashlib
 import math
 import os
 import pwd
@@ -5,11 +6,11 @@ import re
 import shlex
 import stat
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from pratfall.catalog import (
     BY_NAME,
@@ -31,7 +32,6 @@ from pratfall.limits import (
     WORKFLOW_EACH_ITEMS,
 )
 from pratfall.local_trust import (
-    digest,
     is_trusted,
     revoke,
     trust,
@@ -60,11 +60,20 @@ from pratfall.prompt_templates import template_parameters, validate_template
 
 DEFAULT_TIMEOUT = 3600.0
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
+_STEP_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 _SIZE = re.compile(r"([0-9]+)([kKmMgG])")
 _SIZE_SCALES: Mapping[str, int] = MappingProxyType({"k": 1024, "m": 1024**2, "g": 1024**3})
 _ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_EACH_KEYS = ("split", "as", "max_parallel", "max_items", "overflow")
 LOCAL_CONFIG_NAME = ".pratfile"
 OPTION_FIELDS = frozenset(Options.__dataclass_fields__)
+
+
+def digest(contents: bytes) -> str:
+    return hashlib.sha256(contents).hexdigest()
+
+
 SAMPLE_CONFIG = """# Pratfall configuration. Every setting below is commented out: uncomment what you need.
 # Reference: https://github.com/nielsmadan/pratfall/blob/main/docs/user/profiles.md
 version = 1
@@ -210,7 +219,10 @@ def _size_value(value: object) -> int | None:
     match = _SIZE.fullmatch(value) if isinstance(value, str) else None
     if match is None:
         return None
-    number = int(match.group(1))
+    try:
+        number = int(match.group(1))
+    except ValueError:
+        return None
     return number * _SIZE_SCALES[match.group(2).lower()] if number > 0 else None
 
 
@@ -250,11 +262,16 @@ def _notify_method(value: object, label: str) -> NotifyMethod:
 
 
 def _arguments(value: object, label: str) -> tuple[str, ...]:
-    if not isinstance(value, list | tuple):
+    if not isinstance(value, list):
         raise PratError(f"{label}: expected an array of strings")
     if any(not isinstance(item, str) or "\0" in item for item in value):
         raise PratError(f"{label}: expected an array of strings without NUL bytes")
     return tuple(value)
+
+
+def _resolved_path(value: object, label: str, base: Path | None, env: Mapping[str, str]) -> str:
+    path = _string(value, label)
+    return path if base is None else resolve_path(path, base, OptionOrigin(label), env)
 
 
 def _paths(value: object, label: str, base: Path | None, env: Mapping[str, str]) -> tuple[str, ...]:
@@ -298,6 +315,43 @@ def _expanded(value: str, origin: OptionOrigin, environ: Mapping[str, str]) -> s
     return _ENV_REFERENCE.sub(lookup, value)
 
 
+type _OptionParser = Callable[[object, str, Path | None, Mapping[str, str]], object]
+
+
+def _plain_option(parser: Callable[[object, str], object]) -> _OptionParser:
+    return lambda value, label, _base, _env: parser(value, label)
+
+
+def _origin_option(parser: Callable[[object, OptionOrigin], object]) -> _OptionParser:
+    return lambda value, label, _base, _env: parser(value, OptionOrigin(label))
+
+
+_OPTION_PARSERS: Mapping[str, _OptionParser] = MappingProxyType(
+    {
+        "schema": _resolved_path,
+        "instructions": _origin_option(validate_instructions),
+        "instructions_file": _resolved_path,
+        "model": _plain_option(_string),
+        "provider": _origin_option(validate_provider),
+        "effort": _plain_option(_string),
+        "timeout": _plain_option(_timeout),
+        "max_prompt": _plain_option(_size),
+        "max_budget_usd": _plain_option(_number),
+        "max_turns": _plain_option(_integer),
+        "fast": _plain_option(_boolean),
+        "add_dirs": _paths,
+        "attachments": _paths,
+        "session_id": _origin_option(validate_session_id),
+        "native_args": _plain_option(_arguments),
+        "notify": _plain_option(_boolean),
+        "notify_method": _plain_option(_notify_method),
+        "notify_after": _plain_option(_nonnegative_number),
+        "command_prefix": lambda value, label, base, _env: _command_prefix(value, label, base),
+        "env": _plain_option(_env),
+    }
+)
+
+
 def parse_options(
     table: dict[str, object],
     label: str,
@@ -309,84 +363,15 @@ def parse_options(
     _known_keys(table, OPTION_FIELDS, label)
     if "instructions" in table and "instructions_file" in table:
         raise PratError(f"{label}: instructions cannot be combined with instructions_file")
-    instructions_file = (
-        _string(table["instructions_file"], f"{label}.instructions_file")
-        if "instructions_file" in table
-        else None
-    )
-    if instructions_file is not None and base is not None:
-        instructions_file = resolve_path(
-            instructions_file, base, OptionOrigin(f"{label}.instructions_file"), home_env
-        )
-    schema = _string(table["schema"], f"{label}.schema") if "schema" in table else None
-    if schema is not None and base is not None:
-        schema = resolve_path(schema, base, OptionOrigin(f"{label}.schema"), home_env)
-    return Options(
-        schema=schema,
-        instructions=(
-            validate_instructions(table["instructions"], OptionOrigin(f"{label}.instructions"))
-            if "instructions" in table
-            else None
-        ),
-        instructions_file=instructions_file,
-        model=_string(table["model"], f"{label}.model") if "model" in table else None,
-        provider=(
-            validate_provider(table["provider"], OptionOrigin(f"{label}.provider"))
-            if "provider" in table
-            else None
-        ),
-        effort=_string(table["effort"], f"{label}.effort") if "effort" in table else None,
-        timeout=_timeout(table["timeout"], f"{label}.timeout") if "timeout" in table else None,
-        max_prompt=(
-            _size(table["max_prompt"], f"{label}.max_prompt") if "max_prompt" in table else None
-        ),
-        max_budget_usd=(
-            _number(table["max_budget_usd"], f"{label}.max_budget_usd")
-            if "max_budget_usd" in table
-            else None
-        ),
-        max_turns=(
-            _integer(table["max_turns"], f"{label}.max_turns") if "max_turns" in table else None
-        ),
-        fast=_boolean(table["fast"], f"{label}.fast") if "fast" in table else None,
-        add_dirs=_paths(table["add_dirs"], f"{label}.add_dirs", base, home_env)
-        if "add_dirs" in table
-        else None,
-        attachments=_paths(table["attachments"], f"{label}.attachments", base, home_env)
-        if "attachments" in table
-        else None,
-        session_id=(
-            validate_session_id(table["session_id"], OptionOrigin(f"{label}.session_id"))
-            if "session_id" in table
-            else None
-        ),
-        native_args=(
-            _arguments(table["native_args"], f"{label}.native_args")
-            if "native_args" in table
-            else None
-        ),
-        notify=_boolean(table["notify"], f"{label}.notify") if "notify" in table else None,
-        notify_method=(
-            _notify_method(table["notify_method"], f"{label}.notify_method")
-            if "notify_method" in table
-            else None
-        ),
-        notify_after=(
-            _nonnegative_number(table["notify_after"], f"{label}.notify_after")
-            if "notify_after" in table
-            else None
-        ),
-        command_prefix=(
-            _command_prefix(table["command_prefix"], f"{label}.command_prefix", base)
-            if "command_prefix" in table
-            else None
-        ),
-        env=_env(table["env"], f"{label}.env") if "env" in table else None,
-    )
+    parsed: dict[str, Any] = {
+        field: _OPTION_PARSERS[field](value, f"{label}.{field}", base, home_env)
+        for field, value in table.items()
+    }
+    return Options(**parsed)
 
 
 def merge_options(*layers: Options) -> Options:
-    values: dict[str, object] = {}
+    values: dict[str, Any] = {}
     env: dict[str, str] | None = None
     for layer in layers:
         values = _without_instruction_peer(values, layer) | {
@@ -394,7 +379,9 @@ def merge_options(*layers: Options) -> Options:
         }
         if layer.env is not None:
             env = (env or {}) | dict(layer.env)
-    return parse_options(values | ({} if env is None else {"env": env}), "options")
+    if env is not None:
+        values["env"] = tuple(env.items())
+    return Options(**values)
 
 
 def _without_instruction_peer[T](values: Mapping[str, T], layer: Options) -> dict[str, T]:
@@ -420,6 +407,21 @@ _BUDGETS: Mapping[str, str] = MappingProxyType(
     }
 )
 
+_CAPABILITY_SETTINGS: Mapping[str, tuple[str, str]] = MappingProxyType(
+    {
+        "model": ("model", "a model override"),
+        "provider": ("provider", "a provider"),
+        "effort": ("effort", "an effort override"),
+        "schema": ("schema", "schema output"),
+        "session_id": ("session_id", "a session id"),
+        "fast": ("fast", "a fast-mode override"),
+        "add_dirs": ("add_dirs", "extra directories"),
+        "attachments": ("attachments", "attachments"),
+        "instructions": ("instructions", "appended instructions"),
+        "instructions_file": ("instructions", "appended instructions"),
+    }
+)
+
 
 def validate_capabilities(
     agent: AgentSpec,
@@ -432,57 +434,42 @@ def validate_capabilities(
     if origins is not None:
         fields.update(origins)
     caps = agent.capabilities
-    for name, setting in (
-        ("model", "a model override"),
-        ("provider", "a provider"),
-        ("schema", "schema output"),
-        ("session_id", "a session id"),
-        ("fast", "a fast-mode override"),
+    for name, (capability, phrase) in _CAPABILITY_SETTINGS.items():
+        value = getattr(options, name)
+        active = bool(value) if isinstance(value, tuple) else value is not None
+        if active and not getattr(caps, capability):
+            raise _rejected(fields[name], f"{agent.label} does not support {phrase}")
+    if (
+        options.effort is not None
+        and caps.effort_values
+        and options.effort not in caps.effort_values
     ):
-        if getattr(options, name) is not None and not getattr(caps, name):
-            raise _rejected(fields[name], f"{agent.label} does not support {setting}")
-    if options.effort is not None:
-        if not caps.effort:
-            raise _rejected(fields["effort"], f"{agent.label} does not support an effort override")
-        if caps.effort_values and options.effort not in caps.effort_values:
-            allowed = ", ".join(caps.effort_values)
-            origin = fields["effort"]
-            raise PratError(
-                f"{origin.label} {options.effort!r}: {agent.label} accepts {allowed}",
-                code=origin.code,
-            )
+        allowed = ", ".join(caps.effort_values)
+        origin = fields["effort"]
+        raise PratError(
+            f"{origin.label} {options.effort!r}: {agent.label} accepts {allowed}",
+            code=origin.code,
+        )
     for field, budget in _BUDGETS.items():
         if getattr(options, field) is not None and field not in caps.budgets:
             raise _rejected(fields[field], f"{agent.label} does not support {budget}")
-    if options.add_dirs and not caps.add_dirs:
-        raise _rejected(fields["add_dirs"], f"{agent.label} does not support extra directories")
-    _validate_attachments(agent, options, fields["attachments"])
-    for name in ("instructions", "instructions_file"):
-        if getattr(options, name) is not None and not caps.instructions:
-            raise _rejected(fields[name], f"{agent.label} does not support appended instructions")
+    if (
+        options.attachments
+        and caps.attachment_max_count is not None
+        and len(options.attachments) > caps.attachment_max_count
+    ):
+        raise _rejected(
+            fields["attachments"],
+            f"{agent.label} accepts at most {caps.attachment_max_count} attachment(s)",
+        )
 
 
 def supports_setting(agent: AgentSpec, setting: str) -> bool:
     caps = agent.capabilities
     if setting in _BUDGETS:
         return setting in caps.budgets
-    capability = "instructions" if setting == "instructions_file" else setting
-    return bool(getattr(caps, capability, True))
-
-
-def _validate_attachments(agent: AgentSpec, options: Options, origin: OptionOrigin) -> None:
-    caps = agent.capabilities
-    if options.attachments:
-        if not caps.attachments:
-            raise _rejected(origin, f"{agent.label} does not support attachments")
-        if (
-            caps.attachment_max_count is not None
-            and len(options.attachments) > caps.attachment_max_count
-        ):
-            raise _rejected(
-                origin,
-                f"{agent.label} accepts at most {caps.attachment_max_count} attachment(s)",
-            )
+    entry = _CAPABILITY_SETTINGS.get(setting)
+    return True if entry is None else bool(getattr(caps, entry[0]))
 
 
 def option_origins(
@@ -579,26 +566,22 @@ def _shadow_text(key: str) -> str | None:
     return None if built_in is None else f"{key} is shadowed by {built_in}; rename it"
 
 
-def _shadowed(table: dict[str, object], kind: str, path: Path) -> dict[str, str]:
-    return {
-        f"{kind}.{name}": f"{path}: {text}"
-        for name in table
-        if (text := _shadow_text(f"{kind}.{name}")) is not None
-    }
+def _check_name(name: str, pattern: re.Pattern[str], label: str, kind: str) -> None:
+    if pattern.fullmatch(name) is None:
+        raise PratError(f"{label}: use letters, digits, underscores or hyphens in {kind} names")
 
 
 def _profiles(
     table: dict[str, object], path: Path, env: Mapping[str, str]
-) -> dict[str, ProfileLayer]:
+) -> tuple[dict[str, ProfileLayer], dict[str, str]]:
     layers: dict[str, ProfileLayer] = {}
+    shadowed: dict[str, str] = {}
     for name, value in table.items():
         label = f"{path}: profiles.{name}"
-        if shadowed_by(name) is not None:
+        if (text := _shadow_text(f"profiles.{name}")) is not None:
+            shadowed[f"profiles.{name}"] = f"{path}: {text}"
             continue
-        if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", name) is None:
-            raise PratError(
-                f"{label}: use letters, digits, underscores or hyphens in profile names"
-            )
+        _check_name(name, _NAME, label, "profile")
         settings = _table(value, label)
         _known_keys(settings, OPTION_FIELDS | {"agent", "extends", "prompt"}, label)
         extends = (
@@ -619,7 +602,7 @@ def _profiles(
         layers[name] = ProfileLayer(
             name=name, agent=agent, options=options, source=path, extends=extends, prompt=prompt
         )
-    return layers
+    return layers, shadowed
 
 
 def _profile_prompt(settings: dict[str, object], label: str) -> str | None:
@@ -715,10 +698,7 @@ def _templates(table: dict[str, object], path: Path) -> dict[str, PromptTemplate
     templates: dict[str, PromptTemplate] = {}
     for name, value in table.items():
         label = f"{path}: templates.{name}"
-        if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", name) is None:
-            raise PratError(
-                f"{label}: use letters, digits, underscores or hyphens in template names"
-            )
+        _check_name(name, _NAME, label, "template")
         settings = _table(value, label)
         _known_keys(settings, frozenset({"prompt"}), label)
         prompt = _string(settings.get("prompt"), f"{label}.prompt")
@@ -780,24 +760,27 @@ def _overflow(settings: dict[str, object], step_label: str) -> Literal["error", 
             )
 
 
+def _split(settings: dict[str, object], step_label: str) -> Literal["lines", "json"]:
+    match settings.get("split", "lines"):
+        case "lines":
+            return "lines"
+        case "json":
+            return "json"
+        case value:
+            raise PratError(
+                f'{_naming(f"{step_label}.split", value)}: expected "lines" or "json"'
+                + _near(value, ("lines", "json"))
+            )
+
+
 def _each_settings(settings: dict[str, object], step_label: str, no_input: bool) -> _EachSettings:
     if "each" not in settings:
-        for key in ("split", "as", "max_parallel", "max_items", "overflow"):
+        for key in _EACH_KEYS:
             if key in settings:
                 raise PratError(f"{step_label}.{key}: only valid together with each")
         return _EachSettings()
     each = _string(settings["each"], f"{step_label}.each")
-    split: Literal["lines", "json"] = "lines"
-    if "split" in settings:
-        if settings["split"] == "lines":
-            split = "lines"
-        elif settings["split"] == "json":
-            split = "json"
-        else:
-            raise PratError(
-                f'{_naming(f"{step_label}.split", settings["split"])}: expected "lines" or "json"'
-                + _near(settings["split"], ("lines", "json"))
-            )
+    split = _split(settings, step_label)
     as_parameter = _string(settings["as"], f"{step_label}.as") if "as" in settings else None
     max_parallel = _max_parallel(settings, step_label)
     max_items = _max_items(settings, step_label)
@@ -817,27 +800,10 @@ def _workflow_step(
     step_label = f"{label}.steps[{index}]"
     _known_keys(
         settings,
-        frozenset(
-            {
-                "name",
-                "profile",
-                "after",
-                "input",
-                "bind",
-                "each",
-                "split",
-                "as",
-                "max_parallel",
-                "max_items",
-                "overflow",
-            }
-        ),
+        frozenset({"name", "profile", "after", "input", "bind", "each", *_EACH_KEYS}),
         step_label,
     )
-    if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", name) is None:
-        raise PratError(
-            f"{step_label}.name {name!r}: use letters, digits, underscores or hyphens in step names"
-        )
+    _check_name(name, _STEP_NAME, f"{step_label}.name {name!r}", "step")
     if any(step.name == name for step in previous):
         raise PratError(f"{step_label}.name {name!r}: duplicate step name")
     selector = _string(settings.get("profile"), f"{step_label}.profile")
@@ -875,25 +841,19 @@ def _workflow_step(
         after=after,
         input="none" if no_input else "upstream",
         bind=MappingProxyType(bind),
-        each=each.each,
-        split=each.split,
-        as_parameter=each.as_parameter,
-        max_parallel=each.max_parallel,
-        max_items=each.max_items,
-        overflow=each.overflow,
+        **each._asdict(),
     )
 
 
-def _workflows(table: dict[str, object], path: Path) -> dict[str, Workflow]:
+def _workflows(table: dict[str, object], path: Path) -> tuple[dict[str, Workflow], dict[str, str]]:
     workflows: dict[str, Workflow] = {}
+    shadowed: dict[str, str] = {}
     for name, value in table.items():
         label = f"{path}: workflows.{name}"
-        if shadowed_by(name) is not None:
+        if (text := _shadow_text(f"workflows.{name}")) is not None:
+            shadowed[f"workflows.{name}"] = f"{path}: {text}"
             continue
-        if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", name) is None:
-            raise PratError(
-                f"{label}: use letters, digits, underscores or hyphens in workflow names"
-            )
+        _check_name(name, _NAME, label, "workflow")
         settings = _table(value, label)
         _known_keys(settings, frozenset({"steps", "parallel"}), label)
         raw_steps = settings.get("steps")
@@ -909,7 +869,7 @@ def _workflows(table: dict[str, object], path: Path) -> dict[str, Workflow]:
             if "parallel" in settings
             else True,
         )
-    return workflows
+    return workflows, shadowed
 
 
 def _ancestors(workflow: Workflow, step: WorkflowStep) -> frozenset[str]:
@@ -1033,7 +993,9 @@ def capability_problem(config: Config, name: str) -> PratError | None:
     return None
 
 
-def _read_config(path: Path, *, required: bool) -> bytes | None:
+def _read_config(
+    path: Path, *, required: bool, check_owner: bool = False, skip_untrusted: bool = False
+) -> bytes | None:
     flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
     try:
         descriptor = os.open(path, flags)
@@ -1044,8 +1006,13 @@ def _read_config(path: Path, *, required: bool) -> bytes | None:
     except OSError as error:
         raise PratError(f"{path}: cannot read config: {plain_reason(error)}") from error
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
             raise PratError(f"{path}: cannot read config: not a regular file")
+        if check_owner and info.st_uid not in {0, os.getuid()}:
+            if skip_untrusted:
+                return None
+            raise UntrustedConfigError(_foreign_owner_message(path, _user_name(info.st_uid)))
         with os.fdopen(descriptor, "rb", closefd=False) as stream:
             contents = stream.read(CONFIG_BYTES + 1)
     except OSError as error:
@@ -1090,14 +1057,14 @@ def _parse_file(path: Path, raw: bytes, env: Mapping[str, str]) -> Config:
         env=env,
     )
     commands, prefixes = _agent_settings(_table(table.get("agents", {}), f"{path}: agents"), path)
-    profile_table = _table(table.get("profiles", {}), f"{path}: profiles")
-    workflow_table = _table(table.get("workflows", {}), f"{path}: workflows")
-    layers = _profiles(profile_table, path, env)
-    templates = _templates(_table(table.get("templates", {}), f"{path}: templates"), path)
-    workflows = _workflows(workflow_table, path)
-    shadowed = _shadowed(profile_table, "profiles", path) | _shadowed(
-        workflow_table, "workflows", path
+    layers, shadowed_profiles = _profiles(
+        _table(table.get("profiles", {}), f"{path}: profiles"), path, env
     )
+    templates = _templates(_table(table.get("templates", {}), f"{path}: templates"), path)
+    workflows, shadowed_workflows = _workflows(
+        _table(table.get("workflows", {}), f"{path}: workflows"), path
+    )
+    shadowed = shadowed_profiles | shadowed_workflows
     return Config(
         path=path,
         exists=True,
@@ -1223,23 +1190,48 @@ class ConfigFile(NamedTuple):
     explicit: bool = False
 
 
+class _SelectedConfigs(NamedTuple):
+    global_path: Path
+    local_path: Path | None
+    explicit_global: bool
+
+
+def _selected_configs(
+    explicit: str | Path | None, *, cwd: Path, env: Mapping[str, str]
+) -> _SelectedConfigs:
+    global_path = config_path(cwd=cwd, env=env)
+    if explicit is not None:
+        candidate = config_path(explicit, cwd=cwd, env=env)
+        if _same_file(global_path, candidate):
+            return _SelectedConfigs(candidate, None, explicit_global=True)
+        return _SelectedConfigs(global_path, candidate, explicit_global=False)
+    discovered = discover_local_config(cwd)
+    if discovered is None:
+        return _SelectedConfigs(global_path, None, explicit_global=False)
+    candidate = config_path(discovered, cwd=cwd, env=env)
+    if _same_file(global_path, candidate):
+        return _SelectedConfigs(global_path, None, explicit_global=False)
+    return _SelectedConfigs(global_path, candidate, explicit_global=False)
+
+
 def config_files(
     explicit: str | Path | None = None, *, cwd: Path, env: Mapping[str, str]
 ) -> tuple[ConfigFile, ...]:
-    global_path = config_path(cwd=cwd, env=env)
-    global_exists = global_path.exists()
-    files = (ConfigFile("global", global_path, global_exists, global_exists, None),)
-    discovered = discover_local_config(cwd) if explicit is None else None
-    if explicit is None and discovered is None:
-        return files
-    local_path = config_path(explicit if explicit is not None else discovered, cwd=cwd, env=env)
-    if _same_file(global_path, local_path):
+    selected = _selected_configs(explicit, cwd=cwd, env=env)
+    global_exists = selected.global_path.exists()
+    files = (ConfigFile("global", selected.global_path, global_exists, global_exists, None),)
+    if selected.local_path is None:
         return files
     if explicit is not None:
-        exists = local_path.exists()
-        return (*files, ConfigFile("local", local_path, exists, exists, None, explicit=True))
-    trusted = _foreign_owner(local_path) is None and is_trusted(local_path.parent, env)
-    return (*files, ConfigFile("local", local_path, True, trusted, trusted))
+        exists = selected.local_path.exists()
+        return (
+            *files,
+            ConfigFile("local", selected.local_path, exists, exists, None, explicit=True),
+        )
+    trusted = _foreign_owner(selected.local_path) is None and is_trusted(
+        selected.local_path.parent, env
+    )
+    return (*files, ConfigFile("local", selected.local_path, True, trusted, trusted))
 
 
 def load_config(
@@ -1249,27 +1241,28 @@ def load_config(
     env: Mapping[str, str],
     skip_untrusted: bool = False,
 ) -> Config:
-    global_path = config_path(cwd=cwd, env=env)
-    discovered = discover_local_config(cwd) if explicit is None else None
-    local_path = config_path(
-        explicit if explicit is not None else discovered or LOCAL_CONFIG_NAME, cwd=cwd, env=env
-    )
-    if _same_file(global_path, local_path):
-        selected = local_path if explicit is not None else global_path
-        config = _load_file(selected, required=explicit is not None, env=env)
+    selected = _selected_configs(explicit, cwd=cwd, env=env)
+    if selected.local_path is None:
+        config = _load_file(selected.global_path, required=selected.explicit_global, env=env)
     else:
-        contents = _read_config(local_path, required=explicit is not None)
-        if contents is not None and explicit is None:
+        local_path = selected.local_path
+        if explicit is None:
             refusal = _local_refusal(local_path, cwd=cwd, env=env)
-            if refusal is not None and not skip_untrusted:
-                raise UntrustedConfigError(refusal)
             if refusal is not None:
+                if not skip_untrusted:
+                    raise UntrustedConfigError(refusal)
                 contents = None
+            else:
+                contents = _read_config(
+                    local_path, required=False, check_owner=True, skip_untrusted=skip_untrusted
+                )
+        else:
+            contents = _read_config(local_path, required=True)
         local = (
             Config(path=local_path) if contents is None else _parse_file(local_path, contents, env)
         )
         config = replace(
-            _merge_configs(_load_file(global_path, required=False, env=env), local),
+            _merge_configs(_load_file(selected.global_path, required=False, env=env), local),
             local_digest=None if contents is None else digest(contents),
             local_source=local_path if contents is not None else None,
         )
@@ -1301,13 +1294,17 @@ def load_config_files(
     return _resolved(config), tuple(failures)
 
 
+def _foreign_owner_message(path: Path, owner: str) -> str:
+    return (
+        f"{path}: local config is owned by {owner}, not by you or root; review it, then "
+        f"pass it with --config {shlex.quote(str(path))}"
+    )
+
+
 def _local_refusal(path: Path, *, cwd: Path, env: Mapping[str, str]) -> str | None:
     owner = _foreign_owner(path)
     if owner is not None:
-        return (
-            f"{path}: local config is owned by {owner}, not by you or root; review it, then "
-            f"pass it with --config {shlex.quote(str(path))}"
-        )
+        return _foreign_owner_message(path, owner)
     if is_trusted(path.parent, env):
         return None
     return _untrusted_message(path, cwd=cwd, env=env)

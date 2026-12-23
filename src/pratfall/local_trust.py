@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import tempfile
@@ -11,10 +10,6 @@ from pratfall.option_paths import expand_home, home_directory
 from pratfall.prompt_input import read_bounded_file
 
 STORE_VERSION = 2
-
-
-def digest(contents: bytes) -> str:
-    return hashlib.sha256(contents).hexdigest()
 
 
 def store_path(env: Mapping[str, str]) -> Path:
