@@ -7,6 +7,20 @@ land in a minor release and are called out explicitly.
 Don't edit this file by hand or add an `Unreleased` section; `curtains` refuses to release while
 one is present.
 
+## 1.5.1 - 2026-12-25
+
+### Fixes
+
+- Harden Homebrew formula test, sdist includes, and release workflows
+- Harden installed QA harness isolation, completion checks, and catalog parity
+- Harden runner cleanup, signal handling, poll writes, and consumer limits
+- Harden config file selection, trust checks, and option parsing
+- Forward schema numeric limits and streamline prompt helpers
+- Harden workflow supervision, result parsing, and dry-run escaping
+- Harden adapter error handling, shared helpers, and contract test parity
+- Harden CLI escaping and flags and tighten layering and helpers
+- Unify CLI error guards, stream cleanup, registry metadata, and env threading
+
 ## 1.5.0 - 2026-12-22
 
 ### Features
