@@ -26,14 +26,14 @@ jobs:
       release-commit: ${{ steps.identity.outputs.release-commit }}
       version: ${{ steps.project.outputs.version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.sha }}
-      - uses: nielsmadan/curtaincall@0095974aee23a164162192d9346f176457395788 # v2.4.0
+      - uses: nielsmadan/curtaincall@v2.4.0
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
 
@@ -54,14 +54,14 @@ jobs:
           echo "release-commit=$RELEASE_COMMIT" >> "$GITHUB_OUTPUT"
 
       - name: Check out the exact release source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ steps.identity.outputs.release-commit }}
           path: release-source
 
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.8.10"
           python-version: "3.13"
@@ -74,7 +74,7 @@ jobs:
             "$RELEASE_TAG" pyproject.toml >> "$GITHUB_OUTPUT"
           echo "VERSION=${RELEASE_TAG#v}" >> "$GITHUB_ENV"
 
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+      - uses: extractions/setup-just@v4.0.0
         with:
           just-version: "1.58.0"
       - run: uv sync --all-groups --frozen
@@ -101,7 +101,7 @@ jobs:
             > .cache/release/bundle/release-notes.md
 
       - name: Save verified release bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: release-bundle
           path: release-source/.cache/release/bundle
@@ -114,12 +114,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.sha }}
-      - uses: nielsmadan/curtaincall@0095974aee23a164162192d9346f176457395788 # v2.4.0
+      - uses: nielsmadan/curtaincall@v2.4.0
 
       - name: Revalidate trusted publication code
         env:
@@ -128,7 +128,7 @@ jobs:
           test "$(curtains ci validate-tag "$RELEASE_TAG" "$RELEASE_COMMIT")" = "$RELEASE_COMMIT"
 
       - name: Download verified release bundle
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@v8.0.2
         with:
           name: release-bundle
           path: release-bundle
