@@ -13,12 +13,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 from pratfall import prompt_editor
 from pratfall.errors import PratError
+from pratfall.interruption import InterruptionState
 from pratfall.local_trust import trust
 
 _CONTROLLER = """
@@ -134,41 +136,8 @@ _KILLING_SHELL = (
     )
     .replace("stops, holders = [], []", "stops, stopped_foregrounds, reclaimed = [], [], None")
     .replace(
-        "from pratfall.prompt_editor import edit_prompt",
-        "import inspect, pratfall.prompt_editor as _pe\n"
-        "    from pratfall.prompt_editor import edit_prompt\n"
-        "    _orig_tcsetpgrp = os.tcsetpgrp\n"
-        "    _orig_suspend_with = _pe._suspend_with\n"
-        "    _orig_wait_editor = _pe._wait_editor\n"
-        "    _orig_run_editor = _pe._run_editor\n"
-        "    _tc_calls, _suspend_outcomes, _wait_outcomes, _run_outcomes = [], [], [], []\n"
-        "    def _traced_tcsetpgrp(fd, pgrp):\n"
-        "        frame = inspect.currentframe()\n"
-        "        caller = frame.f_back.f_code.co_name if frame and frame.f_back else None\n"
-        "        _tc_calls.append([caller, pgrp, os.tcgetpgrp(fd)])\n"
-        "        return _orig_tcsetpgrp(fd, pgrp)\n"
-        "    def _traced_suspend_with(editor, terminal, state):\n"
-        "        res = _orig_suspend_with(editor, terminal, state)\n"
-        "        _suspend_outcomes.append([res, state.received, os.tcgetpgrp(terminal.descriptor)])\n"
-        "        return res\n"
-        "    def _traced_wait_editor(process, state, terminal):\n"
-        "        res = _orig_wait_editor(process, state, terminal)\n"
-        "        _wait_outcomes.append([res, state.received])\n"
-        "        return res\n"
-        "    def _traced_run_editor(command, cwd, terminal, state):\n"
-        "        res = _orig_run_editor(command, cwd, terminal, state)\n"
-        "        _run_outcomes.append([res, state.received])\n"
-        "        return res\n"
-        "    os.tcsetpgrp = _traced_tcsetpgrp\n"
-        "    _pe._suspend_with = _traced_suspend_with\n"
-        "    _pe._wait_editor = _traced_wait_editor\n"
-        "    _pe._run_editor = _traced_run_editor",
-    )
-    .replace(
         "report['foreground'] = os.tcgetpgrp(tty) == os.getpgrp()",
-        "report.update(foreground_group=os.tcgetpgrp(tty), job_group=os.getpgrp(), "
-        "tcsetpgrp_calls=_tc_calls, suspend_outcomes=_suspend_outcomes, "
-        "wait_outcomes=_wait_outcomes, run_outcomes=_run_outcomes)",
+        "report.update(foreground_group=os.tcgetpgrp(tty), job_group=os.getpgrp())",
     )
     .replace(
         "{'stops': stops, 'holders': holders}",
@@ -716,3 +685,70 @@ def test_termios_error_formats_reason_without_tuple_repr(
         f"cannot edit prompt: {expected}",
         "invalid_arguments",
     )
+
+
+def test_wait_editor_returns_none_without_continuing_unresumed_editor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signals_sent: list[tuple[int, signal.Signals]] = []
+    process = cast(subprocess.Popen[bytes], SimpleNamespace(pid=4321, returncode=None))
+    terminal = prompt_editor._Terminal(3, 100, [])
+    state = InterruptionState()
+
+    monkeypatch.setattr(
+        os, "waitpid", lambda _pid, _flags: (4321, (int(signal.SIGTSTP) << 8) | 0x7F)
+    )
+    monkeypatch.setattr(prompt_editor, "_suspend_with", lambda _pid, _term, _state: False)
+    monkeypatch.setattr(
+        prompt_editor, "_signal_group", lambda group, sig: signals_sent.append((group, sig))
+    )
+
+    assert prompt_editor._wait_editor(process, state, terminal) is None
+    assert signals_sent == []
+
+
+def test_cleanup_ignores_permission_error_from_exiting_editor_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[int, int]] = []
+    process = cast(subprocess.Popen[bytes], SimpleNamespace(pid=4321, poll=lambda: 0))
+
+    def fake_killpg(group: int, chosen: int) -> None:
+        calls.append((group, chosen))
+        if chosen != 0:
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+        raise ProcessLookupError(errno.ESRCH, "No such process")
+
+    monkeypatch.setattr(os, "killpg", fake_killpg)
+    prompt_editor._cleanup(process, InterruptionState())
+    assert calls == [
+        (4321, signal.SIGTERM),
+        (4321, signal.SIGCONT),
+        (4321, 0),
+    ]
+
+
+def test_run_editor_skips_terminal_restore_after_release_even_if_cleanup_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    restored: list[prompt_editor._Terminal] = []
+    terminal = prompt_editor._Terminal(0, 100, [])
+    state = InterruptionState()
+
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda *_args, **_kwargs: SimpleNamespace(pid=4321, returncode=None),
+    )
+    monkeypatch.setattr(prompt_editor, "_wait_editor", lambda *_args: None)
+
+    def fail_cleanup(*_args: object) -> None:
+        raise PratError("cleanup failed", code="invalid_arguments")
+
+    monkeypatch.setattr(prompt_editor, "_cleanup", fail_cleanup)
+    monkeypatch.setattr(prompt_editor, "_restore_terminal", restored.append)
+
+    with pytest.raises(PratError, match="cleanup failed"):
+        prompt_editor._run_editor(["vi"], tmp_path, terminal, state)
+    assert restored == []

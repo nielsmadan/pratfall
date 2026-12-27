@@ -100,16 +100,7 @@ def _edit(command: list[str], invocation_cwd: Path, state: InterruptionState, fl
         foreground = os.tcgetpgrp(descriptor)
         attributes = termios.tcgetattr(descriptor)
         terminal = _Terminal(descriptor, foreground, attributes)
-        released = False
-        try:
-            released = _run_editor(command, invocation_cwd, terminal, state)
-        finally:
-            if not released:
-                with _terminal_ownership_change():
-                    try:
-                        os.tcsetpgrp(descriptor, foreground)
-                    finally:
-                        termios.tcsetattr(descriptor, termios.TCSANOW, attributes)
+        _run_editor(command, invocation_cwd, terminal, state)
     finally:
         os.close(descriptor)
 
@@ -132,11 +123,19 @@ class _Terminal(NamedTuple):
     attributes: list[Any]
 
 
+def _restore_terminal(terminal: _Terminal) -> None:
+    with _terminal_ownership_change():
+        try:
+            os.tcsetpgrp(terminal.descriptor, terminal.foreground)
+        finally:
+            termios.tcsetattr(terminal.descriptor, termios.TCSANOW, terminal.attributes)
+
+
 def _run_editor(
     command: list[str], invocation_cwd: Path, terminal: _Terminal, state: InterruptionState
-) -> bool:
+) -> None:
     if state.received is not None:
-        return False
+        return
     descriptor = terminal.descriptor
     read_fd, write_fd = os.pipe()
     with os.fdopen(read_fd, "rb") as errors, os.fdopen(write_fd, "wb") as report:
@@ -150,10 +149,12 @@ def _run_editor(
             pass_fds=(write_fd,),
         )
         report.close()
+        released = False
         try:
             code = _wait_editor(process, state, terminal)
             if code is None:
-                return True
+                released = True
+                return
             detail = (
                 errors.read(4096).decode("utf-8", errors="replace")
                 if state.received is None
@@ -161,8 +162,11 @@ def _run_editor(
             )
             state.received = _editor_outcome(code, detail, state.received)
         finally:
-            _cleanup(process, state)
-    return False
+            try:
+                _cleanup(process, state)
+            finally:
+                if not released:
+                    _restore_terminal(terminal)
 
 
 def _editor_outcome(code: int, detail: str, received: int | None) -> int | None:
@@ -189,9 +193,9 @@ def _wait_editor(
                 resumed = os.WSTOPSIG(status) in (signal.SIGTTIN, signal.SIGTTOU) or (
                     _suspend_with(process.pid, terminal, state)
                 )
-                _signal_group(process.pid, signal.SIGCONT)
                 if not resumed:
                     return None
+                _signal_group(process.pid, signal.SIGCONT)
             else:
                 process.returncode = os.waitstatus_to_exitcode(status)
                 return process.returncode
@@ -220,7 +224,7 @@ def _suspend_with(editor: int, terminal: _Terminal, state: InterruptionState) ->
 
 
 def _signal_group(group: int, chosen: signal.Signals) -> None:
-    with suppress(ProcessLookupError):
+    with suppress(ProcessLookupError, PermissionError):
         os.killpg(group, chosen)
 
 
