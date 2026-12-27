@@ -134,8 +134,41 @@ _KILLING_SHELL = (
     )
     .replace("stops, holders = [], []", "stops, stopped_foregrounds, reclaimed = [], [], None")
     .replace(
+        "from pratfall.prompt_editor import edit_prompt",
+        "import inspect, pratfall.prompt_editor as _pe\n"
+        "    from pratfall.prompt_editor import edit_prompt\n"
+        "    _orig_tcsetpgrp = os.tcsetpgrp\n"
+        "    _orig_suspend_with = _pe._suspend_with\n"
+        "    _orig_wait_editor = _pe._wait_editor\n"
+        "    _orig_run_editor = _pe._run_editor\n"
+        "    _tc_calls, _suspend_outcomes, _wait_outcomes, _run_outcomes = [], [], [], []\n"
+        "    def _traced_tcsetpgrp(fd, pgrp):\n"
+        "        frame = inspect.currentframe()\n"
+        "        caller = frame.f_back.f_code.co_name if frame and frame.f_back else None\n"
+        "        _tc_calls.append([caller, pgrp, os.tcgetpgrp(fd)])\n"
+        "        return _orig_tcsetpgrp(fd, pgrp)\n"
+        "    def _traced_suspend_with(editor, terminal, state):\n"
+        "        res = _orig_suspend_with(editor, terminal, state)\n"
+        "        _suspend_outcomes.append([res, state.received, os.tcgetpgrp(terminal.descriptor)])\n"
+        "        return res\n"
+        "    def _traced_wait_editor(process, state, terminal):\n"
+        "        res = _orig_wait_editor(process, state, terminal)\n"
+        "        _wait_outcomes.append([res, state.received])\n"
+        "        return res\n"
+        "    def _traced_run_editor(command, cwd, terminal, state):\n"
+        "        res = _orig_run_editor(command, cwd, terminal, state)\n"
+        "        _run_outcomes.append([res, state.received])\n"
+        "        return res\n"
+        "    os.tcsetpgrp = _traced_tcsetpgrp\n"
+        "    _pe._suspend_with = _traced_suspend_with\n"
+        "    _pe._wait_editor = _traced_wait_editor\n"
+        "    _pe._run_editor = _traced_run_editor",
+    )
+    .replace(
         "report['foreground'] = os.tcgetpgrp(tty) == os.getpgrp()",
-        "report.update(foreground_group=os.tcgetpgrp(tty), job_group=os.getpgrp())",
+        "report.update(foreground_group=os.tcgetpgrp(tty), job_group=os.getpgrp(), "
+        "tcsetpgrp_calls=_tc_calls, suspend_outcomes=_suspend_outcomes, "
+        "wait_outcomes=_wait_outcomes, run_outcomes=_run_outcomes)",
     )
     .replace(
         "{'stops': stops, 'holders': holders}",
