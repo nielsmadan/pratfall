@@ -4,6 +4,7 @@ from types import FrameType
 
 import pytest
 
+from conftest import reset_inherited_sigint
 from pratfall.interruption import (
     HANDLED_SIGNALS,
     InterruptionState,
@@ -26,6 +27,24 @@ def _restore_process_handlers() -> Iterator[None]:
 
 def _sentinel(_signum: int, _frame: FrameType | None) -> None:
     raise AssertionError("test sentinel handler ran")
+
+
+def test_reset_inherited_sigint_resets_an_inherited_ignore() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+    with reset_inherited_sigint():
+        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+    assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+
+
+def test_reset_inherited_sigint_leaves_other_handlers_in_place() -> None:
+    signal.signal(signal.SIGINT, _sentinel)
+
+    with reset_inherited_sigint():
+        assert signal.getsignal(signal.SIGINT) is _sentinel
+
+    assert signal.getsignal(signal.SIGINT) is _sentinel
 
 
 def test_install_records_and_replaces_the_previous_dispositions() -> None:

@@ -1,14 +1,35 @@
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
 from pratfall import local_trust
 from pratfall.catalog import AGENTS
+
+
+@contextmanager
+def reset_inherited_sigint() -> Iterator[None]:
+    if signal.getsignal(signal.SIGINT) is not signal.SIG_IGN:
+        yield
+        return
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def inherited_sigint() -> Iterator[None]:
+    with reset_inherited_sigint():
+        yield
 
 
 @pytest.fixture(autouse=True)
