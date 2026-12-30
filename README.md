@@ -121,6 +121,10 @@ limits, and [JSON output](docs/user/json.md) documents the result fields.
 See [completion notifications](docs/user/running.md#get-a-completion-notification) for when a
 completion notification fires and how to configure it.
 
+Set `PRATFALL_RUN_LOG=/path/to/runs.jsonl` to append one line of metadata for every executed run,
+workflow steps included: agent, model, session ID, status, exit code and duration, never the prompt
+or the answer. See [log every run](docs/user/running.md#log-every-run).
+
 ## Composing prompts
 
 A prompt comes from text, a file, or redirected stdin. To pipe input in alongside text or

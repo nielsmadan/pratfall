@@ -22,6 +22,7 @@ prat cx "review this change"
   - [Recover from a failed run](#recover-from-a-failed-run)
 - [Exit codes](#exit-codes)
 - [Use Pratfall in scripts and CI](#use-pratfall-in-scripts-and-ci)
+- [Log every run](#log-every-run)
 - [Output limits](#output-limits)
 - [Include extra directories](#include-extra-directories)
 - [Append instructions](#append-instructions)
@@ -644,6 +645,56 @@ echo "$out" | jq -r '.status, .error.code'
   `--provider openrouter --model MODEL`, run a supporting agent through OpenRouter. Which agents
   support it, and which need `OPENROUTER_API_KEY` set before launch, is under
   [providers](agents.md#providers).
+
+## Log every run
+
+Set `PRATFALL_RUN_LOG` to a file and Pratfall appends one JSON line to it for every run it
+executes:
+
+```sh
+export PRATFALL_RUN_LOG=~/.local/state/pratfall/runs.jsonl
+prat cx "review this change"
+tail -n 1 ~/.local/state/pratfall/runs.jsonl | jq -r '.native_session_id'
+```
+
+The log is off when the variable is unset or empty. It has no flag or config key. `~` is expanded, a
+relative path starts at the directory `prat` was called from, and missing parent directories are
+created. A new file and new directories are accessible only to you (modes `0600` and `0700`).
+Workflow steps and `prat` runs started by an agent inherit the variable; use an absolute path so
+they all write to the same file.
+
+A line holds metadata only. Prompts, answers, error messages, command lines and environment
+variables are never written.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | `1`. |
+| `started_at`, `finished_at` | UTC times in ISO 8601, such as `2026-12-30T09:15:02.417Z`. |
+| `agent` | The agent's canonical name, such as `codex`, also for an alias or a profile. |
+| `profile` | The profile that was run, else `null`. |
+| `model` | The model that was requested, else `null`. |
+| `reported_models` | The models the agent reported; empty when it reported none. |
+| `native_session_id` | The session ID, as in [JSON output](json.md#models-usage-and-cost), else `null`. |
+| `status` | `success`, `error`, `timeout` or `interrupted`. |
+| `exit_code` | The run's [exit code](#exit-codes). A failure to write the result to stdout comes later and is not reflected here. |
+| `native_exit_code` | The agent's own exit status, else `null`. |
+| `native_signal` | The name of the signal the agent died from, such as `SIGKILL`, else `null`. |
+| `error_code` | The [error code](json.md#errors-and-partial-results), else `null`. |
+| `duration_ms` | How long the run took, in milliseconds. |
+
+A workflow writes one line per executed step and none for itself. A run that fails while its agent
+is being started is logged with status `error`. Dry runs, management commands and requests that
+Pratfall rejects before launch are not logged.
+
+The line is written after the result has reached stdout. Concurrent runs take turns with a lock on
+the file, so their lines never mix. A log that cannot be written, or stays locked for two seconds,
+changes neither the result nor the exit code; one warning goes to stderr:
+
+```text
+prat: cannot write run log /var/log/runs.jsonl: permission denied
+```
+
+Pratfall never rotates or trims the file.
 
 ## Output limits
 

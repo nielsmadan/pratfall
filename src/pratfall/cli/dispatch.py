@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack, closing
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, NamedTuple, TextIO
 
@@ -45,6 +46,7 @@ from pratfall.cli.presentation import (
     _emit_result,
     _error_payload,
     _escape_controls,
+    _flush_stdout,
     _guard,
     _internal_failure,
     _internal_message,
@@ -53,6 +55,7 @@ from pratfall.cli.presentation import (
     _print_diagnostic,
     _problem_records,
     _problems_error,
+    _silence_broken_stream,
     _status_lines,
     _stderr_colour,
     _stdout_is_tty,
@@ -68,6 +71,7 @@ from pratfall.codes import (
     EXECUTABLE_NOT_EXECUTABLE,
     EXECUTABLE_NOT_FOUND,
     INTERNAL_ERROR,
+    OUTPUT_IO_ERROR,
     SIGNAL_EXIT_BASE,
     Code,
     exit_code_for,
@@ -111,6 +115,7 @@ from pratfall.models import (
 from pratfall.notify import after_run as notify_after_run
 from pratfall.notify import format_duration
 from pratfall.option_paths import (
+    expand_home,
     expand_path,
     prepare_attachments,
     prepare_directories,
@@ -137,6 +142,7 @@ from pratfall.prompt_templates import (
     bind_run_input,
     render_template,
 )
+from pratfall.run_log import RUN_LOG_VARIABLE, append_record, run_record
 from pratfall.runner import (
     ProcessResult,
     cleanup_process_group,
@@ -1074,6 +1080,29 @@ def _finish_run(
     _guard(lambda: _notify_after_run(resolved, result, environ), lambda _: None)
 
 
+def _log_run(record: dict[str, object], invocation_cwd: Path, environ: Mapping[str, str]) -> None:
+    value = environ.get(RUN_LOG_VARIABLE)
+    if not value:
+        return
+    try:
+        path = invocation_cwd / expand_home(value, environ)
+    except RuntimeError:
+        _warn_run_log(f"cannot write run log {value}: cannot expand '~'", environ)
+        return
+    try:
+        append_record(path, record)
+    except (OSError, ValueError) as error:
+        _warn_run_log(f"cannot write run log {path}: {plain_reason(error)}", environ)
+
+
+def _warn_run_log(message: str, environ: Mapping[str, str]) -> None:
+    try:
+        _print_diagnostic(message, "warning", environ=environ, stderr_is_tty=stderr_is_tty())
+        sys.stderr.flush()
+    except (AttributeError, OSError, ValueError):
+        _silence_broken_stream("stderr")
+
+
 def _active_template(config: Config, parsed: RunArguments) -> tuple[str, str] | None:
     if parsed.template is not None:
         template = config.templates.get(parsed.template)
@@ -1511,12 +1540,20 @@ def _run_single(
             json_mode=state.json_mode,
             status_lines=status_lines,
         )
+        started_at = datetime.now(UTC)
         process, result = _execute(plan, diagnostics)
+        finished_at = datetime.now(UTC)
         state.process = process
     if parsed.extract:
         result = replace(result, output=extract_code(result.output))
-    _finish_run(plan.resolved, result, state, environ, step=step is not None)
-    return result.exit_code
+    delivered = True
+    try:
+        _finish_run(plan.resolved, result, state, environ, step=step is not None)
+        if environ.get(RUN_LOG_VARIABLE):
+            delivered = _flush_stdout()
+    finally:
+        _log_run(run_record(result, started_at, finished_at), invocation_cwd, environ)
+    return result.exit_code if delivered else exit_code_for(OUTPUT_IO_ERROR)
 
 
 def _parsed_run(

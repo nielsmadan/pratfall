@@ -25,6 +25,11 @@ sys.modules[SPEC.name] = qa
 SPEC.loader.exec_module(qa)
 
 
+@pytest.fixture(autouse=True)
+def no_run_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PRATFALL_RUN_LOG", raising=False)
+
+
 @pytest.mark.parametrize("optimization", ["flag", "environment"])
 @pytest.mark.parametrize("mode", ["fake-native", "harness"])
 def test_script_refuses_disabled_assertions_before_work(

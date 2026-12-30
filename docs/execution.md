@@ -421,6 +421,13 @@ out, or the relay dropped lines, the rest is dropped and the run ends with one
 `prat: stderr output truncated` note on a new line. Other sink failures enter normal cleanup
 and result handling.
 
+[`run_log.py`](../src/pratfall/run_log.py) builds and appends the opt-in `PRATFALL_RUN_LOG` record.
+The single-run path, which `prat __step` shares, calls it after the result is flushed to stdout, so
+a slow or locked log cannot hold back an answer, and also when that write fails. The exclusive lock
+is polled for at most `LOCK_WAIT`, because a blocking `flock` would let one stuck holder hang every
+run. The record names its fields one by one rather than filtering the result, so a new result field
+cannot leak into the log.
+
 [`_doctor`](../src/pratfall/cli/doctor.py) reuses the runner with a three-second deadline and
 64 KiB per-stream bounds. The CLI selects opaque text and records per-agent probe errors;
 the catalog owns probe arguments. An adapter that sets `for_version` gets the same probe

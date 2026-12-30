@@ -4108,6 +4108,7 @@ def _workflow_environment(root: Path) -> dict[str, str]:
     temporary = root / "temp"
     temporary.mkdir(exist_ok=True)
     env = os.environ.copy()
+    env.pop("PRATFALL_RUN_LOG", None)
     env.update(
         PATH=str(root / "bin"),
         XDG_CONFIG_HOME=str(root / "xdg"),

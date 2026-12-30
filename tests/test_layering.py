@@ -12,7 +12,15 @@ LAYERS: tuple[tuple[str, ...], ...] = (
     ("__init__", "codes", "limits", "interruption", "nonblocking"),
     ("errors", "models"),
     ("catalog", "consumer", "notify", "prompt_input", "option_paths"),
-    ("prompt_templates", "prompt_editor", "instructions", "schema", "fences", "local_trust"),
+    (
+        "prompt_templates",
+        "prompt_editor",
+        "instructions",
+        "schema",
+        "fences",
+        "local_trust",
+        "run_log",
+    ),
     ("adapters", "config"),
     ("workflow_plan",),
     ("runner",),
@@ -45,6 +53,7 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
     "instructions": frozenset({"errors", "models", "prompt_input"}),
     "prompt_templates": frozenset({"errors", "prompt_input"}),
     "local_trust": frozenset({"errors", "limits", "option_paths", "prompt_input"}),
+    "run_log": frozenset({"models"}),
     "adapters": frozenset({"consumer", "errors", "limits", "models", "schema"}),
     "config": frozenset(
         {
@@ -102,6 +111,7 @@ IMPORTS_ALLOWED: Mapping[str, frozenset[str]] = {
             "prompt_editor",
             "prompt_input",
             "prompt_templates",
+            "run_log",
             "runner",
             "workflow_plan",
             "workflow_supervisor",
