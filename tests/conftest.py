@@ -14,7 +14,7 @@ from pratfall.catalog import AGENTS
 @pytest.fixture(autouse=True)
 def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", os.defpath)
-    for name in ("NO_COLOR", "CLICOLOR_FORCE", "TERM"):
+    for name in ("NO_COLOR", "CLICOLOR_FORCE", "TERM", "PRATFALL_RUN_LOG"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("VISUAL", raising=False)
     monkeypatch.setenv("EDITOR", "/nonexistent/prat-test-editor")

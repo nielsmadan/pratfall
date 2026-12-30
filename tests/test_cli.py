@@ -646,7 +646,7 @@ def test_main_handles_oserror_on_final_stdout_flush(
             raise OSError("no space left on device")
 
     monkeypatch.setattr(sys, "stdout", FailingFlush())
-    monkeypatch.setattr(cli_module, "_silence_broken_stream", silenced.append)
+    monkeypatch.setattr(presentation_module, "_silence_broken_stream", silenced.append)
     assert main(arguments) == 1
     assert silenced == ["stdout"]
 

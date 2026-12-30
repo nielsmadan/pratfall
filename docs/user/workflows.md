@@ -453,6 +453,9 @@ the [plain run shape](json.md#run-results) rather than the workflow shape.
 The completion notification, when enabled, names the workflow and fires once when it ends; steps
 never notify themselves.
 
+With [`PRATFALL_RUN_LOG`](running.md#log-every-run) set, each executed step appends its own line to
+the run log; skipped steps and the workflow itself add none.
+
 ## Configuration changes during a run
 
 Each step is a fresh `prat` process that loads configuration from disk when it starts. Editing

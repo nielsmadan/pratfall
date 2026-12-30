@@ -608,6 +608,15 @@ def _silence_broken_stream(name: Literal["stdout", "stderr"]) -> None:
             os.close(descriptor)
 
 
+def _flush_stdout() -> bool:
+    try:
+        sys.stdout.flush()
+    except OSError:
+        _silence_broken_stream("stdout")
+        return False
+    return True
+
+
 def _max_prompt_text(limit: PromptLimit, origin: str) -> str:
     if limit.agent is None:
         return f"{size_text(limit.size)} ({origin})"

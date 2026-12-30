@@ -20,6 +20,7 @@ from pratfall.cli.parsing import (
 from pratfall.cli.presentation import (
     _emit,
     _error_payload,
+    _flush_stdout,
     _guard,
     _internal_failure,
     _print_diagnostic,
@@ -157,15 +158,6 @@ def _main(argv: Sequence[str] | None = None) -> int:
             json_mode=_json_requested(arguments),
         ),
     )
-
-
-def _flush_stdout() -> bool:
-    try:
-        sys.stdout.flush()
-    except OSError:
-        _silence_broken_stream("stdout")
-        return False
-    return True
 
 
 def main(argv: Sequence[str] | None = None) -> int:
