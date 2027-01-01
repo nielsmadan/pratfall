@@ -72,12 +72,14 @@ _EDITOR_PREFIX = """
 import fcntl, json, os, signal, stat, subprocess, sys, termios, time
 from pathlib import Path
 path = Path(sys.argv[-1])
-Path('editor.json').write_text(json.dumps(dict(
+_editor_tmp = Path('editor.json.tmp')
+_editor_tmp.write_text(json.dumps(dict(
     argv=sys.argv[1:-1], draft=path.read_text(), path=str(path), cwd=os.getcwd(),
     tty=[os.isatty(fd) for fd in range(3)], foreground=os.tcgetpgrp(0) == os.getpgrp(),
     mode=stat.S_IMODE(path.stat().st_mode), parent_mode=stat.S_IMODE(path.parent.stat().st_mode),
     pid=os.getpid(), group=os.getpgrp(), session=os.getsid(0), parent_session=os.getsid(os.getppid())
 )))
+_editor_tmp.replace('editor.json')
 """
 
 
@@ -90,8 +92,11 @@ signal.signal(signal.SIGTTOU, signal.SIG_IGN)
 ready, go = os.pipe()
 pid = os.fork()
 if pid == 0:
+    os.close(go)
     os.setpgid(0, 0)
-    os.read(ready, 1)
+    if os.read(ready, 1) != b'1':
+        os._exit(0)
+    os.close(ready)
     signal.signal(signal.SIGTTOU, signal.SIG_DFL)
     from pratfall.prompt_editor import edit_prompt
     report = {}
@@ -102,9 +107,14 @@ if pid == 0:
     report['foreground'] = os.tcgetpgrp(tty) == os.getpgrp()
     Path('report.json').write_text(json.dumps(report))
     os._exit(0)
+os.close(ready)
 os.setpgid(pid, pid)
+_job_tmp = Path('job.json.tmp')
+_job_tmp.write_text(json.dumps({'pid': pid, 'group': pid}))
+_job_tmp.replace('job.json')
 os.tcsetpgrp(tty, pid)
 os.write(go, b'1')
+os.close(go)
 stops, holders = [], []
 while True:
     _, status = os.waitpid(pid, os.WUNTRACED)
@@ -176,6 +186,42 @@ class EditorSession:
         return report, stdout, stderr
 
 
+def _recorded_group(path: Path) -> int | None:
+    if not path.exists():
+        return None
+    try:
+        group = json.loads(path.read_text()).get("group")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return None
+    return group if isinstance(group, int) and group > 0 else None
+
+
+def _kill_group(group: int) -> None:
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(group, signal.SIGKILL)
+
+
+def _group_alive(group: int) -> bool:
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _wait_groups_exit(groups: set[int], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    remaining = set(groups)
+    while remaining and time.monotonic() < deadline:
+        remaining = {group for group in remaining if _group_alive(group)}
+        if remaining:
+            for group in remaining:
+                _kill_group(group)
+            time.sleep(0.02)
+
+
 @contextmanager
 def editor_session(
     directory: Path,
@@ -211,18 +257,29 @@ def editor_session(
     try:
         yield EditorSession(process, master, directory)
     finally:
-        os.close(master)
-        os.close(slave)
-        with suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
-        process.wait(timeout=5)
+        with suppress(OSError):
+            os.close(master)
+        with suppress(OSError):
+            os.close(slave)
+        groups = {process.pid}
+        for name in ("job.json", "editor.json"):
+            group = _recorded_group(directory / name)
+            if group is not None:
+                groups.add(group)
+        for group in groups:
+            _kill_group(group)
+        with suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=5)
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None:
-                stream.close()
-        editor_record = directory / "editor.json"
-        if editor_record.exists():
-            with suppress(ProcessLookupError, PermissionError):
-                os.killpg(json.loads(editor_record.read_text())["group"], signal.SIGKILL)
+                with suppress(OSError):
+                    stream.close()
+        for name in ("job.json", "editor.json"):
+            group = _recorded_group(directory / name)
+            if group is not None and group not in groups:
+                groups.add(group)
+                _kill_group(group)
+        _wait_groups_exit(groups)
 
 
 def test_foreground_editor_reads_terminal_and_atomic_replacement_restores_tty(
@@ -601,6 +658,29 @@ path.write_text('continued')
     assert shell["reclaimed"] == shell["shell_group"], evidence
     assert shell["final_foreground"] == shell["shell_group"], evidence
     assert list((tmp_path / "temp").iterdir()) == []
+
+
+def test_editor_session_teardown_kills_suspended_job_and_editor_groups(tmp_path: Path) -> None:
+    suspending_shell = _JOB_SHELL.replace(
+        """    os.tcsetpgrp(tty, pid)
+    os.killpg(pid, signal.SIGCONT)
+""",
+        """    os.write(tty, b'JOB STOPPED\\n')
+    while True:
+        signal.pause()
+""",
+    )
+    code = "os.kill(0, signal.SIGTSTP)\n"
+    with (
+        pytest.raises(RuntimeError, match="simulated failure"),
+        editor_session(tmp_path, code, controller=suspending_shell) as session,
+    ):
+        session.wait_for(b"JOB STOPPED")
+        raise RuntimeError("simulated failure")
+    job = json.loads((tmp_path / "job.json").read_text())
+    editor = json.loads((tmp_path / "editor.json").read_text())
+    assert not _group_alive(job["group"])
+    assert not _group_alive(editor["group"])
 
 
 @pytest.mark.parametrize("status", [0, 7])
